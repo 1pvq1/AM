@@ -58,3 +58,10 @@ The project follows a **Modular Monolith + Clean Architecture** approach with **
 2. **Unified Navigation**: Clicking a file in search results should trigger the `FilePreviewOverlay` or navigate to its parent category.
 3. **Permission Handling**: Add a more graceful "Permission Denied" UI state.
 4. **MIME Type Mapping**: Use `mimeType` from `FileMetadata` for more accurate icon and viewer selection.
+
+---
+
+## 4. Technical Guide & Troubleshooting
+
+For in-depth analysis on Scoped Storage scanning, APK icon extraction, memory management, and Compose grid layout optimization, refer to:
+* **[File Classification & Asset Decoding Technical Guide](QA/FileClassification_LessonsLearned.md)**

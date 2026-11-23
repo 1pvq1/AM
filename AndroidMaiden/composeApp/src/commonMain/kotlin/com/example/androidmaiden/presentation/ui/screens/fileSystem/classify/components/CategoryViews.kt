@@ -158,15 +158,15 @@ fun FileCategoryStrip(category: FileCategory, onClick: () -> Unit) {
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.padding(8.dp),
+            modifier = Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Icon(
                 imageVector = category.icon,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(28.dp)
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -177,12 +177,11 @@ fun FileCategoryStrip(category: FileCategory, onClick: () -> Unit) {
                 )
                 Text(
                     text = "${category.count ?: 0} items",
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-            }
-            if (category.files.isNotEmpty()) {
-                CategoryItemPreviewsRow(files = category.files)
             }
         }
     }
@@ -266,7 +265,7 @@ fun FileCategoryCard(category: FileCategory, onClick: () -> Unit) {
 private fun CategoryItemPreviewsRow(files: List<FileItem>, modifier: Modifier = Modifier) {
     if (files.isEmpty()) return
 
-    val sampleFiles = remember(files) { files.filter { !it.isDirectory }.take(4) }
+    val sampleFiles = remember(files) { files.filter { !it.isDirectory }.take(3) }
     if (sampleFiles.isEmpty()) return
 
     Row(

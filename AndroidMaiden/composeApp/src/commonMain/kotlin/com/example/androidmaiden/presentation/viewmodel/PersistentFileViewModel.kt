@@ -94,6 +94,7 @@ class PersistentFileViewModel(
      * Flow of processed file categories with file lists, counts, and smart subcategory breakdowns.
      */
     val categories: StateFlow<List<FileCategory>> = repository.allFiles
+        .conflate()
         .map { metadataList ->
             if (metadataList.isEmpty()) {
                 initialCategories 
@@ -101,6 +102,7 @@ class PersistentFileViewModel(
                 processMetadata(metadataList)
             }
         }
+        .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),

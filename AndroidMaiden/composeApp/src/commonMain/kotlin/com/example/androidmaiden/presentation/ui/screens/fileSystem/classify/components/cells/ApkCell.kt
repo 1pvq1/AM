@@ -1,6 +1,5 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.components.cells
 
-import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Android
@@ -9,21 +8,23 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImagePainter
-import coil3.compose.SubcomposeAsyncImage
-import coil3.compose.SubcomposeAsyncImageContent
+import coil3.compose.AsyncImage
 import com.example.androidmaiden.core.util.*
+import com.example.androidmaiden.domain.model.ApkSubcategory
 import com.example.androidmaiden.domain.model.FileItem
 import com.example.androidmaiden.presentation.ui.features.fileSys.ViewMode
-import com.example.androidmaiden.presentation.ui.theme.core.LocalFileTypeColors
 
 /**
  * Item cell composable for APK files.
- * Attempts to display the actual app icon if available, falling back to the default Android icon.
+ * Extracts and displays the actual application icon from `.apk` / `.aab` files on Android,
+ * falling back gracefully to the default Android vector icon on error or non-Android platforms.
  *
  * @param file The APK [FileItem] metadata.
  * @param viewMode Current layout view mode (LIST or GRID).
@@ -35,71 +36,97 @@ fun APKCell(
     viewMode: ViewMode,
     modifier: Modifier = Modifier
 ) {
-    val fileTypeColors = LocalFileTypeColors.current
     val subcategory = remember(file) { FileTypeUtils.getApkSubcategory(file) }
+    val defaultPainter = rememberVectorPainter(Icons.Default.Android)
 
     if (viewMode == ViewMode.GRID) {
-        Card(modifier = modifier.fillMaxWidth().padding(4.dp)) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(8.dp)) {
-                SubcomposeAsyncImage(
-                    model = file.path,
-                    contentDescription = file.name,
-                    modifier = Modifier.size(48.dp).clip(MaterialTheme.shapes.small),
-                    contentScale = ContentScale.Fit
+        ElevatedCard(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(2.dp),
+            shape = MaterialTheme.shapes.medium
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .padding(8.dp)
+                    .fillMaxWidth()
+            ) {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.size(46.dp)
                 ) {
-                    when (painter.state) {
-                        is AsyncImagePainter.State.Success -> SubcomposeAsyncImageContent()
-                        else -> {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Android,
-                                    contentDescription = null,
-                                    tint = fileTypeColors.apk,
-                                    modifier = Modifier.size(32.dp)
-                                )
-                            }
-                        }
-                    }
+                    AsyncImage(
+                        model = file.path,
+                        contentDescription = file.name,
+                        placeholder = defaultPainter,
+                        error = defaultPainter,
+                        fallback = defaultPainter,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(MaterialTheme.shapes.medium),
+                        contentScale = ContentScale.Fit
+                    )
                 }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(file.name, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(subcategory.displayName, style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp), color = MaterialTheme.colorScheme.outline)
+
+                Text(
+                    text = file.name,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                val badgeText = if (subcategory == ApkSubcategory.AAB_SPLIT) "AAB" else "APK"
+                Text(
+                    text = "$badgeText • ${formatSize(file.size)}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = MaterialTheme.colorScheme.outline,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     } else {
         ListItem(
-            headlineContent = { Text(file.name) },
-            supportingContent = { Text("${subcategory.displayName} • ${formatSize(file.size)}") },
+            headlineContent = {
+                Text(
+                    text = file.name,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontWeight = FontWeight.Medium
+                )
+            },
+            supportingContent = {
+                Text(
+                    text = "${subcategory.displayName} • ${formatSize(file.size)} • ${formatDateTime(file.lastModified)}",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            },
             leadingContent = {
-                SubcomposeAsyncImage(
-                    model = file.path,
-                    contentDescription = file.name,
-                    modifier = Modifier.size(40.dp).clip(MaterialTheme.shapes.extraSmall),
-                    contentScale = ContentScale.Fit
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.size(42.dp)
                 ) {
-                    when (painter.state) {
-                        is AsyncImagePainter.State.Success -> SubcomposeAsyncImageContent()
-                        else -> {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Android,
-                                    contentDescription = null,
-                                    tint = fileTypeColors.apk,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                        }
-                    }
+                    AsyncImage(
+                        model = file.path,
+                        contentDescription = file.name,
+                        placeholder = defaultPainter,
+                        error = defaultPainter,
+                        fallback = defaultPainter,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(MaterialTheme.shapes.small),
+                        contentScale = ContentScale.Fit
+                    )
                 }
             },
             modifier = modifier

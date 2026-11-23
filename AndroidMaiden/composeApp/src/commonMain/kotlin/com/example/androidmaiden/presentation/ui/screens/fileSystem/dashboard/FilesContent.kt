@@ -3,8 +3,13 @@ package com.example.androidmaiden.presentation.ui.screens.fileSystem.dashboard
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -94,8 +99,12 @@ fun FilesContent(
  */
 @Composable
 private fun StorageSummaryCard(stats: StorageStats) {
+    var isGbMode by remember { mutableStateOf(false) }
+
     ElevatedCard(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { isGbMode = !isGbMode },
         colors = CardDefaults.elevatedCardColors(
             containerColor = MaterialTheme.colorScheme.secondaryContainer
         )
@@ -111,7 +120,11 @@ private fun StorageSummaryCard(stats: StorageStats) {
                     color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
                 Text(
-                    text = formatSize(stats.totalSize),
+                    text = if (isGbMode) {
+                        "${stats.totalSize / (1024 * 1024 * 1024)} GB"
+                    } else {
+                        formatSize(stats.totalSize)
+                    },
                     style = MaterialTheme.typography.headlineLarge,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSecondaryContainer

@@ -1,6 +1,5 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.components.cells
 
-import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
@@ -12,22 +11,22 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImagePainter
-import coil3.compose.SubcomposeAsyncImage
-import coil3.compose.SubcomposeAsyncImageContent
+import coil3.compose.AsyncImage
 import com.example.androidmaiden.core.util.*
 import com.example.androidmaiden.domain.model.AudioSubcategory
 import com.example.androidmaiden.domain.model.FileItem
 import com.example.androidmaiden.presentation.ui.features.fileSys.ViewMode
-import com.example.androidmaiden.presentation.ui.theme.core.LocalFileTypeColors
 
 /**
- * Item cell composable for audio files with smart subcategory display.
- * Displays embedded album cover artwork if available; otherwise falls back to a category-specific default audio icon.
+ * Item cell composable for audio files with smart subcategory and embedded artwork display.
+ * Displays local embedded album cover artwork if available; otherwise falls back to a category-specific default audio icon.
  *
  * @param file The audio [FileItem] metadata.
  * @param viewMode Current layout view mode (LIST or GRID).
@@ -39,9 +38,7 @@ fun AudioCell(
     viewMode: ViewMode,
     modifier: Modifier = Modifier
 ) {
-    val fileTypeColors = LocalFileTypeColors.current
     val subcategory = remember(file) { FileTypeUtils.getAudioSubcategory(file) }
-    val isRecording = subcategory == AudioSubcategory.RECORDINGS
 
     val defaultIcon = when (subcategory) {
         AudioSubcategory.RECORDINGS -> Icons.Default.Mic
@@ -49,82 +46,108 @@ fun AudioCell(
         AudioSubcategory.PODCASTS_AUDIOBOOKS -> Icons.AutoMirrored.Filled.MenuBook
         else -> Icons.Default.Audiotrack
     }
-    val defaultTint = if (isRecording) MaterialTheme.colorScheme.secondary else fileTypeColors.audio
+    val defaultPainter = rememberVectorPainter(defaultIcon)
 
     if (viewMode == ViewMode.GRID) {
-        Card(modifier = modifier.fillMaxWidth().padding(4.dp)) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(8.dp)) {
-                SubcomposeAsyncImage(
-                    model = file.path,
-                    contentDescription = file.name,
-                    modifier = Modifier.size(56.dp).clip(MaterialTheme.shapes.small),
-                    contentScale = ContentScale.Crop
+        ElevatedCard(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(2.dp),
+            shape = MaterialTheme.shapes.medium
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .padding(8.dp)
+                    .fillMaxWidth()
+            ) {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.size(46.dp)
                 ) {
-                    when (painter.state) {
-                        is AsyncImagePainter.State.Success -> SubcomposeAsyncImageContent()
-                        else -> {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = defaultIcon,
-                                    contentDescription = null,
-                                    tint = defaultTint,
-                                    modifier = Modifier.size(32.dp)
-                                )
-                            }
-                        }
-                    }
+                    AsyncImage(
+                        model = file.path,
+                        contentDescription = file.name,
+                        placeholder = defaultPainter,
+                        error = defaultPainter,
+                        fallback = defaultPainter,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(MaterialTheme.shapes.medium),
+                        contentScale = ContentScale.Crop
+                    )
                 }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(file.name, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(file.artist ?: subcategory.displayName, style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp), color = MaterialTheme.colorScheme.outline, maxLines = 1, overflow = TextOverflow.Ellipsis)
+
+                Text(
+                    text = file.name,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                val artistText = file.artist ?: subcategory.displayName
+                Text(
+                    text = "$artistText • ${formatSize(file.size)}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = MaterialTheme.colorScheme.outline,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     } else {
         ListItem(
-            headlineContent = { Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            headlineContent = {
+                Text(
+                    text = file.name,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontWeight = FontWeight.Medium
+                )
+            },
             supportingContent = {
                 val author = file.artist ?: subcategory.displayName
                 val album = file.album ?: ""
                 val albumText = if (album.isNotBlank()) " • $album" else ""
                 val bitrateText = file.bitrate?.let { " • ${it / 1000}kbps" } ?: ""
                 val durationText = file.duration?.let { " • ${formatDuration(it)}" } ?: ""
-                Text("$author$albumText$bitrateText$durationText • ${formatSize(file.size)}")
+                Text(
+                    text = "$author$albumText$bitrateText$durationText • ${formatSize(file.size)}",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             },
             leadingContent = {
-                SubcomposeAsyncImage(
-                    model = file.path,
-                    contentDescription = file.name,
-                    modifier = Modifier.size(40.dp).clip(MaterialTheme.shapes.extraSmall),
-                    contentScale = ContentScale.Crop
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.size(42.dp)
                 ) {
-                    when (painter.state) {
-                        is AsyncImagePainter.State.Success -> SubcomposeAsyncImageContent()
-                        else -> {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = defaultIcon,
-                                    contentDescription = null,
-                                    tint = defaultTint,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                        }
-                    }
+                    AsyncImage(
+                        model = file.path,
+                        contentDescription = file.name,
+                        placeholder = defaultPainter,
+                        error = defaultPainter,
+                        fallback = defaultPainter,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(MaterialTheme.shapes.small),
+                        contentScale = ContentScale.Crop
+                    )
                 }
             },
-            trailingContent = { 
-                val durationText = file.duration?.let { formatDuration(it) } ?: "00:00"
-                Text(durationText, style = MaterialTheme.typography.labelSmall) 
+            trailingContent = {
+                val durationText = file.duration?.let { formatDuration(it) } ?: ""
+                if (durationText.isNotBlank()) {
+                    Text(durationText, style = MaterialTheme.typography.labelSmall)
+                }
             },
             modifier = modifier
         )

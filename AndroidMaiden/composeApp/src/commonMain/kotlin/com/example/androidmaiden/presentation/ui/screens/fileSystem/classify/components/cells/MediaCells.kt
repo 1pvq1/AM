@@ -3,6 +3,8 @@ package com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.co
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -10,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -33,12 +36,17 @@ fun ImagesCell(
     modifier: Modifier = Modifier
 ) {
     val subcategory = remember(file) { FileTypeUtils.getImageSubcategory(file) }
+    val defaultPainter = rememberVectorPainter(Icons.Default.Image)
+
     if (viewMode == ViewMode.GRID) {
         Card(shape = MaterialTheme.shapes.small, modifier = modifier) {
             Box {
                 AsyncImage(
                     model = file.path,
-                    contentDescription = null,
+                    contentDescription = file.name,
+                    placeholder = defaultPainter,
+                    error = defaultPainter,
+                    fallback = defaultPainter,
                     modifier = Modifier.aspectRatio(1f).fillMaxWidth(),
                     contentScale = ContentScale.Crop
                 )
@@ -59,7 +67,7 @@ fun ImagesCell(
         }
     } else {
         ListItem(
-            headlineContent = { Text(file.name) },
+            headlineContent = { Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             supportingContent = { 
                 val resolution = if (file.width != null && file.height != null) " • ${file.width}x${file.height}" else ""
                 Text("${formatSize(file.size)} • ${formatDateTime(file.lastModified)}$resolution • ${subcategory.displayName}") 
@@ -67,7 +75,10 @@ fun ImagesCell(
             leadingContent = {
                 AsyncImage(
                     model = file.path,
-                    contentDescription = null,
+                    contentDescription = file.name,
+                    placeholder = defaultPainter,
+                    error = defaultPainter,
+                    fallback = defaultPainter,
                     modifier = Modifier.size(40.dp).clip(MaterialTheme.shapes.extraSmall),
                     contentScale = ContentScale.Crop
                 )
@@ -91,12 +102,17 @@ fun VideosCell(
     modifier: Modifier = Modifier
 ) {
     val subcategory = remember(file) { FileTypeUtils.getVideoSubcategory(file) }
+    val defaultPainter = rememberVectorPainter(Icons.Default.Movie)
+
     if (viewMode == ViewMode.GRID) {
         Card(modifier = modifier.fillMaxWidth()) {
             Box {
                 AsyncImage(
                     model = file.path,
-                    contentDescription = null,
+                    contentDescription = file.name,
+                    placeholder = defaultPainter,
+                    error = defaultPainter,
+                    fallback = defaultPainter,
                     modifier = Modifier.aspectRatio(16/9f).fillMaxWidth(),
                     contentScale = ContentScale.Crop
                 )
@@ -134,7 +150,7 @@ fun VideosCell(
         }
     } else {
         ListItem(
-            headlineContent = { Text(file.name) },
+            headlineContent = { Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             supportingContent = { 
                 val durationText = file.duration?.let { " • ${formatDuration(it)}" } ?: ""
                 val resolution = if (file.width != null && file.height != null) " • ${file.width}x${file.height}" else ""
@@ -144,7 +160,10 @@ fun VideosCell(
                 Box {
                     AsyncImage(
                         model = file.path,
-                        contentDescription = null,
+                        contentDescription = file.name,
+                        placeholder = defaultPainter,
+                        error = defaultPainter,
+                        fallback = defaultPainter,
                         modifier = Modifier.size(40.dp).clip(MaterialTheme.shapes.extraSmall),
                         contentScale = ContentScale.Crop
                     )

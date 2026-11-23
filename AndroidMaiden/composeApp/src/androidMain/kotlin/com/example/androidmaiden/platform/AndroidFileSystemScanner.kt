@@ -1,8 +1,6 @@
 package com.example.androidmaiden.platform
 
 import android.content.Context
-import android.media.MediaMetadataRetriever
-import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import com.example.androidmaiden.core.experimental.time.TimeProvider
@@ -14,8 +12,8 @@ import org.koin.core.context.GlobalContext
 
 /**
  * Android implementation of the scanner using java.io.File and MediaStore ContentResolver.
- * Implements incremental scanning to skip unchanged directories and queries MediaStore
- * to guarantee non-media file detection (Documents, APKs, Archives) on real physical devices.
+ * Implements lightweight incremental scanning to skip unchanged directories and queries MediaStore
+ * to guarantee non-media file detection (Documents, APKs, Archives) without native memory leaks.
  */
 class AndroidFileSystemScanner(
     private val fileDao: FileMetadataDao,
@@ -106,7 +104,7 @@ class AndroidFileSystemScanner(
     }
 
     /**
-     * Queries MediaStore.Files ContentResolver to index non-media files on physical Android devices.
+     * Queries MediaStore.Files ContentResolver to index non-media files safely without native memory leaks.
      */
     private suspend fun scanMediaStoreFiles(context: Context) = withContext(Dispatchers.IO) {
         try {
@@ -154,13 +152,13 @@ class AndroidFileSystemScanner(
                         lastModified = lastModified,
                         size = size,
                         parentPath = fileObj.parent ?: rootPath,
-                        mimeType = mimeType
+                        mimeType = mimeType,
+                        metadataStatus = 1
                     )
 
-                    val finalMetadata = extractMediaMetadata(fileObj, metadata)
-                    batchList.add(finalMetadata)
+                    batchList.add(metadata)
 
-                    if (batchList.size >= 250) {
+                    if (batchList.size >= 300) {
                         fileDao.upsertFiles(batchList.toList())
                         batchList.clear()
                     }
@@ -211,15 +209,15 @@ class AndroidFileSystemScanner(
                 isDirectory = child.isDirectory,
                 lastModified = child.lastModified(),
                 size = if (child.isDirectory) 0L else child.length(),
-                parentPath = path
+                parentPath = path,
+                metadataStatus = 1
             )
 
             if (child.isDirectory) {
                 metadataList.add(baseMetadata)
                 subDirs.add(child)
             } else {
-                val finalMetadata = extractMediaMetadata(child, baseMetadata)
-                metadataList.add(finalMetadata)
+                metadataList.add(baseMetadata)
             }
         }
 
@@ -240,62 +238,6 @@ class AndroidFileSystemScanner(
 
         for (subDir in subDirs) {
             scanDirectory(subDir)
-        }
-    }
-
-    /**
-     * Extracts rich media metadata using MediaMetadataRetriever.
-     */
-    private fun extractMediaMetadata(file: File, base: FileMetadata): FileMetadata {
-        val extension = file.extension.lowercase()
-        val isVideo = extension in listOf("mp4", "mkv", "mov", "avi", "wmv", "webm")
-        val isAudio = extension in listOf("mp3", "wav", "flac", "aac", "m4a", "ogg")
-        val isImage = extension in listOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic")
-
-        if (!isVideo && !isAudio && !isImage) return base
-
-        val retriever = MediaMetadataRetriever()
-        return try {
-            retriever.setDataSource(file.absolutePath)
-
-            var duration: Long? = null
-            var width: Int? = null
-            var height: Int? = null
-            var artist: String? = null
-            var album: String? = null
-            var bitrate: Long? = null
-
-            if (isVideo || isAudio) {
-                duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
-                bitrate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull()
-            }
-
-            if (isVideo) {
-                width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull()
-                height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull()
-            } else if (isImage && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_IMAGE_WIDTH)?.toIntOrNull()
-                height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_IMAGE_HEIGHT)?.toIntOrNull()
-            }
-
-            if (isAudio) {
-                artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
-                album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
-            }
-
-            base.copy(
-                duration = duration,
-                width = width,
-                height = height,
-                artist = artist,
-                album = album,
-                bitrate = bitrate,
-                metadataStatus = 1
-            )
-        } catch (e: Exception) {
-            base.copy(metadataStatus = 2)
-        } finally {
-            retriever.release()
         }
     }
 

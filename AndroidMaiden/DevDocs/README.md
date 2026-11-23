@@ -18,6 +18,9 @@ Welcome to the internal documentation for **AndroidMaiden**. This folder contain
 *   **[Roadmap](Roadmap.md)**: Planned features and versioning milestones.
 *   **[FileSystem Analysis](FileSystemAnalysis.md)**: Specific status of file system related features.
 
+### 💡 Troubleshooting & Lessons Learned
+*   **[File Classification & Asset Decoding Guide](QA/FileClassification_LessonsLearned.md)**: Technical lessons on Scoped Storage scanning, APK icon extraction, memory management, and Compose grid layout optimization.
+
 ---
 
 ## 📝 Documenting New Features
