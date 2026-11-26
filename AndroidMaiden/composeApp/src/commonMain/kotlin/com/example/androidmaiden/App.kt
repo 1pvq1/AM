@@ -25,7 +25,6 @@ import com.example.androidmaiden.presentation.ui.adaptive.*
 import com.example.androidmaiden.presentation.ui.screens.themeMatching.ThemeMatchingScreen
 import com.example.androidmaiden.core.util.*
 import com.example.androidmaiden.presentation.viewmodel.*
-import org.jetbrains.compose.ui.tooling.preview.Preview
 import org.koin.compose.KoinContext
 import org.koin.compose.viewmodel.koinViewModel
 import kotlin.time.ExperimentalTime
@@ -34,11 +33,13 @@ import kotlin.time.ExperimentalTime
  * The main entry point for the Compose Multiplatform application.
  */
 @OptIn(ExperimentalTime::class)
-@Preview
 @Composable
-fun App() {
+fun App(taskToOpen: Long? = null, onTaskOpened: () -> Unit = {}) {
     KoinContext {
         val navViewModel = koinViewModel<NavigationViewModel>()
+        LaunchedEffect(taskToOpen) {
+            if (taskToOpen != null) navViewModel.navigateTo(Screen.Todo)
+        }
         val currentScreen by navViewModel.currentScreen.collectAsState()
         val isNavigationBarVisible by navViewModel.isNavigationBarVisible.collectAsState()
 
@@ -101,7 +102,9 @@ fun App() {
                         Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
                             AppScreenContent(
                                 currentScreen = currentScreen,
-                                navViewModel = navViewModel
+                                navViewModel = navViewModel,
+                                taskToOpen = taskToOpen,
+                                onTaskOpened = onTaskOpened
                             )
                         }
                     }
@@ -111,11 +114,14 @@ fun App() {
     }
 }
 
+/** Renders the selected destination and routes a pending task request. */
 @OptIn(ExperimentalTime::class)
 @Composable
 private fun AppScreenContent(
     currentScreen: Screen,
-    navViewModel: NavigationViewModel
+    navViewModel: NavigationViewModel,
+    taskToOpen: Long?,
+    onTaskOpened: () -> Unit
 ) {
     when (currentScreen) {
         is Screen.Home -> HomeScreen()
@@ -163,7 +169,7 @@ private fun AppScreenContent(
 
         is Screen.Todo -> {
             val todoViewModel: TodoViewModel = koinViewModel()
-            TodoScreen(viewModel = todoViewModel)
+            TodoScreen(todoViewModel, taskToOpen, onTaskOpened)
         }
 
         is Screen.CharacterInteraction -> CharacterInteractionScreen(

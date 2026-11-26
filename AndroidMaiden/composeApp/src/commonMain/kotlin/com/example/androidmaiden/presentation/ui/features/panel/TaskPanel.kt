@@ -1,3 +1,4 @@
+@file:OptIn(ExperimentalTime::class)
 package com.example.androidmaiden.presentation.ui.features.panel
 
 import androidx.compose.foundation.layout.*
@@ -8,15 +9,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.domain.model.*
+import androidx.lifecycle.compose.*
+import org.jetbrains.compose.ui.tooling.preview.Preview
+import kotlin.time.*
 import com.example.androidmaiden.presentation.viewmodel.*
 
 /**
  * A panel displaying a summary of current tasks.
+ *
+ * @param viewModel TodoViewModel providing reactive tasks UI state.
  */
 @Composable
 fun PanelOfTask(viewModel: TodoViewModel) {
-    val tasks by viewModel.items.collectAsState()
-    val previewTasks = tasks.take(3) // Only show the first few tasks as a preview
+    val state by viewModel.homeState.collectAsStateWithLifecycle()
+    TaskPanelContent(state, viewModel::toggleChecked)
+}
+
+/** Displays the first few active tasks as an independent home summary. */
+@Composable
+private fun TaskPanelContent(uiState: TodoHomeState, onChecked: (TodoItem, Boolean) -> Unit) {
+    val previewTasks = uiState.items
+    val remaining = uiState.totalCount - uiState.completedCount - previewTasks.size
 
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -31,18 +44,21 @@ fun PanelOfTask(viewModel: TodoViewModel) {
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = if (tasks.isEmpty()) "Tasks" else "Tasks (${tasks.count { it.isChecked }}/${tasks.size})",
+                    text = if (uiState.totalCount == 0) "Tasks" else "Tasks (${uiState.completedCount}/${uiState.totalCount})",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
 
-                if (tasks.isEmpty()) {
+                uiState.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                if (uiState.isLoading) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                } else if (previewTasks.isEmpty()) {
                     Box(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "No tasks scheduled",
+                            text = "No active tasks",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -53,14 +69,14 @@ fun PanelOfTask(viewModel: TodoViewModel) {
                         TaskPreviewItem(
                             task = task,
                             onCheckedChange = { checked ->
-                                viewModel.toggleChecked(task, checked)
+                                onChecked(task, checked)
                             }
                         )
                     }
 
-                    if (tasks.size > 3) {
+                    if (remaining > 0) {
                         Text(
-                            text = "... and ${tasks.size - 3} more tasks",
+                            text = "... and $remaining more tasks",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.align(Alignment.End).padding(top = 4.dp)
@@ -74,6 +90,9 @@ fun PanelOfTask(viewModel: TodoViewModel) {
 
 /**
  * A simplified list item for task preview.
+ *
+ * @param task Target task item preview.
+ * @param onCheckedChange Callback when check box is toggled.
  */
 @Composable
 fun TaskPreviewItem(task: TodoItem, onCheckedChange: (Boolean) -> Unit) {
@@ -96,4 +115,20 @@ fun TaskPreviewItem(task: TodoItem, onCheckedChange: (Boolean) -> Unit) {
             maxLines = 1
         )
     }
+}
+
+
+/** Preview for a populated independent home task list. */
+@Preview
+@Composable
+private fun ActiveTaskPanelPreview() {
+    val task = TodoItem(id = 1, text = "Review weekly notes", createdAt = Instant.fromEpochMilliseconds(0))
+    MaterialTheme { TaskPanelContent(TodoHomeState(listOf(task), 2, 1, false)) { _, _ -> } }
+}
+
+/** Preview for the home panel when all tasks are complete. */
+@Preview
+@Composable
+private fun EmptyTaskPanelPreview() {
+    MaterialTheme { TaskPanelContent(TodoHomeState(isLoading = false)) { _, _ -> } }
 }

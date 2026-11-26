@@ -1,4 +1,4 @@
-package com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.components.cells
+package com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.cells
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable

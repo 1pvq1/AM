@@ -12,7 +12,8 @@ Focusing on the core Android experience and basic cross-platform architecture.
 - [x] **Core UI Framework:** Jetpack Compose Multiplatform integration.
 - [x] **Android File System:** Explorer, storage analysis, smart sub-classification (Audio, Documents, APKs, Archives, Images, Videos).
 - [x] **LLM Integration (Android):** Gemini API connection for character interaction.
-- [x] **Task Management:** Fundamental Todo list functionality.
+- [x] **Task Management Foundation:** Local tasks, notes, checklist steps, and completion tracking.
+- [ ] **Android Task Refinement Release:** Calendar views, multi-tag filters, recoverable deletion, durable reminders, and recurring tasks are implemented. Track verification in the [task development plan](Todo_Development_Plan.md).
 - [x] **Base Components:** Extracted reusable `BaseCard` and `FileActions` toolbar.
 
 ---
@@ -58,7 +59,6 @@ Focusing on the core Android experience and basic cross-platform architecture.
 pie title "Feature Completion"
     "File System" : 45
     "AI Interaction" : 60
-    "Task Management" : 80
     "System Monitoring" : 20
     "Cross-Platform Parity" : 30
 ```

@@ -1,11 +1,13 @@
 package com.example.androidmaiden.di
 
-import androidx.room.Room
-import com.example.androidmaiden.data.local.*
-import com.example.androidmaiden.platform.*
-import com.example.androidmaiden.platform.job.AndroidBackgroundJobManager
+import androidx.room.*
+import androidx.sqlite.driver.bundled.*
+import kotlinx.coroutines.*
 import com.example.androidmaiden.core.experimental.job.BackgroundJobManager
+import com.example.androidmaiden.data.local.*
 import com.example.androidmaiden.domain.service.*
+import com.example.androidmaiden.platform.*
+import com.example.androidmaiden.platform.job.*
 import org.koin.android.ext.koin.androidContext
 import org.koin.dsl.module
 
@@ -18,6 +20,8 @@ val platformModule = module {
 
     // Core Android Services
     single<BackgroundJobManager> { AndroidBackgroundJobManager(androidContext()) }
+    single<TodoReminderScheduler> { AndroidTodoReminderScheduler(androidContext()) }
+    single { TodoReminderReconciler(get(), get(), get()) }
 
     // 1. Database Builder (Android-specific)
     single {
@@ -26,9 +30,10 @@ val platformModule = module {
             context = androidContext(),
             name = dbFile.absolutePath
         )
-        .addMigrations(AppDatabase.MIGRATION_2_3)
-        // This tells Room to clear the database if the schema version changes and no migration is found.
-        .fallbackToDestructiveMigration(dropAllTables = true)
+        .addMigrations(AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_5_6, todoMigration6To7)
+        /* Require explicit upgrades so a missing migration cannot clear the database. */
+        .setDriver(BundledSQLiteDriver())
+        .setQueryCoroutineContext(Dispatchers.IO)
         .build()
     }
 

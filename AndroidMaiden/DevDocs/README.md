@@ -9,6 +9,7 @@ Welcome to the internal documentation for **AndroidMaiden**. This folder contain
 *   **[UI Architecture & Naming](UI_Architecture_and_Naming.md)**: Detailed standards for Jetpack Compose, state hoisting, and "Content" views.
 
 ### 🏗️ Feature Designs
+*   **[Task Management Development Plan](Todo_Development_Plan.md)** — Android workflows, Room upgrades, reminder behavior, and release verification.
 *   **[Character Chat Design](CharacterChatDesign.md)**: Deep dive into the chat system, view modes (Regular vs. Virtual), and LLM integration.
 *   **[File Analysis Design](FileAnalysis_Design.md)**: Architecture for the file system analysis and organization features.
 *   **[Theme Refactoring Plan](ThemeRefactoringPlan.md)**: Strategy for implementing dynamic themes and Material You support.

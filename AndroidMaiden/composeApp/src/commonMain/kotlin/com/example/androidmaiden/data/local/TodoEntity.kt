@@ -1,52 +1,99 @@
+@file:OptIn(ExperimentalTime::class)
 package com.example.androidmaiden.data.local
 
-import androidx.room.Entity
-import androidx.room.PrimaryKey
+import androidx.room.*
 import com.example.androidmaiden.domain.model.*
+import kotlinx.datetime.*
+import kotlinx.serialization.*
+import kotlinx.serialization.json.*
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 
+/**
+ * Room row for the task and its reminder lifecycle.
+ *
+ * Legacy fields retain their original epoch due date and delimited tag and checklist text
+ * so older data can be recovered when a delimiter cannot be resolved unambiguously.
+ */
 @Entity(tableName = "todos")
 data class TodoEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val text: String,
     val isChecked: Boolean,
-    val category: String?,
-    val priority: String, // Store enum as String
-    val dueDate: Long?,   // Store Instant as Long (epoch millis)
-    val reminderTime: Long?,
-    val reminderFrequency: String?,
-    val createdAt: Long,   // Store Instant as Long (epoch millis)
+    val description: String? = null,
+    val category: String? = null,
+    val tagsString: String? = null,
+    val priority: String = TodoPriority.MEDIUM.name,
+    val dueDate: Long? = null,
+    val reminderTime: Long? = null,
+    val reminderFrequency: String? = null,
+    val completedAt: Long? = null,
+    val subtasksRaw: String? = null,
+    val orderIndex: Int = 0,
+    val createdAt: Long = 0L,
+    val dueDay: String? = null,
+    val tagsJson: String? = null,
+    val stepsJson: String? = null,
+    val reminderZone: String? = null,
+    val deletedAt: Long? = null,
+    val deletionToken: String? = null,
+    @ColumnInfo(defaultValue = "'NONE'") val recurrence: String = TodoRecurrence.NONE.name,
+    @ColumnInfo(defaultValue = "0") val nextOccurrenceCreated: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val reminderRevision: Long = 0,
+    val nextReminderAt: Long? = null
 ) {
-    @OptIn(ExperimentalTime::class)
+    /** Converts persisted task fields into domain values. */
     fun toDomain(): TodoItem = TodoItem(
         id = id,
         text = text,
         isChecked = isChecked,
+        description = description,
         category = category,
-        priority = TodoPriority.valueOf(priority),
-        dueDate = dueDate?.let { Instant.fromEpochMilliseconds(it) },
-        reminderSettings = if (reminderTime != null && reminderFrequency != null) {
+        tags = decode(tagsJson) ?: TodoLegacyFields.tags(tagsString),
+        priority = TodoPriority.entries.firstOrNull { it.name == priority } ?: TodoPriority.MEDIUM,
+        dueDate = dueDay?.let(LocalDate::parse),
+        reminderSettings = reminderTime?.let {
             ReminderSettings(
-                time = Instant.fromEpochMilliseconds(reminderTime),
-                frequency = ReminderFrequency.valueOf(reminderFrequency)
+                Instant.fromEpochMilliseconds(it),
+                ReminderFrequency.entries.firstOrNull { entry -> entry.name == reminderFrequency } ?: ReminderFrequency.ONCE,
+                reminderZone
             )
-        } else null,
-        createdAt = Instant.fromEpochMilliseconds(createdAt)
+        },
+        completedAt = completedAt?.let(Instant::fromEpochMilliseconds),
+        subtasks = decode(stepsJson) ?: TodoLegacyFields.steps(subtasksRaw),
+        orderIndex = orderIndex,
+        createdAt = Instant.fromEpochMilliseconds(createdAt),
+        deletedAt = deletedAt?.let(Instant::fromEpochMilliseconds),
+        recurrence = TodoRecurrence.entries.firstOrNull { it.name == recurrence } ?: TodoRecurrence.NONE
+    )
+
+    /** Copies edited task fields while preserving raw legacy values and lifecycle metadata. */
+    fun withTask(item: TodoItem): TodoEntity = copy(
+        text = item.text,
+        isChecked = item.isChecked,
+        description = item.description,
+        category = item.category,
+        priority = item.priority.name,
+        reminderTime = item.reminderSettings?.time?.toEpochMilliseconds(),
+        reminderFrequency = item.reminderSettings?.frequency?.name,
+        completedAt = item.completedAt?.toEpochMilliseconds(),
+        orderIndex = item.orderIndex,
+        createdAt = item.createdAt.toEpochMilliseconds(),
+        dueDay = item.dueDate?.toString(),
+        tagsJson = Json.encodeToString(item.tags),
+        stepsJson = Json.encodeToString(item.subtasks),
+        reminderZone = item.reminderSettings?.zoneId,
+        deletedAt = item.deletedAt?.toEpochMilliseconds(),
+        recurrence = item.recurrence.name
     )
 
     companion object {
-        @OptIn(ExperimentalTime::class)
-        fun fromDomain(item: TodoItem): TodoEntity = TodoEntity(
-            id = item.id,
-            text = item.text,
-            isChecked = item.isChecked,
-            category = item.category,
-            priority = item.priority.name,
-            dueDate = item.dueDate?.toEpochMilliseconds(),
-            reminderTime = item.reminderSettings?.time?.toEpochMilliseconds(),
-            reminderFrequency = item.reminderSettings?.frequency?.name,
-            createdAt = item.createdAt.toEpochMilliseconds()
-        )
+        /** Creates a new Room row from the domain model. */
+        fun fromDomain(item: TodoItem): TodoEntity =
+            TodoEntity(id = item.id, text = item.text, isChecked = item.isChecked).withTask(item)
+
+        /** Decodes a structured field or allows recovery from its original value. */
+        private inline fun <reified T> decode(raw: String?): T? =
+            raw?.let { runCatching { Json.decodeFromString<T>(it) }.getOrNull() }
     }
 }

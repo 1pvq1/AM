@@ -9,7 +9,6 @@ import com.example.androidmaiden.presentation.ui.components.AppNavigationBar
 import com.example.androidmaiden.presentation.ui.screens.*
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.dashboard.FilesPage
 import com.example.androidmaiden.presentation.ui.theme.AppTheme
-import com.example.androidmaiden.presentation.viewmodel.TodoViewModel
 import org.jetbrains.compose.ui.tooling.preview.Preview
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.analyze.FileAnalysisPage
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.FileClassifyPage
@@ -21,7 +20,7 @@ import com.example.androidmaiden.presentation.ui.screens.interaction.components.
 import com.example.androidmaiden.presentation.ui.screens.settings.SettingsScreenPreview
 import com.example.androidmaiden.presentation.ui.screens.settings.llm.AdvancedLlmSettingsPage
 import com.example.androidmaiden.presentation.ui.screens.skills.SkillsScreen
-import com.example.androidmaiden.presentation.ui.screens.todo.TodoScreen
+import com.example.androidmaiden.presentation.ui.screens.todo.*
 import org.koin.compose.KoinContext
 import kotlin.time.ExperimentalTime
 
@@ -87,7 +86,7 @@ fun FullAppSettingsPreview() {
 @Composable
 fun FullAppTodoPreview() {
     AppPreviewWrapper(Screen.Todo) {
-        TodoScreen(viewModel = TodoViewModel())
+        TodoContentPreview()
     }
 }
 */

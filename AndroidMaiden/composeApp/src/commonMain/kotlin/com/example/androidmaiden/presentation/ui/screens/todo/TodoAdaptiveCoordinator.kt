@@ -1,70 +1,117 @@
 @file:OptIn(ExperimentalTime::class)
 package com.example.androidmaiden.presentation.ui.screens.todo
 
-import androidx.compose.runtime.Composable
-import com.example.androidmaiden.domain.model.ReminderSettings
-import com.example.androidmaiden.domain.model.TodoItem
-import com.example.androidmaiden.domain.model.TodoPriority
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import com.example.androidmaiden.domain.model.*
+import com.example.androidmaiden.domain.usecase.*
 import com.example.androidmaiden.presentation.ui.adaptive.*
-import com.example.androidmaiden.presentation.ui.theme.AppTheme
-import com.example.androidmaiden.presentation.ui.theme.core.AppThemeType
-import com.example.androidmaiden.presentation.ui.theme.core.ButtonDisplayStyle
-import com.example.androidmaiden.presentation.ui.theme.core.ThemeMode
+import com.example.androidmaiden.presentation.ui.theme.*
+import com.example.androidmaiden.presentation.ui.theme.core.*
+import com.example.androidmaiden.presentation.viewmodel.*
 import org.jetbrains.compose.ui.tooling.preview.Preview
+import kotlinx.datetime.*
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 
 /**
- * The Adaptive Coordinator for the Todo screen.
+ * The Adaptive Coordinator for the Todo screen, adapting layouts based on screen window size class.
+ *
+ * @param windowSizeClass Window size class configuration.
+ * @param uiState Reactive UI state.
+ * @param newTodoText Draft text input string.
+ * @param newDescription Draft description input string.
+ * @param selectedPriority Draft priority selection.
+ * @param selectedCategory Draft category string.
+ * @param tagsInput Draft tags string.
+ * @param reminderSettings Draft reminder settings.
+ * @param currentTimeMillis Current system time timestamp.
+ * @param onNewTextChanged Draft text change callback.
+ * @param onNewDescriptionChanged Draft description change callback.
+ * @param onPriorityChanged Draft priority change callback.
+ * @param onCategoryChanged Draft category change callback.
+ * @param onTagsInputChanged Draft tags string change callback.
+ * @param onReminderSettingsChanged Draft reminder settings change callback.
+ * @param onSetDefaultReminder Default 10-minute reminder action.
+ * @param onAddItem Add task action.
+ * @param onSearchQueryChanged Search query change callback.
+ * @param onFilterSelected Filter mode selection callback.
+ * @param onSortOrderSelected Sort order selection callback.
+ * @param onToggleChecked Toggle checked status action.
+ * @param onToggleSubtask Toggle subtask status action.
+ * @param onDeleteItem Delete task action.
+ * @param onClearCompleted Clear completed tasks batch action.
+ * @param onStartEdit Open task edit dialog action.
+ * @param onCancelEdit Close task edit dialog action.
+ * @param onUpdateItem Save updated task action.
+ * @param actions Planning, recovery, and notification settings callbacks.
  */
 @Composable
 fun TodoAdaptiveCoordinator(
     windowSizeClass: WindowSizeClass,
-    todoItems: List<TodoItem>,
+    uiState: TodoUiState,
     newTodoText: String,
+    newDescription: String,
     selectedPriority: TodoPriority,
     selectedCategory: String?,
+    tagsInput: String,
     reminderSettings: ReminderSettings?,
-    itemToEdit: TodoItem?,
     currentTimeMillis: Long,
     onNewTextChanged: (String) -> Unit,
+    onNewDescriptionChanged: (String) -> Unit,
     onPriorityChanged: (TodoPriority) -> Unit,
     onCategoryChanged: (String?) -> Unit,
+    onTagsInputChanged: (String) -> Unit,
     onReminderSettingsChanged: (ReminderSettings?) -> Unit,
     onSetDefaultReminder: () -> Unit,
     onAddItem: () -> Unit,
+    onSearchQueryChanged: (String) -> Unit,
+    onFilterSelected: (TodoFilter) -> Unit,
+    onSortOrderSelected: (TodoSortOrder) -> Unit,
     onToggleChecked: (TodoItem, Boolean) -> Unit,
+    onToggleSubtask: (TodoItem, String, Boolean) -> Unit,
     onDeleteItem: (TodoItem) -> Unit,
+    onClearCompleted: () -> Unit,
     onStartEdit: (TodoItem) -> Unit,
     onCancelEdit: () -> Unit,
-    onUpdateItem: (TodoItem, String, String?, TodoPriority, ReminderSettings?) -> Unit
+    onUpdateItem: (TodoItem) -> Unit,
+    actions: TodoPlanningActions = TodoPlanningActions()
 ) {
     val isWide = windowSizeClass.widthCategory != WindowSizeCategory.Compact
 
     TodoContent(
         isWide = isWide,
-        todoItems = todoItems,
+        uiState = uiState,
         newTodoText = newTodoText,
+        newDescription = newDescription,
         selectedPriority = selectedPriority,
         selectedCategory = selectedCategory,
+        tagsInput = tagsInput,
         reminderSettings = reminderSettings,
-        itemToEdit = itemToEdit,
         currentTimeMillis = currentTimeMillis,
         onNewTextChanged = onNewTextChanged,
+        onNewDescriptionChanged = onNewDescriptionChanged,
         onPriorityChanged = onPriorityChanged,
         onCategoryChanged = onCategoryChanged,
+        onTagsInputChanged = onTagsInputChanged,
         onReminderSettingsChanged = onReminderSettingsChanged,
         onSetDefaultReminder = onSetDefaultReminder,
         onAddItem = onAddItem,
+        onSearchQueryChanged = onSearchQueryChanged,
+        onFilterSelected = onFilterSelected,
+        onSortOrderSelected = onSortOrderSelected,
         onToggleChecked = onToggleChecked,
+        onToggleSubtask = onToggleSubtask,
         onDeleteItem = onDeleteItem,
+        onClearCompleted = onClearCompleted,
         onStartEdit = onStartEdit,
         onCancelEdit = onCancelEdit,
-        onUpdateItem = onUpdateItem
+        onUpdateItem = onUpdateItem,
+        actions = actions
     )
 }
 
-// --- Visual Comparison Previews Across 3 Size Classes ---
+/* Visual comparison previews across three size classes. */
 
 /**
  * Visual Preview 1: Smartphone / Mobile (Compact Viewport Size Class).
@@ -78,7 +125,7 @@ fun TodoAdaptiveCoordinatorCompactPreview() {
         useDynamicColor = false,
         buttonDisplayStyle = ButtonDisplayStyle.ICON_AND_TEXT
     ) {
-        androidx.compose.material3.Surface {
+        Surface {
             TodoAdaptiveCoordinatorPreviewHelper(WindowSizeCategory.Compact)
         }
     }
@@ -96,7 +143,7 @@ fun TodoAdaptiveCoordinatorMediumPreview() {
         useDynamicColor = false,
         buttonDisplayStyle = ButtonDisplayStyle.ICON_AND_TEXT
     ) {
-        androidx.compose.material3.Surface {
+        Surface {
             TodoAdaptiveCoordinatorPreviewHelper(WindowSizeCategory.Medium)
         }
     }
@@ -114,38 +161,57 @@ fun TodoAdaptiveCoordinatorExpandedPreview() {
         useDynamicColor = false,
         buttonDisplayStyle = ButtonDisplayStyle.ICON_AND_TEXT
     ) {
-        androidx.compose.material3.Surface {
+        Surface {
             TodoAdaptiveCoordinatorPreviewHelper(WindowSizeCategory.Expanded)
         }
     }
 }
 
 @Composable
-private fun TodoAdaptiveCoordinatorPreviewHelper(widthCategory: WindowSizeCategory) {
+private fun TodoAdaptiveCoordinatorPreviewHelper(widthCategory: WindowSizeCategory, empty: Boolean = false) {
     val sampleTodos = listOf(
-        TodoItem(1, "Buy milk", false, createdAt = Instant.fromEpochMilliseconds(0)),
-        TodoItem(2, "Learn Compose", true, category = "Study", priority = TodoPriority.HIGH, createdAt = Instant.fromEpochMilliseconds(0))
+        TodoItem(id = 1L, text = "Buy milk", description = "Whole milk", isChecked = false, createdAt = Instant.fromEpochMilliseconds(0)),
+        TodoItem(id = 2L, text = "Learn Compose", description = null, isChecked = true, category = "Study", priority = TodoPriority.HIGH, createdAt = Instant.fromEpochMilliseconds(0))
     )
     TodoAdaptiveCoordinator(
         windowSizeClass = WindowSizeClass(widthCategory, WindowSizeCategory.Medium),
-        todoItems = sampleTodos,
+        uiState = TodoUiState(
+            items = if (empty) emptyList() else sampleTodos,
+            today = LocalDate(2026, 11, 26),
+            totalCount = if (empty) 0 else sampleTodos.size,
+            completedCount = if (empty) 0 else 1
+        ),
         newTodoText = "",
+        newDescription = "",
         selectedPriority = TodoPriority.MEDIUM,
         selectedCategory = null,
+        tagsInput = "",
         reminderSettings = null,
-        itemToEdit = null,
+        currentTimeMillis = 0L,
         onNewTextChanged = { },
+        onNewDescriptionChanged = { },
         onPriorityChanged = { },
         onCategoryChanged = { },
+        onTagsInputChanged = { },
         onReminderSettingsChanged = { },
         onSetDefaultReminder = { },
         onAddItem = { },
+        onSearchQueryChanged = { },
+        onFilterSelected = { },
+        onSortOrderSelected = { },
         onToggleChecked = { _, _ -> },
+        onToggleSubtask = { _, _, _ -> },
         onDeleteItem = { },
+        onClearCompleted = { },
         onStartEdit = { },
         onCancelEdit = { },
-        onUpdateItem = { _, _, _, _, _ -> },
-        currentTimeMillis = 0L
+        onUpdateItem = { }
     )
 }
 
+/** Verifies quick capture and the empty view on a compact screen. */
+@Preview(name = "Empty tasks", widthDp = 360, heightDp = 800)
+@Composable
+private fun EmptyTodoPreview() {
+    MaterialTheme { TodoAdaptiveCoordinatorPreviewHelper(WindowSizeCategory.Compact, empty = true) }
+}

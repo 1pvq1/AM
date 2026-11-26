@@ -17,7 +17,7 @@ import com.example.androidmaiden.domain.model.*
 import com.example.androidmaiden.presentation.ui.features.eg.*
 import com.example.androidmaiden.presentation.ui.features.fileSys.*
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.components.CategorySubcategoryTabs
-import com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.components.cells.FileCellFactory
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.cells.FileCellFactory
 import org.jetbrains.compose.ui.tooling.preview.*
 import kotlin.time.*
 

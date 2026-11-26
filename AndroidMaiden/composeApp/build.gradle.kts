@@ -50,7 +50,6 @@ kotlin {
             implementation(libs.androidx.activity.compose)
             implementation(libs.ktor.client.okhttp)
             implementation(libs.androidx.lifecycle.viewmodelCompose)
-            implementation(libs.androidx.lifecycle.runtimeCompose)
             implementation(libs.generativeai)
             implementation(libs.koin.android)
             implementation(libs.androidx.media3.exoplayer)
@@ -62,6 +61,7 @@ kotlin {
         commonMain.dependencies {
             implementation(compose.runtime)
             implementation(compose.foundation)
+            implementation(libs.androidx.lifecycle.runtimeCompose)
             implementation(compose.material3) // Shared UI components
             implementation(compose.ui)
             implementation(compose.components.resources)
@@ -86,6 +86,9 @@ kotlin {
 
         commonTest.dependencies {
             implementation(libs.kotlin.test)
+        }
+        jvmTest.dependencies {
+            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test-jvm:${libs.versions.kotlinx.coroutines.get()}")
         }
         jvmMain.dependencies {
             implementation(compose.desktop.currentOs)

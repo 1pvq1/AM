@@ -23,6 +23,7 @@ The project is a Kotlin Multiplatform application with a focus on providing a ch
 *   **Status:** Most advanced platform.
 *   **UI:** Fully implemented using Jetpack Compose. Includes settings, chat screen with virtual modes, and complete file management with smart sub-classification (Audio, Documents, APKs, Archives, Images, Videos).
 *   **LLM Integration:**  The Android app is fully connected to the Gemini API. Users can enter their API key, select a model, and have a real-time conversation with the character.
+*   **Task management** includes calendar planning, checklists, recoverable deletion, and scheduled and recurring tasks. See the [task development plan](Todo_Development_Plan.md) for Android release verification.
 *   **Next Steps:** Continue to refine the chat experience and add more advanced features.
 
 ### Desktop (JVM)

@@ -9,7 +9,8 @@ import com.example.androidmaiden.data.hardware.repository.HardwareRepositoryImpl
 import com.example.androidmaiden.presentation.viewmodel.*
 import com.example.androidmaiden.domain.service.*
 import com.example.androidmaiden.core.experimental.time.*
-import com.example.androidmaiden.core.experimental.job.*
+import com.example.androidmaiden.domain.repository.TodoRepository
+import com.example.androidmaiden.domain.usecase.*
 import com.example.androidmaiden.data.util.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -34,7 +35,8 @@ val commonModule = module {
     single { FileRepository(get(), get(), get(), get()) }
     single { SettingsRepository(get()) }
     single { ChatRepository(get(), get()) }
-    single { TodoRepository(get(), get(), get()) }
+    single<TodoRepository> { TodoRepositoryImpl(get(), get()) }
+    factory { GetTodosUseCase(get()) }
     single<FileClearRepository> {
         FileClearRepositoryImpl(get(), get(), get(), "/tmp/trash") // Trash dir should be platform-specific in a real app
     }
@@ -47,7 +49,7 @@ val commonModule = module {
     factory { FileScannerViewModel(get(), get(), getOrNull()) }
     factory { FileOrganizeViewModel(get()) }
     factory { FileClearViewModel(get()) }
-    factory { TodoViewModel(get(), get()) }
+    factory { TodoViewModel(get(), get(), get(), getOrNull() ?: UnsupportedTodoReminderScheduler) }
     factory { CharacterInteractionViewModel(get(), get(), get(), get()) } // Pass ChatRepository
     factory { AdvancedLlmSettingsViewModel(get(), get(), get(), get()) } // Pass LlmService
     factory { LocalModelViewModel(getOrNull()) }
