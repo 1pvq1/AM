@@ -9,7 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.data.local.ChatSession
 import com.example.androidmaiden.data.network.LlmProvider
-import com.example.androidmaiden.domain.model.ChatMessage
+import com.example.androidmaiden.domain.model.*
 import com.example.androidmaiden.domain.model.ChatViewMode
 import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.presentation.ui.screens.pages.AppBarType
@@ -55,6 +55,10 @@ fun CharacterInteractionContent(
     showModelPicker: Boolean,
     onModelClick: () -> Unit,
     onDismissModelPicker: () -> Unit,
+    onStopMessage: () -> Unit = {},
+    generationError: String? = null,
+    modelLabels: Map<String, String> = emptyMap(),
+    composerPresets: List<PromptPreset> = emptyList(),
     tokenUsage: Float,
     modifier: Modifier = Modifier
 ) {
@@ -111,6 +115,10 @@ fun CharacterInteractionContent(
                         showModelPicker = showModelPicker,
                         onModelClick = onModelClick,
                         onDismissModelPicker = onDismissModelPicker,
+                        onStopMessage = onStopMessage,
+                        generationError = generationError,
+                        modelLabels = modelLabels,
+                        composerPresets = composerPresets,
                         tokenUsage = tokenUsage
                     )
 
@@ -133,6 +141,10 @@ fun CharacterInteractionContent(
                         showModelPicker = showModelPicker,
                         onModelClick = onModelClick,
                         onDismissModelPicker = onDismissModelPicker,
+                        onStopMessage = onStopMessage,
+                        generationError = generationError,
+                        modelLabels = modelLabels,
+                        composerPresets = composerPresets,
                         tokenUsage = tokenUsage
                     )
                 }

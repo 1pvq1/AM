@@ -6,6 +6,7 @@ import kotlinx.coroutines.*
 import com.example.androidmaiden.core.experimental.job.BackgroundJobManager
 import com.example.androidmaiden.data.local.*
 import com.example.androidmaiden.domain.service.*
+import com.example.androidmaiden.domain.model.PlatformCapabilities
 import com.example.androidmaiden.platform.*
 import com.example.androidmaiden.platform.job.*
 import org.koin.android.ext.koin.androidContext
@@ -15,6 +16,7 @@ import org.koin.dsl.module
  * Android-specific dependency injection module.
  */
 val platformModule = module {
+    single { PlatformCapabilities(deviceFileManagement = true) }
     // 0. Provide DataStore
     single { createDataStore(androidContext()) }
 

@@ -41,34 +41,39 @@ fun LocalModelsSection(
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         SettingsSectionHeader(title = "Local Models")
 
-        // --- Local Device Subsection ---
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = "Local Device",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.secondary
-            )
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.small,
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-            ) {
+        if (localModelUiState.canDiscoverModels) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "Used to download and use its small-sized models, such as 4B/E4B and below",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(12.dp)
+                    text = "Local Device",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
+                ) {
+                    Text(
+                        text = if (localModelUiState.hasDesktopRuntime) {
+                            "Run a local model in Character Chat with the On-device provider."
+                        } else {
+                            "Used to download and use its small-sized models, such as 4B/E4B and below"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+
+                LocalModelPickerSection(
+                    uiState = localModelUiState,
+                    onScanClick = onScanLocalModels,
+                    onSelectModel = onSelectLocalModel,
+                    onImportClick = onImportLocalModel,
+                    onAddFolderClick = onAddFolderClick
                 )
             }
-
-            LocalModelPickerSection(
-                uiState = localModelUiState,
-                onScanClick = onScanLocalModels,
-                onSelectModel = onSelectLocalModel,
-                onImportClick = onImportLocalModel,
-                onAddFolderClick = onAddFolderClick
-            )
         }
 
         // --- LAN Subsection ---

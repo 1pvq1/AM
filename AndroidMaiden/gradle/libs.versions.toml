@@ -15,8 +15,9 @@ composeMultiplatform = "1.9.0"
 datastorePreferences = "1.1.1"
 junit = "4.13.2"
 kotlin = "2.2.20"
+litertlm = "0.16.1"
 kotlinx-coroutines = "1.10.2"
-kotlinxDatetime = "0.7.1"
+kotlinxDatetime = "0.7.1-0.6.x-compat" # Material 3 still links the old Instant and Clock on iOS.
 kotlinx-serialization = "1.6.3"
 ktor = "3.3.0"
 logback = "1.5.18"
@@ -25,12 +26,13 @@ generativeai = "0.4.0"
 roomRuntime = "2.7.0-alpha12"
 ksp = "2.2.20-2.0.4" # Match your Kotlin version (2.2.20 might need a higher KSP version)
 sqlite = "2.5.0-alpha12"
-koin = "4.0.0"
+koin = "4.1.1" # Matches the multiplatform Lifecycle 2.9 API used by the app.
 media3 = "1.5.1"
-multiplatformMarkdown = "0.41.0"
+multiplatformMarkdown = "0.38.1" # Last release line built with Kotlin 2.2 for iOS.
 workManager = "2.11.2"
 
 [libraries]
+litertlm-jvm = { module = "com.google.ai.edge.litertlm:litertlm-jvm", version.ref = "litertlm" }
 androidx-datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "datastorePreferences" }
 androidx-room-runtime = { module = "androidx.room:room-runtime", version.ref = "roomRuntime" }
 androidx-room-compiler = { module = "androidx.room:room-compiler", version.ref = "roomRuntime" }
@@ -63,6 +65,7 @@ ktor-serialization-kotlinx-json = { group = "io.ktor", name = "ktor-serializatio
 ktor-client-core = { module = "io.ktor:ktor-client-core", version.ref = "ktor" }
 ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "ktor" }
 ktor-client-java = { module = "io.ktor:ktor-client-java", version.ref = "ktor" }
+ktor-client-darwin = { module = "io.ktor:ktor-client-darwin", version.ref = "ktor" }
 ktor-client-content-negotiation = { module = "io.ktor:ktor-client-content-negotiation", version.ref = "ktor" }
 material-icons-extended = { module = "org.jetbrains.compose.material:material-icons-extended", version.ref = "materialIconsExtended" }
 generativeai = { module = "com.google.ai.client.generativeai:generativeai", version.ref = "generativeai" }

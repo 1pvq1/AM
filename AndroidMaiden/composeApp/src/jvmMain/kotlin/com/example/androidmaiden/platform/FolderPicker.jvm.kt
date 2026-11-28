@@ -1,6 +1,7 @@
 package com.example.androidmaiden.platform
 
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import com.example.androidmaiden.platform.litert.pickDesktopModelFolder
 
 /**
  * JVM / Desktop actual implementation of rememberFolderPicker.
@@ -8,6 +9,6 @@ import androidx.compose.runtime.Composable
 @Composable
 actual fun rememberFolderPicker(onFolderSelected: (String) -> Unit): () -> Unit {
     return {
-        // Desktop folder picker stub
+        pickDesktopModelFolder()?.let(onFolderSelected)
     }
 }

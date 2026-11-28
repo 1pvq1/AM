@@ -1,4 +1,4 @@
-package com.example.androidmaiden.mods
+package com.example.androidmaiden.platform
 
 import androidx.compose.runtime.Composable
 

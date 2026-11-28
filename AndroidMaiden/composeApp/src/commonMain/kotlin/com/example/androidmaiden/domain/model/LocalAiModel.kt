@@ -12,6 +12,7 @@ enum class ModelFileFormat {
     GGUF,
     ONNX,
     LITERT,
+    LITERT_LM,
     UNKNOWN
 }
 
@@ -26,6 +27,7 @@ enum class ModelFileFormat {
  * @param sizeBytes File size in bytes.
  * @param sourceTag Origin tag identifying where the model came from (e.g., "AI Edge Gallery", "Downloads", "User Import").
  * @param isAvailable Indicates whether the file is verified and accessible on disk.
+ * @param supportsSpeculativeDecoding Whether this bundle supports speculative decoding.
  */
 @Serializable
 data class LocalAiModel(
@@ -36,7 +38,8 @@ data class LocalAiModel(
     val format: ModelFileFormat = ModelFileFormat.TASK,
     val sizeBytes: Long = 0L,
     val sourceTag: String = "Downloads",
-    val isAvailable: Boolean = true
+    val isAvailable: Boolean = true,
+    val supportsSpeculativeDecoding: Boolean = false
 ) {
     /**
      * Formats the model file size into a human-readable string (e.g., "1.8 GB" or "450 MB").

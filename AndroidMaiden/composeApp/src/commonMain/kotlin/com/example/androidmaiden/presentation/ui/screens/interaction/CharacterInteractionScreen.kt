@@ -24,6 +24,7 @@ fun CharacterInteractionScreen(
     }
 
     val windowSizeClass = LocalWindowSizeClass.current
+    val composerPresets by viewModel.composerPresets.collectAsState()
 
     CharacterInteractionAdaptiveCoordinator(
         windowSizeClass = windowSizeClass,
@@ -55,6 +56,10 @@ fun CharacterInteractionScreen(
         showModelPicker = viewModel.showModelPicker,
         onModelClick = { viewModel.toggleModelPicker() },
         onDismissModelPicker = { viewModel.toggleModelPicker() },
+        onStopMessage = viewModel::stopMessage,
+        generationError = viewModel.generationError,
+        modelLabels = viewModel.modelLabels,
+        composerPresets = composerPresets,
         tokenUsage = viewModel.tokenUsage
     )
 }

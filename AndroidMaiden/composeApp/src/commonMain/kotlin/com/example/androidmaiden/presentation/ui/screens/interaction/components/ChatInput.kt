@@ -10,10 +10,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -23,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.androidmaiden.data.network.LlmProvider
 import com.example.androidmaiden.data.network.LlmProviderType
+import com.example.androidmaiden.domain.model.*
 import com.example.androidmaiden.platform.stringResource
 import org.jetbrains.compose.ui.tooling.preview.Preview
 
@@ -47,7 +47,12 @@ fun ChatInput(
     showModelPicker: Boolean = false,
     onModelClick: () -> Unit = {},
     onDismissModelPicker: () -> Unit = {},
-    tokenUsage: Float = 0f
+    tokenUsage: Float = 0f,
+    isSending: Boolean = false,
+    onStopMessage: () -> Unit = {},
+    generationError: String? = null,
+    modelLabels: Map<String, String> = emptyMap(),
+    composerPresets: List<PromptPreset> = emptyList()
 ) {
     Surface(
         tonalElevation = if (useTransparentStyle) 0.dp else 3.dp,
@@ -55,7 +60,13 @@ fun ChatInput(
         color = if (useTransparentStyle) Color.Transparent else MaterialTheme.colorScheme.surface
     ) {
         Column {
-            MsgInputArea(text, onTextChange, useTransparentStyle, onSendMessage)
+            generationError?.let {
+                Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
+            }
+            MsgInputArea(
+                text, onTextChange, useTransparentStyle, onSendMessage, isSending, onStopMessage,
+                composerPresets
+            )
 
             ModelConfigBar(
                 onProviderClick,
@@ -70,12 +81,14 @@ fun ChatInput(
                 onDismissModelPicker,
                 availableModels,
                 onModelSelect,
-                tokenUsage
+                tokenUsage,
+                modelLabels
             )
         }
     }
 }
 
+/** Displays provider and model selectors using stable model identifiers. */
 @Composable
 private fun ModelConfigBar(
     onProviderClick: () -> Unit,
@@ -90,7 +103,8 @@ private fun ModelConfigBar(
     onDismissModelPicker: () -> Unit,
     availableModels: List<String>,
     onModelSelect: (String) -> Unit,
-    tokenUsage: Float
+    tokenUsage: Float,
+    modelLabels: Map<String, String>
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
@@ -116,7 +130,7 @@ private fun ModelConfigBar(
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
-                    text = selectedModel ?: "Select Model",
+                    text = selectedModel?.let { modelLabels[it] ?: it } ?: "Select Model",
                     style = MaterialTheme.typography.labelMedium,
                     overflow = TextOverflow.Ellipsis,
                     maxLines = 1,
@@ -129,7 +143,7 @@ private fun ModelConfigBar(
             ) {
                 availableModels.forEach { model ->
                     DropdownMenuItem(
-                        text = { Text(model) },
+                        text = { Text(modelLabels[model] ?: model) },
                         onClick = { onModelSelect(model) }
                     )
                 }
@@ -152,17 +166,26 @@ private fun ModelConfigBar(
     }
 }
 
+/** Shows Stop while a response is in flight and Send when a prompt can be submitted. */
 @Composable
 private fun MsgInputArea(
     text: String,
     onTextChange: (String) -> Unit,
     useTransparentStyle: Boolean,
-    onSendMessage: () -> Unit
+    onSendMessage: () -> Unit,
+    isSending: Boolean,
+    onStopMessage: () -> Unit,
+    composerPresets: List<PromptPreset>
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        if (composerPresets.isNotEmpty()) {
+            ComposerPresetMenu(composerPresets) { preset ->
+                onTextChange(if (text.isBlank()) preset.text else "$text\n\n${preset.text}")
+            }
+        }
         OutlinedTextField(
             value = text,
             onValueChange = onTextChange,
@@ -183,12 +206,12 @@ private fun MsgInputArea(
         )
 
         IconButton(
-            onClick = onSendMessage,
-            enabled = text.isNotBlank()
+            onClick = if (isSending) onStopMessage else onSendMessage,
+            enabled = isSending || text.isNotBlank()
         ) {
             Icon(
-                Icons.AutoMirrored.Filled.Send,
-                contentDescription = stringResource(id = "send_message")
+                if (isSending) Icons.Default.Stop else Icons.AutoMirrored.Filled.Send,
+                contentDescription = if (isSending) "Stop generation" else stringResource(id = "send_message")
             )
         }
     }
@@ -257,6 +280,36 @@ private fun TokenUsageRing(tokenUsage: Float) {
     }
 }
 
+/** Inserts a reusable prompt into the draft and leaves the send action available separately. */
+@Composable
+private fun ComposerPresetMenu(presets: List<PromptPreset>, onInsert: (PromptPreset) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }) { Icon(Icons.Default.Description, "Prompt presets") }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            presets.forEach { preset ->
+                DropdownMenuItem(text = { Text(preset.name) }, onClick = {
+                    onInsert(preset)
+                    expanded = false
+                })
+            }
+        }
+    }
+}
+
+/** Previews a reusable prompt alongside an existing draft. */
+@Preview
+@Composable
+private fun ComposerPresetPreview() {
+    MaterialTheme {
+        ChatInput(
+            text = "My draft", onTextChange = {}, onSendMessage = {},
+            composerPresets = listOf(PromptPreset("summary", "Summarize", "Summarize in three points.", PromptPresetType.COMPOSER))
+        )
+    }
+}
+
+/** Previews a normal sendable chat input. */
 @Preview
 @Composable
 fun PreviewChatInput() {
@@ -268,4 +321,23 @@ fun PreviewChatInput() {
         onProviderSelect = { },
         onDismissPicker = {}
     )
+}
+
+/** Previews the Stop action while the local model is generating. */
+@Preview
+@Composable
+private fun StreamingChatInputPreview() {
+    MaterialTheme {
+        ChatInput(text = "", onTextChange = {}, onSendMessage = {}, isSending = true)
+    }
+}
+
+/** Previews a runtime error outside the assistant's reply history. */
+@Preview
+@Composable
+private fun ChatInputErrorPreview() {
+    MaterialTheme {
+        ChatInput(text = "Try again", onTextChange = {}, onSendMessage = {},
+            generationError = "Select a readable model in Advanced LLM Settings.")
+    }
 }

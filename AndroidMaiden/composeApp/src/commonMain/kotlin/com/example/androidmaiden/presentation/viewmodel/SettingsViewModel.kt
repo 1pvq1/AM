@@ -16,6 +16,8 @@ import kotlinx.coroutines.launch
  */
 class SettingsViewModel(private val repository: SettingsRepository) : BaseViewModel() {
 
+    val appIcon = repository.appIcon.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppIcon.ORIGINAL)
+
     val themeMode: StateFlow<ThemeMode> = repository.themeMode
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ThemeMode.SYSTEM)
 
@@ -56,6 +58,11 @@ class SettingsViewModel(private val repository: SettingsRepository) : BaseViewMo
      */
     val controlAppearanceConfig: StateFlow<ControlAppearanceConfig> = repository.controlAppearanceConfig
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ControlAppearanceConfig())
+
+    /** Applies and saves the app icon choice. */
+    fun setAppIcon(icon: AppIcon) {
+        viewModelScope.launch { repository.saveAppIcon(icon) }
+    }
 
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch { repository.saveThemeMode(mode) }

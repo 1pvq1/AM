@@ -27,6 +27,16 @@ interface OnDeviceInferenceEngine {
      */
     fun generateResponseStream(prompt: String, history: List<ChatMessage> = emptyList()): Flow<String>
 
+    /** Runs a request for the specified model. Stateful runtimes can load and stream atomically. */
+    fun generateResponseStream(
+        model: LocalAiModel,
+        prompt: String,
+        history: List<ChatMessage>
+    ): Flow<String> = flow {
+        if (!isReady()) initialize(model).getOrThrow()
+        emitAll(generateResponseStream(prompt, history))
+    }
+
     /**
      * Checks if the inference engine is currently initialized and ready to handle prompts.
      *

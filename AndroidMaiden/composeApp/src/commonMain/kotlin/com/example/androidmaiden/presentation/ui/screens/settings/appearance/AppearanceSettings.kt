@@ -68,6 +68,10 @@ fun AppearanceSettingsGroup(
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
         ButtonDisplayStyleSetting(buttonDisplayStyle, onButtonDisplayStyleChange)
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+        LocalAppIconSelection.current?.let { selection ->
+            AppIconSetting(selection.icon, selection.choose)
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+        }
         ControlAppearanceNavigationSetting(onNavigateToControlAppearance = onNavigateToControlAppearance)
     }
 }

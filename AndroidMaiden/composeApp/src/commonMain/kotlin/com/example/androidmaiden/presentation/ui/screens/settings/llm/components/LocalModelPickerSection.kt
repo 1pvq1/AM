@@ -12,9 +12,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
-import com.example.androidmaiden.domain.model.LocalAiModel
-import com.example.androidmaiden.domain.model.ModelFileFormat
-import com.example.androidmaiden.presentation.viewmodel.LocalModelUiState
+import com.example.androidmaiden.domain.model.*
+import com.example.androidmaiden.presentation.viewmodel.*
+import org.jetbrains.compose.ui.tooling.preview.*
 
 /**
  * UI section displaying local on-device AI models discovered on the device, custom folders, or AI Edge Gallery.
@@ -76,7 +76,7 @@ fun LocalModelPickerSection(
                             tint = MaterialTheme.colorScheme.primary
                         )
                     }
-                    IconButton(onClick = onImportClick) {
+                    if (uiState.canImportFile) IconButton(onClick = onImportClick, enabled = !uiState.isScanning) {
                         Icon(
                             imageVector = Icons.Default.FolderOpen,
                             contentDescription = "Import Model File",
@@ -94,7 +94,11 @@ fun LocalModelPickerSection(
             }
 
             Text(
-                text = "Scans downloaded models (.task, .bin, .tflite, .gguf, .onnx) from public storage, AI Edge Gallery, and user-added folder trees.",
+                text = if (uiState.hasDesktopRuntime) {
+                    "Uses .litertlm files from AI Edge Gallery or a folder you add."
+                } else {
+                    "Scans downloaded models (.task, .bin, .tflite, .gguf, .onnx) from public storage, AI Edge Gallery, and user-added folder trees."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -118,7 +122,7 @@ fun LocalModelPickerSection(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = folderUri.substringAfterLast('%').take(40),
+                                    text = if (uiState.hasDesktopRuntime) folderUri else folderUri.substringAfterLast('%').take(40),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.outline,
                                     modifier = Modifier.weight(1f)
@@ -141,9 +145,9 @@ fun LocalModelPickerSection(
                 }
             }
 
-            if (uiState.errorMessage != null) {
+            listOfNotNull(uiState.errorMessage, uiState.discoveryIssue).distinct().forEach { issue ->
                 Text(
-                    text = uiState.errorMessage,
+                    text = issue,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )
@@ -169,7 +173,7 @@ fun LocalModelPickerSection(
                         LocalModelItemRow(
                             model = model,
                             isSelected = isSelected,
-                            onClick = { onSelectModel(model.id) }
+                            onClick = { if (!uiState.isScanning) onSelectModel(model.id) }
                         )
                     }
                 }
@@ -265,5 +269,26 @@ private fun LocalModelItemRow(
                 onClick = onClick
             )
         }
+    }
+}
+
+
+/** Previews the selected Gallery model and registration feedback. */
+@Preview
+@Composable
+private fun LocalModelPickerPreview() {
+    val model = LocalAiModel(
+        id = "gemma-v2", name = "gemma-4-E4B-it", path = "/Models/v2/gemma-4-E4B-it.litertlm",
+        format = ModelFileFormat.LITERT_LM, sizeBytes = 3659530240L, sourceTag = "AI Edge Gallery"
+    )
+    MaterialTheme {
+        LocalModelPickerSection(
+            uiState = LocalModelUiState(
+                availableModels = listOf(model), activeModel = model,
+                hasDesktopRuntime = true, canImportFile = true,
+                discoveryIssue = "Model folder unavailable. Check access and rescan."
+            ),
+            onScanClick = {}, onSelectModel = {}, onImportClick = {}, onAddFolderClick = {}
+        )
     }
 }

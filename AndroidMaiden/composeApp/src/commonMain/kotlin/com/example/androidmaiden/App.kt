@@ -8,6 +8,7 @@ import coil3.compose.setSingletonImageLoaderFactory
 import com.example.androidmaiden.domain.model.*
 import com.example.androidmaiden.presentation.ui.screens.home.*
 import com.example.androidmaiden.presentation.ui.screens.skills.*
+import com.example.androidmaiden.presentation.ui.screens.usbtransfer.*
 import com.example.androidmaiden.presentation.ui.screens.settings.*
 import com.example.androidmaiden.presentation.ui.screens.settings.appearance.ControlAppearanceSettingsScreen
 import com.example.androidmaiden.presentation.ui.screens.todo.TodoScreen
@@ -34,7 +35,7 @@ import kotlin.time.ExperimentalTime
  */
 @OptIn(ExperimentalTime::class)
 @Composable
-fun App(taskToOpen: Long? = null, onTaskOpened: () -> Unit = {}) {
+fun App(taskToOpen: Long? = null, canChangeAppIcon: Boolean = false, onTaskOpened: () -> Unit = {}) {
     KoinContext {
         val navViewModel = koinViewModel<NavigationViewModel>()
         LaunchedEffect(taskToOpen) {
@@ -45,6 +46,7 @@ fun App(taskToOpen: Long? = null, onTaskOpened: () -> Unit = {}) {
 
         val settingsViewModel = koinViewModel<SettingsViewModel>()
         val themeMode by settingsViewModel.themeMode.collectAsState()
+        val appIcon by settingsViewModel.appIcon.collectAsState()
         val themeType by settingsViewModel.themeType.collectAsState()
         val useDynamicColor by settingsViewModel.useDynamicColor.collectAsState()
         val buttonDisplayStyle by settingsViewModel.buttonDisplayStyle.collectAsState()
@@ -64,7 +66,10 @@ fun App(taskToOpen: Long? = null, onTaskOpened: () -> Unit = {}) {
             getAsyncImageLoader(context)
         }
 
-        CompositionLocalProvider(LocalWindowSizeClass provides effectiveWindowSizeClass) {
+        CompositionLocalProvider(
+            LocalWindowSizeClass provides effectiveWindowSizeClass,
+            LocalAppIconSelection provides if (canChangeAppIcon) AppIconSelection(appIcon, settingsViewModel::setAppIcon) else null
+        ) {
             AppTheme(
                 themeType = themeType,
                 themeMode = themeMode,
@@ -123,7 +128,7 @@ private fun AppScreenContent(
     taskToOpen: Long?,
     onTaskOpened: () -> Unit
 ) {
-    when (currentScreen) {
+    when (navViewModel.capabilities.resolve(currentScreen)) {
         is Screen.Home -> HomeScreen()
         is Screen.Settings -> SettingsScreen(
             onNavigateToAdvancedLlmSettings = {
@@ -140,9 +145,12 @@ private fun AppScreenContent(
             }
         )
 
-        is Screen.Skills -> SkillsScreen(onNavigate = { screen ->
-            navViewModel.navigateTo(screen)
-        })
+        is Screen.Skills -> SkillsScreen(
+            capabilities = navViewModel.capabilities,
+            onNavigate = navViewModel::navigateTo
+        )
+
+        is Screen.UsbFileTransfer -> UsbTransferScreen(onBack = { navViewModel.navigateTo(Screen.Skills) })
 
         is Screen.Files -> FilesPage(onNavigate = { screen ->
             navViewModel.navigateTo(screen)
@@ -178,16 +186,18 @@ private fun AppScreenContent(
             }
         )
 
-        is Screen.AdvancedLlmSettings -> AdvancedLlmSettingsPage(onNavigateBack = {
-            navViewModel.navigateTo(Screen.Settings)
-        })
+        is Screen.AdvancedLlmSettings -> AdvancedLlmSettingsPage(
+            onNavigateBack = { navViewModel.leaveLinked(Screen.Settings) },
+            onOpenHardware = { navViewModel.openLinked(Screen.Hardware) }
+        )
 
         is Screen.ThemeMatching -> ThemeMatchingScreen(onBack = {
             navViewModel.navigateTo(Screen.Skills)
         })
 
-        is Screen.Hardware -> HardwareScreen(onBack = {
-            navViewModel.navigateTo(Screen.Skills)
-        })
+        is Screen.Hardware -> HardwareScreen(
+            onBack = { navViewModel.leaveLinked(Screen.Skills) },
+            onModelSettings = { navViewModel.openLinked(Screen.AdvancedLlmSettings) }
+        )
     }
 }

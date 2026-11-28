@@ -25,7 +25,13 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val SELECTED_PROVIDER_ID = stringPreferencesKey("selected_provider_id")
         val GRANTED_MODEL_FOLDER_URIS = stringSetPreferencesKey("granted_model_folder_uris")
         
+        val DESKTOP_MODEL_FILES = stringSetPreferencesKey("desktop_model_files")
+        val DESKTOP_MODEL_ID = stringPreferencesKey("desktop_model_id")
+        val LOCAL_BACKEND = stringPreferencesKey("local_inference_backend")
+        val LOCAL_SPECULATIVE_DECODING = booleanPreferencesKey("local_speculative_decoding")
+
         // Appearance
+        val APP_ICON = stringPreferencesKey("app_icon")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val THEME_TYPE = stringPreferencesKey("theme_type")
         val USE_DYNAMIC_COLOR = booleanPreferencesKey("use_dynamic_color")
@@ -54,6 +60,26 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     val localLlmAddress: Flow<String> = dataStore.data.map { it[Keys.LOCAL_LLM_ADDRESS] ?: "http://localhost:1234/v1" }
     val selectedProviderId: Flow<String> = dataStore.data.map { it[Keys.SELECTED_PROVIDER_ID] ?: "gemini" }
     val grantedModelFolderUris: Flow<Set<String>> = dataStore.data.map { it[Keys.GRANTED_MODEL_FOLDER_URIS] ?: emptySet() }
+
+    /** Files explicitly registered on desktop. */
+    val desktopModelFiles = dataStore.data.map { it[Keys.DESKTOP_MODEL_FILES].orEmpty() }
+
+    /** Selected on-device model ID, independent of remote provider selections. */
+    val desktopModelId = dataStore.data.map { it[Keys.DESKTOP_MODEL_ID] }
+
+    /** Backend preference and speculative decoding setting. */
+    val localInferenceOptions = dataStore.data.map { preferences ->
+        LocalInferenceOptions(
+            backend = LocalBackend.entries.firstOrNull { it.name == preferences[Keys.LOCAL_BACKEND] }
+                ?: LocalBackend.AUTO,
+            speculativeDecoding = preferences[Keys.LOCAL_SPECULATIVE_DECODING] ?: false
+        )
+    }
+
+    /** Restores the icon selected in Appearance settings. */
+    val appIcon = dataStore.data.map { preferences ->
+        AppIcon.entries.firstOrNull { it.name == preferences[Keys.APP_ICON] } ?: AppIcon.ORIGINAL
+    }
 
     // Appearance Settings
     val themeMode: Flow<ThemeMode> = dataStore.data.map { pref ->
@@ -89,6 +115,33 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     suspend fun saveCustomProviderApiKey(key: String) = dataStore.edit { it[Keys.CUSTOM_PROVIDER_API_KEY] = key }
     suspend fun saveLocalApiKey(key: String) = dataStore.edit { it[Keys.LOCAL_API_KEY] = key }
 
+    /** Persists the imported file and makes it the selected model in one transaction. */
+    suspend fun saveDesktopModelFile(path: String) = dataStore.edit {
+        it[Keys.DESKTOP_MODEL_FILES] = it[Keys.DESKTOP_MODEL_FILES].orEmpty() + path
+        it[Keys.DESKTOP_MODEL_ID] = path
+    }
+
+    /** Updates the desktop on-device model selection. */
+    suspend fun saveDesktopModelId(id: String?) = dataStore.edit {
+        if (id == null) it.remove(Keys.DESKTOP_MODEL_ID) else it[Keys.DESKTOP_MODEL_ID] = id
+    }
+
+    /** Drops the file registration and clears the selection if it referred to the same file. */
+    suspend fun removeDesktopModelFile(id: String) = dataStore.edit {
+        it[Keys.DESKTOP_MODEL_FILES] = it[Keys.DESKTOP_MODEL_FILES].orEmpty() - id
+        if (it[Keys.DESKTOP_MODEL_ID] == id) it.remove(Keys.DESKTOP_MODEL_ID)
+    }
+
+    /** Updates the preferred local backend. */
+    suspend fun saveLocalBackend(backend: LocalBackend) = dataStore.edit {
+        it[Keys.LOCAL_BACKEND] = backend.name
+    }
+
+    /** Updates the speculative decoding preference. */
+    suspend fun saveLocalSpeculativeDecoding(enabled: Boolean) = dataStore.edit {
+        it[Keys.LOCAL_SPECULATIVE_DECODING] = enabled
+    }
+
     suspend fun saveSelectedModel(model: String) = dataStore.edit { it[Keys.SELECTED_MODEL] = model }
     suspend fun saveLocalLlmAddress(address: String) = dataStore.edit { it[Keys.LOCAL_LLM_ADDRESS] = address }
     suspend fun saveSelectedProviderId(id: String) = dataStore.edit { it[Keys.SELECTED_PROVIDER_ID] = id }
@@ -102,6 +155,9 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val current = pref[Keys.GRANTED_MODEL_FOLDER_URIS] ?: emptySet()
         pref[Keys.GRANTED_MODEL_FOLDER_URIS] = current - uri
     }
+
+    /** Persists the selected bundled icon. */
+    suspend fun saveAppIcon(icon: AppIcon) = dataStore.edit { it[Keys.APP_ICON] = icon.name }
 
     suspend fun saveThemeMode(mode: ThemeMode) = dataStore.edit { it[Keys.THEME_MODE] = mode.name }
     suspend fun saveThemeType(type: AppThemeType) = dataStore.edit { it[Keys.THEME_TYPE] = type.name }

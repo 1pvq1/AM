@@ -111,6 +111,7 @@ fun AppNavigationRail(
     }
 }
 
+/** Displays the app branding and the layout toggle in either rail width. */
 @Composable
 private fun AppNavigationHeader(isExpanded: Boolean, onToggleLayout: () -> Unit) {
     if (isExpanded) {
@@ -122,12 +123,7 @@ private fun AppNavigationHeader(isExpanded: Boolean, onToggleLayout: () -> Unit)
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Icon(
-                painter = painterResource(Res.drawable.am_app_icon),
-                contentDescription = "Toggle Layout",
-                modifier = Modifier.size(40.dp),
-                tint = MaterialTheme.colorScheme.primary
-            )
+            NavigationBrand(40)
             Column {
                 Text(
                     text = "AM",
@@ -152,12 +148,7 @@ private fun AppNavigationHeader(isExpanded: Boolean, onToggleLayout: () -> Unit)
                 .clickable { onToggleLayout() }
                 .padding(vertical = 16.dp)
         ) {
-            Icon(
-                painter = painterResource(Res.drawable.am_app_icon),
-                contentDescription = "Toggle Layout",
-                modifier = Modifier.size(32.dp),
-                tint = MaterialTheme.colorScheme.primary
-            )
+            NavigationBrand(32)
             Spacer(Modifier.height(4.dp))
             Text(
                 text = "AM",
@@ -214,6 +205,23 @@ private fun AppNavigationRailItem(
             onClick = onClick,
             icon = { Icon(icon, contentDescription = label) },
             label = { Text(label) }
+        )
+    }
+}
+
+
+/** Uses the chosen desktop artwork and the existing themed mark on other platforms. */
+@Composable
+private fun NavigationBrand(size: Int) {
+    val selection = LocalAppIconSelection.current
+    if (selection != null) {
+        AppIconArtwork(selection.icon, "Toggle Layout", Modifier.size(size.dp))
+    } else {
+        Icon(
+            painter = painterResource(Res.drawable.am_app_icon),
+            contentDescription = "Toggle Layout",
+            modifier = Modifier.size(size.dp),
+            tint = MaterialTheme.colorScheme.primary
         )
     }
 }

@@ -8,6 +8,7 @@ import com.example.androidmaiden.domain.hardware.repository.HardwareRepository
 import com.example.androidmaiden.data.hardware.repository.HardwareRepositoryImpl
 import com.example.androidmaiden.presentation.viewmodel.*
 import com.example.androidmaiden.domain.service.*
+import com.example.androidmaiden.domain.model.*
 import com.example.androidmaiden.core.experimental.time.*
 import com.example.androidmaiden.domain.repository.TodoRepository
 import com.example.androidmaiden.domain.usecase.*
@@ -34,6 +35,7 @@ val commonModule = module {
     // 2. Provide the Repository
     single { FileRepository(get(), get(), get(), get()) }
     single { SettingsRepository(get()) }
+    single { LocalModelProfiles(get(), get()) }
     single { ChatRepository(get(), get()) }
     single<TodoRepository> { TodoRepositoryImpl(get(), get()) }
     factory { GetTodosUseCase(get()) }
@@ -45,16 +47,17 @@ val commonModule = module {
 
     // 3. Provide the ViewModels
     factory { PersistentFileViewModel(get(), get()) }
-    factory { NavigationViewModel() }
+    factory { UsbTransferViewModel(get()) }
+    factory { NavigationViewModel(getOrNull<PlatformCapabilities>() ?: PlatformCapabilities()) }
     factory { FileScannerViewModel(get(), get(), getOrNull()) }
     factory { FileOrganizeViewModel(get()) }
     factory { FileClearViewModel(get()) }
     factory { TodoViewModel(get(), get(), get(), getOrNull() ?: UnsupportedTodoReminderScheduler) }
-    factory { CharacterInteractionViewModel(get(), get(), get(), get()) } // Pass ChatRepository
+    factory { CharacterInteractionViewModel(get(), get(), get(), get(), getOrNull(), getOrNull(), get()) } // Pass ChatRepository
     factory { AdvancedLlmSettingsViewModel(get(), get(), get(), get()) } // Pass LlmService
-    factory { LocalModelViewModel(getOrNull()) }
+    factory { LocalModelViewModel(getOrNull(), getOrNull(), getOrNull(), get(), getOrNull()) }
     factory { ThemeMatchingViewModel(get()) }
-    factory { HardwareViewModel(get()) }
+    factory { HardwareViewModel(get(), getOrNull(), getOrNull(), get()) }
     single { SettingsViewModel(get()) }
 
     // 4. Provide Services

@@ -1,4 +1,4 @@
-package com.example.androidmaiden.data
+package com.example.androidmaiden.platform
 
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory

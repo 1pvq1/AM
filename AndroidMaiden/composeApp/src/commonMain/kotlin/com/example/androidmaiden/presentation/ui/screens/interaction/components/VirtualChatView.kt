@@ -11,7 +11,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.data.network.LlmProvider
 import com.example.androidmaiden.data.network.LlmProviderType
-import com.example.androidmaiden.domain.model.ChatMessage
+import com.example.androidmaiden.domain.model.*
 import com.example.androidmaiden.domain.model.Sender
 import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.presentation.ui.features.character.CharacterIllustrationBox
@@ -40,6 +40,10 @@ fun VirtualChatView(
     showModelPicker: Boolean,
     onModelClick: () -> Unit,
     onDismissModelPicker: () -> Unit,
+    onStopMessage: () -> Unit = {},
+    generationError: String? = null,
+    modelLabels: Map<String, String> = emptyMap(),
+    composerPresets: List<PromptPreset> = emptyList(),
     tokenUsage: Float
 ) {
     val latestLlmMessage =
@@ -83,6 +87,11 @@ fun VirtualChatView(
                 showModelPicker = showModelPicker,
                 onModelClick = onModelClick,
                 onDismissModelPicker = onDismissModelPicker,
+                isSending = isSending,
+                onStopMessage = onStopMessage,
+                generationError = generationError,
+                modelLabels = modelLabels,
+                composerPresets = composerPresets,
                 tokenUsage = tokenUsage
             )
         }

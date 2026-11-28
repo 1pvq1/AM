@@ -1,8 +1,8 @@
-package com.example.androidmaiden.viewModels
+package com.example.androidmaiden.presentation.viewmodel
 
 import androidx.compose.runtime.Composable
-import com.example.androidmaiden.data.SettingsRepository
-import com.example.androidmaiden.data.validateApiKey
+import com.example.androidmaiden.data.repository.*
+import com.example.androidmaiden.data.network.validateApiKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
@@ -24,9 +24,9 @@ actual class LlmSettingsViewModel(
     actual val uiState = _uiState.asStateFlow()
 
     init {
-        settingsRepository.apiKey
+        settingsRepository.geminiApiKey
             .onEach { key ->
-                _uiState.update { it.copy(apiKey = key ?: "") }
+                _uiState.update { it.copy(apiKey = key) }
             }
             .launchIn(viewModelScope)
     }
@@ -44,7 +44,7 @@ actual class LlmSettingsViewModel(
                 
                 val isValid = validateApiKey(key)
                 if (isValid) {
-                    settingsRepository.saveApiKey(key)
+                    settingsRepository.saveGeminiApiKey(key)
                     val models = listOf("gemini-1.5-pro-latest", "gemini-1.5-flash-latest", "gemini-1.0-pro")
                     _uiState.update {
                         it.copy(models = models, isLoading = false, apiKeyValidated = true)

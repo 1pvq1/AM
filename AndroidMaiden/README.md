@@ -83,3 +83,27 @@ Learn more about [Kotlin Multiplatform](https://www.jetbrains.com/help/kotlin-mu
 
 We would appreciate your feedback on Compose/Web and Kotlin/Wasm in the public Slack channel [#compose-web](https://slack-chats.kotlinlang.org/c/compose-web).
 If you face any issues, please report them on [YouTrack](https://youtrack.jetbrains.com/newIssue?project=CMP).
+### Desktop on-device inference
+
+On Apple Silicon macOS, run `./scripts/deploy-macos.sh` from this directory with an arm64 JDK 21.
+Open `~/Applications/AndroidMaiden.app`. Re-run the script after a build to refresh the launcher.
+Previous bundles remain in `.artifacts/macos-arm64`.
+
+Open **Advanced LLM Settings** to discover Gallery models or import a `.litertlm` file. Choose
+**On-device** in Character Chat to use the active model. Backend controls, speculative decoding for
+Gemma 4 E4B v2, and the benchmark are in Advanced LLM Settings. Model files stay in their original
+locations. Use **Save profile** after changing the engine, sampling, instruction, or advisory app
+memory settings. The shared prompt library also offers composer presets that you can insert and edit
+before sending. Open **Hardware Monitor** from the LiteRT-LM panel for live system and app readings
+and model activity summaries. The app icon can be changed in **Settings → Appearance**.
+
+AndroidMaiden writes its runtime cache to `~/Library/Caches/com.example.androidmaiden/litert-lm`.
+
+To include the real model in the JVM smoke test, set `ANDROIDMAIDEN_TEST_MODEL` to its absolute path
+and run `./gradlew :composeApp:jvmTest --rerun`.
+
+### USB File Transfer on macOS
+
+Open **Skills → USB File Transfer**, connect an Android phone with a data cable, unlock it, and select **File transfer** in Android's USB notification. Choose the phone or storage when more than one is available. Select files or folders in either pane and use **Copy to Android** or **Copy to Mac**.
+
+The Apple Silicon build uses Xcode command-line tools, Homebrew `libusb` and `pkgconf`, and the pinned libmtp 1.1.23 source archive. Run `./scripts/deploy-macos.sh` to build and update the app symlink. The packaged app loads the helper and libraries from inside its bundle.

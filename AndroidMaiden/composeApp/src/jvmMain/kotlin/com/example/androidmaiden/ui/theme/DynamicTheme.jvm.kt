@@ -1,4 +1,4 @@
-package com.example.androidmaiden.ui.theme
+package com.example.androidmaiden.presentation.ui.theme
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable

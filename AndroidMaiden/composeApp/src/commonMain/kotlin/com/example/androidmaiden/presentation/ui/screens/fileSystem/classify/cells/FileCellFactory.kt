@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.domain.model.FileItem
 import com.example.androidmaiden.presentation.ui.components.StickyDateHeader
 import com.example.androidmaiden.presentation.ui.features.fileSys.ViewMode
-import kotlinx.datetime.Instant
+import kotlin.time.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.ExperimentalTime

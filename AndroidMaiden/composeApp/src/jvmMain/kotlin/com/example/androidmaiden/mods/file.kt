@@ -1,7 +1,6 @@
-package com.example.androidmaiden.mods
+package com.example.androidmaiden.platform
 
-import com.example.androidmaiden.model.FileSysNode
-import com.example.androidmaiden.model.NodeType
+import com.example.androidmaiden.domain.model.*
 import java.io.File
 
 actual fun listFiles(path: String): List<FileSysNode> {

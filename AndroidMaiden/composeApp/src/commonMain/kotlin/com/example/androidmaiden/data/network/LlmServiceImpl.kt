@@ -33,16 +33,13 @@ class LlmServiceImpl(
 
         when (providerId) {
             "on_device", "local_file" -> {
-                val engine = onDeviceInferenceEngine
-                val activeModel = localModelRepository?.activeModel?.first()
-                if (engine != null && activeModel != null) {
-                    if (!engine.isReady()) {
-                        engine.initialize(activeModel).getOrThrow()
-                    }
-                    emitAll(engine.generateResponseStream(prompt, history))
-                } else {
-                    emit("No on-device local model is initialized or active. Please select a model in LLM Settings.")
+                val engine = checkNotNull(onDeviceInferenceEngine) { "On-device inference is unavailable." }
+                val repository = checkNotNull(localModelRepository) { "Local model storage is unavailable." }
+                if (repository.activeModel.first() == null) repository.discoverLocalModels()
+                val model = checkNotNull(repository.activeModel.first()) {
+                    "Select a readable model in Advanced LLM Settings and rescan if it moved."
                 }
+                emitAll(engine.generateResponseStream(model, prompt, history))
             }
             "local" -> {
                 val resolvedAddress = hostResolver.resolve(address)
@@ -68,7 +65,7 @@ class LlmServiceImpl(
         
         return when (providerId) {
             "on_device", "local_file" -> {
-                onDeviceInferenceEngine?.isReady() == true || localModelRepository?.activeModel?.first() != null
+                onDeviceInferenceEngine != null && localModelRepository?.activeModel?.first()?.isAvailable == true
             }
             "local" -> {
                 val resolvedAddress = hostResolver.resolve(address)

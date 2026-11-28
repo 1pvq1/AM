@@ -17,15 +17,21 @@ data class Feature(
     val title: String,
     val description: String,
     val icon: ImageVector,
-    val screen: Screen? = null
+    val screen: Screen? = null,
+    val area: SkillArea = SkillArea.BASIC
 )
+
+/** Ordered areas in the Skills grid. */
+enum class SkillArea(val label: String) {
+    BASIC("Basic functions"), PLATFORM("Platform-specific functions"), EXTENDED("Extended functions")
+}
 
 /**
  * The Stateful Entry Point for the Skills screen.
  */
 @Preview
 @Composable
-fun SkillsScreen(onNavigate: (Screen) -> Unit = {}) {
+fun SkillsScreen(capabilities: PlatformCapabilities = PlatformCapabilities(), onNavigate: (Screen) -> Unit = {}) {
     // UI State
     var isTreeViewActive by remember { mutableStateOf(false) }
 
@@ -63,7 +69,8 @@ fun SkillsScreen(onNavigate: (Screen) -> Unit = {}) {
             stringResource(id = "skills_file_mgmt_title"),
             stringResource(id = "skills_file_mgmt_desc"),
             Icons.Default.Folder,
-            Screen.Files
+            Screen.Files,
+            SkillArea.PLATFORM
         ),
         Feature(
             6,
@@ -71,7 +78,9 @@ fun SkillsScreen(onNavigate: (Screen) -> Unit = {}) {
             stringResource(id = "skills_hw_mgmt_desc"),
             Icons.Default.Hardware,
             Screen.Hardware
-        )
+        ),
+        Feature(7, "USB File Transfer", "Copy files between Mac and Android over USB.",
+            Icons.Default.Usb, Screen.UsbFileTransfer, SkillArea.PLATFORM)
     )
 
     val windowSizeClass = LocalWindowSizeClass.current
@@ -79,6 +88,7 @@ fun SkillsScreen(onNavigate: (Screen) -> Unit = {}) {
     SkillsAdaptiveCoordinator(
         windowSizeClass = windowSizeClass,
         features = features,
+        capabilities = capabilities,
         isTreeViewActive = isTreeViewActive,
         onTreeViewActiveChange = { isTreeViewActive = it },
         onNavigate = onNavigate

@@ -6,6 +6,7 @@ import kotlinx.serialization.Serializable
 enum class LlmProviderType {
     GEMINI,
     LOCAL_LM_STUDIO,
+    ON_DEVICE,
     CUSTOM_OPENAI_COMPATIBLE
 }
 

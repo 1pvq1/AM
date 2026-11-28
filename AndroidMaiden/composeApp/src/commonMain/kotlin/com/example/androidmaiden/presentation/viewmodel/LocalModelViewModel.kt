@@ -1,143 +1,183 @@
 package com.example.androidmaiden.presentation.viewmodel
 
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
-import com.example.androidmaiden.domain.model.LocalAiModel
-import com.example.androidmaiden.domain.repository.LocalModelRepository
+import androidx.lifecycle.*
+import com.example.androidmaiden.data.repository.*
+import com.example.androidmaiden.domain.model.*
+import com.example.androidmaiden.domain.repository.*
+import com.example.androidmaiden.domain.hardware.repository.*
+import com.example.androidmaiden.domain.hardware.model.*
+import com.example.androidmaiden.domain.service.*
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.launch
 
 /**
- * UI State holding data for discovered and active local AI models, as well as granted SAF folder trees.
+ * Model discovery, configuration, and benchmark state for Advanced LLM Settings.
  *
- * @param availableModels List of models found on the device.
- * @param activeModel Currently selected model for on-device inference.
- * @param grantedFolders Set of user-granted directory tree URIs.
- * @param isScanning Indicates whether a scan for downloaded models is in progress.
- * @param errorMessage Error message if model registration fails.
+ * @param availableModels Models found on the device.
+ * @param activeModel Model selected for on-device inference.
+ * @param grantedFolders User-granted model directories or SAF trees.
+ * @param isScanning Whether model discovery or registration is in progress.
+ * @param errorMessage Error from the last model registration or runtime action.
  */
 data class LocalModelUiState(
     val availableModels: List<LocalAiModel> = emptyList(),
     val activeModel: LocalAiModel? = null,
     val grantedFolders: Set<String> = emptySet(),
     val isScanning: Boolean = false,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val discoveryIssue: String? = null,
+    val hasDesktopRuntime: Boolean = false,
+    val canImportFile: Boolean = false,
+    val profile: LocalModelProfile = LocalModelProfile(),
+    val presets: List<PromptPreset> = emptyList(),
+    val logicalProcessors: Int = 1,
+    val runtimeStatus: LocalInferenceStatus = LocalInferenceStatus(),
+    val isBenchmarking: Boolean = false,
+    val isSavingProfile: Boolean = false,
+    val benchmark: CompletedLocalBenchmark? = null,
+    val canDiscoverModels: Boolean = true
 )
 
-/**
- * ViewModel managing local on-device model discovery, selection, folder tree registration, and SAF URI import.
- *
- * @property localModelRepository Repository for managing local model state.
- */
+/** Manages local file registrations and runtime actions from the settings screen. */
 class LocalModelViewModel(
-    private val localModelRepository: LocalModelRepository? = null
+    private val localModelRepository: LocalModelRepository? = null,
+    private val controls: LocalInferenceControls? = null,
+    private val picker: LocalModelFilePicker? = null,
+    private val profiles: LocalModelProfiles,
+    monitor: DesktopResourceMonitor? = null
 ) : ViewModel() {
-
-    private val _uiState = MutableStateFlow(LocalModelUiState())
+    private val _uiState = MutableStateFlow(
+        LocalModelUiState(
+            hasDesktopRuntime = controls != null,
+            canImportFile = picker != null,
+            logicalProcessors = monitor?.logicalProcessors ?: 1,
+            canDiscoverModels = localModelRepository != null
+        )
+    )
     val uiState: StateFlow<LocalModelUiState> = _uiState.asStateFlow()
+    val resources = (monitor?.samples ?: emptyFlow()).stateIn(viewModelScope, SharingStarted.WhileSubscribed(0, 0), null)
+    private var benchmarkJob: Job? = null
 
     init {
         observeRepositoryState()
+        if (controls != null) {
+            controls.status.onEach { status ->
+                _uiState.update { it.copy(runtimeStatus = status) }
+            }.launchIn(viewModelScope)
+            controls.latestBenchmark.onEach { benchmark ->
+                _uiState.update { it.copy(benchmark = benchmark) }
+            }.launchIn(viewModelScope)
+        }
         discoverModels()
     }
 
-    /**
-     * Subscribes to available models, active model, and granted folder URIs from the repository.
-     */
+    /** Observes catalog updates without overwriting in-progress operations. */
     private fun observeRepositoryState() {
         val repo = localModelRepository ?: return
         viewModelScope.launch {
             combine(
-                repo.availableModels,
-                repo.activeModel,
-                repo.grantedFolderUris
-            ) { models, active, folders ->
-                _uiState.value.copy(
-                    availableModels = models,
-                    activeModel = active,
-                    grantedFolders = folders
-                )
-            }.collect { updatedState ->
-                _uiState.value = updatedState
+                repo.availableModels, repo.grantedFolderUris, repo.discoveryIssue
+            ) { models, folders, issue ->
+                _uiState.update { it.copy(availableModels = models, grantedFolders = folders, discoveryIssue = issue) }
+            }.collect()
+        }
+        combine(repo.activeModel, profiles.configuration, profiles.defaults) { model, config, default ->
+            _uiState.update {
+                it.copy(activeModel = model, profile = config.profiles[model?.id] ?: default, presets = config.presets)
+            }
+        }.launchIn(viewModelScope)
+    }
+
+    /** Rescans Gallery and previously granted model directories. */
+    fun discoverModels() = scan { discoverLocalModels() }
+
+    /** Adds a user-selected folder and restores its model registrations. */
+    fun addGrantedFolder(treeUriString: String) = scan { addGrantedFolderUri(treeUriString) }
+
+    /** Removes a granted folder from discovery. */
+    fun removeGrantedFolder(treeUriString: String) = scan { removeGrantedFolderUri(treeUriString) }
+
+    /** Registers the file picked by the user without copying it. */
+    fun registerModelFromUri(uriString: String, sourceTag: String = "User Import") = scan {
+        registerModelUri(uriString, sourceTag).getOrThrow()
+    }
+
+    /** Opens the platform model file chooser and persists the selection. */
+    fun importModel() = scan {
+        picker?.pickModel()?.let { registerModelUri(it).getOrThrow() }
+    }
+
+    /** Selects the model by identifier. */
+    fun selectModel(modelId: String) = scan { setActiveModel(modelId) }
+
+    /** Saves the edited profile for the same model that owns the draft. */
+    fun saveProfile(modelId: String, profile: LocalModelProfile) {
+        if (uiState.value.isSavingProfile) return
+        _uiState.update { it.copy(isSavingProfile = true, errorMessage = null) }
+        launchAction {
+            try {
+                profiles.saveProfile(modelId, profile, uiState.value.logicalProcessors)
+            } finally {
+                _uiState.update { it.copy(isSavingProfile = false) }
             }
         }
     }
 
-    /**
-     * Triggers a scan of public directories and granted folder trees for local model files.
-     */
-    fun discoverModels() {
-        val repo = localModelRepository ?: return
-        viewModelScope.launch {
-            _uiState.update { it.copy(isScanning = true, errorMessage = null) }
+    /** Creates or edits a composer or instruction preset. */
+    fun savePreset(id: String?, name: String, text: String, type: PromptPresetType) = launchAction {
+        profiles.savePreset(id, name, text, type)
+    }
+
+    /** Deletes the preset and forgets any profiles that selected it as an instruction. */
+    fun deletePreset(id: String) = launchAction {
+        profiles.deletePreset(id)
+    }
+
+    /** Unloads the native engine from memory. */
+    fun unloadModel() = launchAction { controls?.unload() }
+
+    /** Runs one benchmark using the currently selected model. */
+    fun runBenchmark() {
+        val runtime = controls ?: return
+        val model = _uiState.value.activeModel ?: return
+        if (benchmarkJob?.isActive == true || _uiState.value.isSavingProfile) return
+        _uiState.update { it.copy(isBenchmarking = true, errorMessage = null) }
+        benchmarkJob = launchAction {
             try {
-                repo.discoverLocalModels()
-            } catch (e: Exception) {
-                _uiState.update { it.copy(errorMessage = e.message ?: "Failed to scan for local models") }
+                runtime.benchmark(model)
+            } finally {
+                _uiState.update { it.copy(isBenchmarking = false) }
+            }
+        }
+    }
+
+    /** Cancels an in-progress benchmark and waits through the runtime's cleanup. */
+    fun cancelBenchmark() {
+        benchmarkJob?.cancel()
+    }
+
+    /** Runs a catalog action and reports its scan lifecycle to the UI. */
+    private fun scan(action: suspend LocalModelRepository.() -> Unit) {
+        val repo = localModelRepository ?: return
+        if (_uiState.value.isScanning) return
+        _uiState.update { it.copy(isScanning = true, errorMessage = null) }
+        launchAction {
+            try {
+                repo.action()
             } finally {
                 _uiState.update { it.copy(isScanning = false) }
             }
         }
     }
 
-    /**
-     * Adds and persists a user-granted SAF folder tree URI and scans it for models.
-     *
-     * @param treeUriString SAF directory tree URI string.
-     */
-    fun addGrantedFolder(treeUriString: String) {
-        val repo = localModelRepository ?: return
-        viewModelScope.launch {
-            _uiState.update { it.copy(isScanning = true, errorMessage = null) }
-            try {
-                repo.addGrantedFolderUri(treeUriString)
-            } catch (e: Exception) {
-                _uiState.update { it.copy(errorMessage = e.message ?: "Failed to add folder tree") }
-            } finally {
-                _uiState.update { it.copy(isScanning = false) }
-            }
-        }
-    }
-
-    /**
-     * Removes a granted folder tree URI.
-     *
-     * @param treeUriString SAF directory tree URI string to remove.
-     */
-    fun removeGrantedFolder(treeUriString: String) {
-        val repo = localModelRepository ?: return
-        viewModelScope.launch {
-            repo.removeGrantedFolderUri(treeUriString)
-        }
-    }
-
-    /**
-     * Registers a model selected by the user via Storage Access Framework or file picker.
-     *
-     * @param uriString Selected Content URI string or file path.
-     * @param sourceTag Origin tag for the model file (default: "User Import").
-     */
-    fun registerModelFromUri(uriString: String, sourceTag: String = "User Import") {
-        val repo = localModelRepository ?: return
-        viewModelScope.launch {
-            _uiState.update { it.copy(isScanning = true, errorMessage = null) }
-            val result = repo.registerModelUri(uriString, sourceTag)
-            result.onFailure { error ->
-                _uiState.update { it.copy(errorMessage = error.message ?: "Failed to register model file") }
-            }
-            _uiState.update { it.copy(isScanning = false) }
-        }
-    }
-
-    /**
-     * Selects the specified model as the active model for on-device inference.
-     *
-     * @param modelId Unique ID of the model to activate.
-     */
-    fun selectModel(modelId: String) {
-        val repo = localModelRepository ?: return
-        viewModelScope.launch {
-            repo.setActiveModel(modelId)
+    /** Reports expected action errors while preserving coroutine cancellation. */
+    private fun launchAction(action: suspend () -> Unit): Job = viewModelScope.launch {
+        try {
+            action()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            _uiState.update { it.copy(errorMessage = error.message ?: "Local model operation failed.") }
         }
     }
 }

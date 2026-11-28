@@ -1,12 +1,10 @@
 package com.example.androidmaiden.presentation.ui.screens.skills
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
-import com.example.androidmaiden.domain.model.Screen
+import com.example.androidmaiden.domain.model.*
+import androidx.compose.material.icons.filled.*
 import com.example.androidmaiden.presentation.ui.adaptive.*
 import com.example.androidmaiden.presentation.ui.theme.AppTheme
 import com.example.androidmaiden.presentation.ui.theme.core.AppThemeType
@@ -21,6 +19,7 @@ import org.jetbrains.compose.ui.tooling.preview.Preview
 fun SkillsAdaptiveCoordinator(
     windowSizeClass: WindowSizeClass,
     features: List<Feature>,
+    capabilities: PlatformCapabilities,
     isTreeViewActive: Boolean,
     onTreeViewActiveChange: (Boolean) -> Unit,
     onNavigate: (Screen) -> Unit
@@ -34,6 +33,7 @@ fun SkillsAdaptiveCoordinator(
     SkillsContent(
         columns = columns,
         features = features,
+        capabilities = capabilities,
         isTreeViewActive = isTreeViewActive,
         onTreeViewActiveChange = onTreeViewActiveChange,
         onNavigate = onNavigate
@@ -43,9 +43,9 @@ fun SkillsAdaptiveCoordinator(
 // --- Visual Comparison Previews Across 3 Size Classes ---
 
 /**
- * Visual Preview 1: Smartphone / Mobile (Compact Viewport Size Class).
+ * Visual Preview 1: Narrow desktop window (Compact Viewport Size Class).
  */
-@Preview(name = "1. Smartphone (Compact)", widthDp = 360, heightDp = 800, showBackground = true)
+@Preview(name = "1. Desktop narrow (Compact)", widthDp = 360, heightDp = 800, showBackground = true)
 @Composable
 fun SkillsAdaptiveCoordinatorCompactPreview() {
     AppTheme(
@@ -96,19 +96,47 @@ fun SkillsAdaptiveCoordinatorExpandedPreview() {
     }
 }
 
+/** Provides identical Skills fixtures for every viewport and varies only the host capabilities. */
 @Composable
-private fun SkillsAdaptiveCoordinatorPreviewHelper(widthCategory: WindowSizeCategory) {
+private fun SkillsAdaptiveCoordinatorPreviewHelper(
+    widthCategory: WindowSizeCategory,
+    capabilities: PlatformCapabilities = PlatformCapabilities(usbFileTransfer = true)
+) {
     val sampleFeatures = listOf(
-        Feature(1, "Skill 1", "Description 1", Icons.Default.Star),
-        Feature(2, "Skill 2", "Description 2", Icons.Default.Settings),
-        Feature(3, "Skill 3", "Description 3", Icons.Default.Person)
+        Feature(1, "Task Management", "Add, complete, and delete tasks.", Icons.Default.Checklist, Screen.Todo),
+        Feature(2, "Character Interaction", "Open the assistant.", Icons.Default.Forum, Screen.CharacterInteraction),
+        Feature(3, "Theme Matching", "Customize interface style.", Icons.Default.Palette, Screen.ThemeMatching),
+        Feature(4, "Statistical Analysis", "View comprehensive statistics.", Icons.Default.BarChart),
+        Feature(5, "Hardware Management", "Monitor device resources.", Icons.Default.Hardware, Screen.Hardware),
+        Feature(6, "File Management", "Manage device files.", Icons.Default.Folder, Screen.Files, SkillArea.PLATFORM),
+        Feature(7, "USB File Transfer", "Copy files over USB.", Icons.Default.Usb, Screen.UsbFileTransfer, SkillArea.PLATFORM)
     )
     SkillsAdaptiveCoordinator(
         windowSizeClass = WindowSizeClass(widthCategory, WindowSizeCategory.Medium),
         features = sampleFeatures,
+        capabilities = capabilities,
         isTreeViewActive = false,
         onTreeViewActiveChange = { },
         onNavigate = { }
     )
 }
 
+
+/** Shows File Management active and USB File Transfer disabled on compact Android. */
+@Preview(name = "Android (Compact)", widthDp = 360, heightDp = 800, showBackground = true)
+@Composable
+private fun AndroidSkillsPreview() {
+    AppTheme(
+        themeType = AppThemeType.DEFAULT,
+        themeMode = ThemeMode.LIGHT,
+        useDynamicColor = false,
+        buttonDisplayStyle = ButtonDisplayStyle.ICON_AND_TEXT
+    ) {
+        Surface {
+            SkillsAdaptiveCoordinatorPreviewHelper(
+                WindowSizeCategory.Compact,
+                PlatformCapabilities(deviceFileManagement = true)
+            )
+        }
+    }
+}

@@ -1,0 +1,23 @@
+package com.example.androidmaiden.di
+
+import androidx.room.Room
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import com.example.androidmaiden.data.local.AppDatabase
+import com.example.androidmaiden.data.local.todoMigration6To7
+import com.example.androidmaiden.platform.createDataStore
+import com.example.androidmaiden.platform.documentsDirectory
+import com.example.androidmaiden.presentation.viewmodel.LlmSettingsViewModel
+import org.koin.dsl.module
+
+internal val platformModule = module {
+    single { createDataStore() }
+    single {
+        Room.databaseBuilder<AppDatabase>(name = "${documentsDirectory()}/app_database.db")
+            .addMigrations(AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_5_6, todoMigration6To7)
+            .setDriver(BundledSQLiteDriver())
+            .build()
+    }
+    single { get<AppDatabase>().chatDao() }
+    single { get<AppDatabase>().todoDao() }
+    factory { LlmSettingsViewModel(get()) }
+}

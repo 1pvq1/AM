@@ -5,6 +5,11 @@ import androidx.room.migration.Migration
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
 
+@Suppress("NO_ACTUAL_FOR_EXPECT")
+expect object AppDatabaseConstructor : RoomDatabaseConstructor<AppDatabase> {
+    override fun initialize(): AppDatabase
+}
+
 /**
  * The Room database for the application storing file metadata, tags, chat history, and to-do items.
  */
@@ -22,6 +27,7 @@ import androidx.sqlite.execSQL
     version = 7,
     exportSchema = true,
 )
+@ConstructedBy(AppDatabaseConstructor::class)
 abstract class AppDatabase : RoomDatabase() {
     /**
      * Provides access to the file metadata DAO.

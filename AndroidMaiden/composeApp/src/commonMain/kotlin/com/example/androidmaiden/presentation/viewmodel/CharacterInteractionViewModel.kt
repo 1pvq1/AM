@@ -8,11 +8,11 @@ import com.example.androidmaiden.domain.model.Sender
 import com.example.androidmaiden.data.network.*
 import com.example.androidmaiden.data.repository.*
 import com.example.androidmaiden.data.local.ChatSession
-import com.example.androidmaiden.domain.model.ChatMessage
-import com.example.androidmaiden.domain.service.LlmService
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import com.example.androidmaiden.domain.model.*
+import com.example.androidmaiden.domain.service.*
+import com.example.androidmaiden.domain.repository.*
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 
 /**
@@ -23,7 +23,10 @@ class CharacterInteractionViewModel(
     private val settingsRepository: SettingsRepository,
     private val chatRepository: ChatRepository,
     private val timeProvider: TimeProvider,
-    private val llmService: LlmService? = null
+    private val llmService: LlmService? = null,
+    private val localModelRepository: LocalModelRepository? = null,
+    private val localInference: LocalInferenceControls? = null,
+    profiles: LocalModelProfiles? = null
 ) : BaseViewModel() {
     
     var currentSessionId by mutableStateOf("default-session")
@@ -48,7 +51,20 @@ class CharacterInteractionViewModel(
         private set
 
     private val _chatHistory = mutableStateListOf<ChatMessage>()
-    val chatHistory: List<ChatMessage> get() = _chatHistory
+    val chatHistory: List<ChatMessage>
+        get() = streamingReply?.let { _chatHistory + ChatMessage(it, Sender.CHARACTER) } ?: _chatHistory
+    private var streamingReply by mutableStateOf<String?>(null)
+    private var generationJob: Job? = null
+    var generationError by mutableStateOf<String?>(null)
+        private set
+
+    val composerPresets = (profiles?.configuration?.takeIf { localInference != null }
+        ?.map { config -> config.presets.filter { it.type == PromptPresetType.COMPOSER } }
+        ?: flowOf(emptyList()))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(0, 0), emptyList())
+
+    var modelLabels by mutableStateOf<Map<String, String>>(emptyMap())
+        private set
 
     val availableProviders = mutableStateListOf<LlmProvider>()
 
@@ -82,59 +98,76 @@ class CharacterInteractionViewModel(
                 chatRepository.getMessagesForSession(sessionId)
             }
             .onEach { messages ->
-                _chatHistory.clear()
-                _chatHistory.addAll(messages)
+                updateChatHistory(messages)
             }
             .launchIn(viewModelScope)
 
         // Reactively update available providers and selection when settings change
-        combine(
-            settingsRepository.localLlmAddress,
-            settingsRepository.selectedProviderId
-        ) { localAddress, selectedId ->
-            availableProviders.clear()
-            availableProviders.addAll(listOf(
-                LlmProvider("gemini", "Gemini (Online)", LlmProviderType.GEMINI),
-                LlmProvider("local", "LM Studio (Local)", LlmProviderType.LOCAL_LM_STUDIO, baseUrl = localAddress)
-            ))
-            selectedProvider = availableProviders.find { it.id == selectedId } ?: availableProviders.firstOrNull()
-            
-            // Fetch models for the selected provider
-            viewModelScope.launch {
-                val models = llmService?.getAvailableModels() ?: emptyList()
-                
-                // Get stored configs for this provider
-                val configsJson = settingsRepository.modelConfigsJson.first()
-                val json = Json { ignoreUnknownKeys = true }
-                val storedConfigs: List<ModelConfig> = configsJson?.let {
-                    try {
-                        json.decodeFromString<List<ModelConfig>>(it)
-                    } catch (e: Exception) {
-                        emptyList()
+        viewModelScope.launch {
+            combine(settingsRepository.localLlmAddress, settingsRepository.selectedProviderId, ::Pair)
+                .collectLatest { (localAddress, selectedId) ->
+                    availableProviders.clear()
+                    availableProviders.addAll(listOf(
+                        LlmProvider("gemini", "Gemini (Online)", LlmProviderType.GEMINI),
+                        LlmProvider("local", "LM Studio (Local)", LlmProviderType.LOCAL_LM_STUDIO, baseUrl = localAddress)
+                    ))
+                    if (localInference != null) {
+                        availableProviders.add(LlmProvider("on_device", "On-device", LlmProviderType.ON_DEVICE))
                     }
-                } ?: emptyList()
+                    selectedProvider = availableProviders.find {
+                        it.id == selectedId || (selectedId == "local_file" && it.type == LlmProviderType.ON_DEVICE)
+                    } ?: availableProviders.firstOrNull()
+                    availableModels.clear()
+                    modelLabels = emptyMap()
+                    selectedModel = null
 
-                // Filter and sort available models based on configs
-                val providerConfigs = storedConfigs.filter { it.providerId == selectedId }
-                
-                val filteredModels = if (providerConfigs.isNotEmpty()) {
-                    providerConfigs
-                        .filter { it.isEnabled }
-                        .sortedBy { it.order }
-                        .map { it.id }
-                        .filter { models.contains(it) } // Only those actually available on the server
-                } else {
-                    models
+                    // Fetch models for the selected provider
+                    try {
+                        val local = localModelRepository
+                        if (selectedProvider?.type == LlmProviderType.ON_DEVICE && local != null) {
+                            local.discoverLocalModels()
+                            combine(local.availableModels, local.activeModel, ::Pair).collect { (models, active) ->
+                                modelLabels = models.associate { it.id to it.name }
+                                availableModels.clear()
+                                availableModels.addAll(models.map { it.id })
+                                selectedModel = active?.id
+                            }
+                        } else {
+                            loadRemoteModels(selectedId)
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        generationError = error.message ?: "Could not load models for this provider."
+                    }
                 }
+        }
+    }
 
-                availableModels.clear()
-                availableModels.addAll(filteredModels)
-                
-                // Set selected model from repository or default
-                val savedModel = settingsRepository.selectedModel.first()
-                selectedModel = if (filteredModels.contains(savedModel)) savedModel else filteredModels.firstOrNull()
-            }
-        }.launchIn(viewModelScope)
+    /** Applies the saved remote-model order and selection for the current provider. */
+    private suspend fun loadRemoteModels(providerId: String) {
+        val models = llmService?.getAvailableModels() ?: emptyList()
+
+        // Get stored configs for this provider
+        val configsJson = settingsRepository.modelConfigsJson.first()
+        val json = Json { ignoreUnknownKeys = true }
+        val storedConfigs = configsJson?.let {
+            runCatching { json.decodeFromString<List<ModelConfig>>(it) }.getOrNull()
+        }.orEmpty()
+
+        // Filter and sort available models based on configs
+        val providerConfigs = storedConfigs.filter { it.providerId == providerId }
+        val filteredModels = if (providerConfigs.isNotEmpty()) {
+            providerConfigs.filter { it.isEnabled }.sortedBy { it.order }.map { it.id }
+                .filter { it in models } // Only those actually available on the server
+        } else {
+            models
+        }
+        availableModels.addAll(filteredModels)
+
+        // Set selected model from repository or default
+        val savedModel = settingsRepository.selectedModel.first()
+        selectedModel = savedModel?.takeIf { it in filteredModels } ?: filteredModels.firstOrNull()
     }
 
     /**
@@ -142,8 +175,12 @@ class CharacterInteractionViewModel(
      */
     fun onModelSelect(model: String) {
         viewModelScope.launch {
-            settingsRepository.saveSelectedModel(model)
-            selectedModel = model
+            if (selectedProvider?.type == LlmProviderType.ON_DEVICE) {
+                localModelRepository?.setActiveModel(model)
+            } else {
+                settingsRepository.saveSelectedModel(model)
+                selectedModel = model
+            }
             showModelPicker = false
         }
     }
@@ -157,6 +194,7 @@ class CharacterInteractionViewModel(
      */
     fun onProviderSelect(provider: LlmProvider) {
         viewModelScope.launch {
+            generationError = null
             settingsRepository.saveSelectedProviderId(provider.id)
             showProviderPicker = false
         }
@@ -173,6 +211,8 @@ class CharacterInteractionViewModel(
      * Starts a new chat session.
      */
     fun createNewSession() {
+        stopMessage()
+        generationError = null
         val newId = "session_${timeProvider.nowMillis()}"
         currentSessionId = newId
     }
@@ -181,6 +221,8 @@ class CharacterInteractionViewModel(
      * Selects an existing chat session.
      */
     fun onSessionSelect(session: ChatSession) {
+        if (currentSessionId != session.id) stopMessage()
+        generationError = null
         currentSessionId = session.id
     }
 
@@ -188,6 +230,7 @@ class CharacterInteractionViewModel(
      * Deletes a chat session.
      */
     fun deleteSession(session: ChatSession) {
+        if (currentSessionId == session.id) stopMessage()
         viewModelScope.launch {
             chatRepository.deleteSession(session.id)
             if (currentSessionId == session.id) {
@@ -247,45 +290,56 @@ class CharacterInteractionViewModel(
         text = newText
     }
 
-    /**
-     * Sends the current text as a message and handles the AI response.
-     */
+    /** Saves the prompt and streams a reply independently of Room history updates. */
     fun sendMessage() {
-        if (text.isNotBlank() && !isSending) {
-            val userText = text
-            text = ""
-            isSending = true
+        if (text.isBlank() || isSending) return
+        val service = llmService ?: return
+        val userText = text
+        val sessionId = currentSessionId
+        text = ""
+        generationError = null
+        isSending = true
 
-            viewModelScope.launch {
-                // Save user message
-                chatRepository.saveMessage(currentSessionId, userText, Sender.USER)
-
-                // Prepare history for LLM
-                val historyForLlm = _chatHistory.toList()
-
-                var fullResponse = ""
-                llmService?.generateContentStream(userText, historyForLlm)
-                    ?.onCompletion { 
-                        isSending = false
-                        // Save full character response
-                        if (fullResponse.isNotBlank()) {
-                            chatRepository.saveMessage(currentSessionId, fullResponse, Sender.CHARACTER)
-                        }
-                    }
-                    ?.collect { chunk ->
-                        fullResponse += chunk
-                        // Update UI in real-time
-                        val lastMsg = _chatHistory.lastOrNull()
-                        if (lastMsg?.sender == Sender.CHARACTER) {
-                             val index = _chatHistory.size - 1
-                             _chatHistory[index] = lastMsg.copy(message = lastMsg.message + chunk)
-                        } else {
-                             _chatHistory.add(ChatMessage(chunk, Sender.CHARACTER))
-                        }
-                    } ?: run {
-                    isSending = false
+        generationJob = viewModelScope.launch {
+            val fullResponse = StringBuilder()
+            try {
+                // Prepare history for LLM before saving the new user message.
+                val history = chatRepository.getMessagesForSession(sessionId).first()
+                // Save user message.
+                chatRepository.saveMessage(sessionId, userText, Sender.USER)
+                service.generateContentStream(userText, history).collect { chunk ->
+                    // Update UI in real time without modifying messages emitted by Room.
+                    fullResponse.append(chunk)
+                    streamingReply = fullResponse.toString()
                 }
+                // Save the completed character response.
+                check(fullResponse.isNotBlank()) { "The model returned an empty reply." }
+                chatRepository.saveMessage(sessionId, fullResponse.toString(), Sender.CHARACTER)
+                if (currentSessionId == sessionId) {
+                    updateChatHistory(chatRepository.getMessagesForSession(sessionId).first())
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (currentSessionId == sessionId) {
+                    generationError = error.message ?: "Could not generate a reply."
+                }
+            } finally {
+                streamingReply = null
+                isSending = false
             }
         }
+    }
+
+    /** Cancels the live reply and leaves the saved user prompt in history. */
+    fun stopMessage() {
+        streamingReply = null
+        generationJob?.cancel()
+    }
+
+    /** Replaces the persisted message snapshot for the visible session. */
+    private fun updateChatHistory(messages: List<ChatMessage>) {
+        _chatHistory.clear()
+        _chatHistory.addAll(messages)
     }
 }

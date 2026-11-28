@@ -6,6 +6,7 @@ import com.example.androidmaiden.platform.getPlatformSystemResources
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlin.random.Random
+import kotlin.time.*
 
 /**
  * Repository implementation for managing hardware telemetry.
@@ -21,6 +22,8 @@ class HardwareRepositoryImpl : HardwareRepository {
     // Current temperature simulation state during stress test
     private var simulatedTemperature = 34.0f
 
+    /** Emits real or simulated readings from the legacy hardware view. */
+    @OptIn(ExperimentalTime::class)
     override fun observeSystemResources(pollIntervalMs: Long): Flow<SystemResources> = flow {
         while (currentCoroutineContext().isActive) {
             val baseResources = getPlatformSystemResources()
@@ -58,7 +61,7 @@ class HardwareRepositoryImpl : HardwareRepository {
                     cpuCores = spikedCores,
                     ramState = spikedRam,
                     batteryState = spikedBattery,
-                    timestamp = System.currentTimeMillis()
+                    timestamp = Clock.System.now().toEpochMilliseconds()
                 )
             } else {
                 // Cool down temperature gradually

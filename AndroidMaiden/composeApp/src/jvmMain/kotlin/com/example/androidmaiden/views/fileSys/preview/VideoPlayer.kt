@@ -1,4 +1,4 @@
-package com.example.androidmaiden.views.fileSys.preview
+package com.example.androidmaiden.presentation.ui.features.fileSys.preview
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box

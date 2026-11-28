@@ -33,6 +33,7 @@ fun AdvancedLlmSettingsPagePreview() {
 @Composable
 fun AdvancedLlmSettingsPage(
     onNavigateBack: () -> Unit,
+    onOpenHardware: () -> Unit = {},
     viewModel: AdvancedLlmSettingsViewModel = rememberAdvancedLlmSettingsViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -40,6 +41,7 @@ fun AdvancedLlmSettingsPage(
     AdvancedLlmSettingsContent(
         uiState = uiState,
         onNavigateBack = onNavigateBack,
+        onOpenHardware = onOpenHardware,
         onLocalLlmAddressChange = viewModel::onLocalLlmAddressChange,
         onLocalApiKeyChange = viewModel::onLocalApiKeyChange,
         onConnect = viewModel::checkLocalLlmConnection,

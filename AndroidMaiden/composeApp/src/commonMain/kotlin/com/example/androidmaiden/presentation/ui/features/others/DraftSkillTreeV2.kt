@@ -31,7 +31,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.androidmaiden.domain.model.Screen
+import com.example.androidmaiden.domain.model.*
+import com.example.androidmaiden.presentation.ui.screens.skills.skillPlatformNotice
+import com.example.androidmaiden.presentation.ui.components.AppIconArtwork
 import com.example.androidmaiden.presentation.ui.theme.AppTheme
 import org.jetbrains.compose.ui.tooling.preview.Preview
 
@@ -95,12 +97,14 @@ fun rememberSkillTreeState(): SkillTreeState {
     return remember { SkillTreeState() }
 }
 
+/** Displays the existing skill tree with the host's navigation capabilities. */
 @Composable
 fun DraftSkillTreeV2(
     onNavigate: (Screen) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    capabilities: PlatformCapabilities = PlatformCapabilities()
 ) {
-    val nodes = rememberSkillTreeNodes()
+    val nodes = rememberSkillTreeNodes(capabilities)
     val state = rememberSkillTreeState()
 
     val transformState = rememberTransformableState { zoomChange, offsetChange, _ ->
@@ -159,6 +163,7 @@ fun DraftSkillTreeV2(
 
         SkillNodeDetailCard(
             selectedNode = state.selectedNode,
+            capabilities = capabilities,
             onDismiss = { state.selectedNode = null },
             onNavigate = onNavigate,
             modifier = Modifier
@@ -169,9 +174,10 @@ fun DraftSkillTreeV2(
     }
 }
 
+/** Builds the tree with locked styling for features unavailable on this platform. */
 @Composable
-private fun rememberSkillTreeNodes(): List<SkillNodeV2> {
-    return remember {
+private fun rememberSkillTreeNodes(capabilities: PlatformCapabilities): List<SkillNodeV2> {
+    return remember(capabilities) {
         listOf(
             // Central Core
             SkillNodeV2(
@@ -197,7 +203,19 @@ private fun rememberSkillTreeNodes(): List<SkillNodeV2> {
                 y = 0.32f,
                 color = SkillTreeColors.System,
                 screen = Screen.Files,
-                isUnlocked = true,
+                isUnlocked = capabilities.allows(Screen.Files),
+                branch = "System"
+            ),
+            SkillNodeV2(
+                id = "usb-transfer",
+                title = "USB File Transfer",
+                description = "Copy selected files and folders between Mac and Android over USB.",
+                icon = Icons.Default.Usb,
+                x = 0.29f,
+                y = 0.55f,
+                color = SkillTreeColors.System,
+                screen = Screen.UsbFileTransfer,
+                isUnlocked = capabilities.allows(Screen.UsbFileTransfer),
                 branch = "System"
             ),
             SkillNodeV2(
@@ -640,9 +658,11 @@ private fun SkillTreeZoomControls(
     }
 }
 
+/** Displays skill details and an entry action only when the host supports that screen. */
 @Composable
 private fun SkillNodeDetailCard(
     selectedNode: SkillNodeV2?,
+    capabilities: PlatformCapabilities,
     onDismiss: () -> Unit,
     onNavigate: (Screen) -> Unit,
     modifier: Modifier = Modifier
@@ -726,7 +746,16 @@ private fun SkillNodeDetailCard(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    if (node.isUnlocked && node.screen != null) {
+                    val unavailable = node.screen?.takeUnless { capabilities.allows(it) }?.let(::skillPlatformNotice)
+                    if (unavailable != null) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            AppIconArtwork(AppIcon.ORIGINAL, null, Modifier.size(28.dp))
+                            Column {
+                                Text(unavailable.first, color = Color.White, fontWeight = FontWeight.Bold)
+                                Text(unavailable.second, color = Color(0xFFCBD5E1))
+                            }
+                        }
+                    } else if (node.isUnlocked && node.screen != null && capabilities.allows(node.screen)) {
                         Button(
                             onClick = {
                                 onDismiss()

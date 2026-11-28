@@ -12,6 +12,7 @@ import com.example.androidmaiden.platform.rememberFolderPicker
 import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.presentation.ui.screens.pages.AppBarType
 import com.example.androidmaiden.presentation.ui.screens.pages.BasePage
+import com.example.androidmaiden.presentation.ui.screens.settings.llm.components.*
 import com.example.androidmaiden.presentation.ui.screens.settings.llm.sections.LocalModelsSection
 import com.example.androidmaiden.presentation.ui.screens.settings.llm.sections.OnlineModelsSection
 import com.example.androidmaiden.presentation.viewmodel.AdvancedLlmSettingsUiState
@@ -34,12 +35,14 @@ fun AdvancedLlmSettingsContent(
     onCustomUrlChange: (String) -> Unit,
     onCustomKeyChange: (String) -> Unit,
     onToggleModelEnabled: (String) -> Unit,
-    onUpdateModelOrder: (Int, Int) -> Unit
+    onUpdateModelOrder: (Int, Int) -> Unit,
+    onOpenHardware: () -> Unit = {}
 ) {
     var showModelsList by remember { mutableStateOf(false) }
 
     val localModelViewModel: LocalModelViewModel = koinViewModel()
     val localModelUiState by localModelViewModel.uiState.collectAsState()
+    val resources by localModelViewModel.resources.collectAsState()
 
     val folderPicker = rememberFolderPicker { uriString ->
         localModelViewModel.addGrantedFolder(uriString)
@@ -91,9 +94,26 @@ fun AdvancedLlmSettingsContent(
                     localModelUiState = localModelUiState,
                     onScanLocalModels = localModelViewModel::discoverModels,
                     onSelectLocalModel = localModelViewModel::selectModel,
-                    onImportLocalModel = { localModelViewModel.discoverModels() },
+                    onImportLocalModel = localModelViewModel::importModel,
                     onAddFolderClick = folderPicker
                 )
+            }
+
+            if (localModelUiState.hasDesktopRuntime) {
+                item {
+                    LocalInferenceSettings(
+                        uiState = localModelUiState,
+                        resources = resources,
+                        onSaveProfile = localModelViewModel::saveProfile,
+                        onBenchmark = localModelViewModel::runBenchmark,
+                        onCancelBenchmark = localModelViewModel::cancelBenchmark,
+                        onUnload = localModelViewModel::unloadModel,
+                        onOpenHardware = onOpenHardware
+                    )
+                }
+                item {
+                    PromptPresetLibrary(localModelUiState.presets, localModelViewModel::savePreset, localModelViewModel::deletePreset)
+                }
             }
 
             item {

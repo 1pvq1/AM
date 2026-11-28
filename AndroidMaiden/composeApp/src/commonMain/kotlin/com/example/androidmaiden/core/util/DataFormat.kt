@@ -1,6 +1,7 @@
 package com.example.androidmaiden.core.util
 
 import kotlinx.datetime.*
+import kotlin.time.Instant
 import kotlin.time.ExperimentalTime
 
 /**
@@ -11,7 +12,7 @@ import kotlin.time.ExperimentalTime
 fun formatDateTime(epochMillis: Long?): String {
     if (epochMillis == null) return "Unknown"
     // Use the fully qualified name to avoid conflict if any, or standard alias
-    val instant = kotlinx.datetime.Instant.fromEpochMilliseconds(epochMillis)
+    val instant = Instant.fromEpochMilliseconds(epochMillis)
     val local = instant.toLocalDateTime(TimeZone.currentSystemDefault())
     return "${local.year}-${local.month.number.toString().padStart(2, '0')}-${local.dayOfMonth.toString().padStart(2, '0')} " +
             "${local.hour.toString().padStart(2, '0')}:${local.minute.toString().padStart(2, '0')}"
@@ -32,8 +33,7 @@ fun formatInstant(instant: kotlin.time.Instant?): String {
 @OptIn(ExperimentalTime::class)
 fun formatDate(instant: kotlin.time.Instant?): String {
     if (instant == null) return "None"
-    val local = kotlinx.datetime.Instant.fromEpochMilliseconds(instant.toEpochMilliseconds())
-        .toLocalDateTime(TimeZone.currentSystemDefault())
+    val local = instant.toLocalDateTime(TimeZone.currentSystemDefault())
     return "${local.year}-${local.month.number.toString().padStart(2, '0')}-${local.dayOfMonth.toString().padStart(2, '0')}"
 }
 
@@ -43,8 +43,7 @@ fun formatDate(instant: kotlin.time.Instant?): String {
 @OptIn(ExperimentalTime::class)
 fun formatTime(instant: kotlin.time.Instant?): String {
     if (instant == null) return "None"
-    val local = kotlinx.datetime.Instant.fromEpochMilliseconds(instant.toEpochMilliseconds())
-        .toLocalDateTime(TimeZone.currentSystemDefault())
+    val local = instant.toLocalDateTime(TimeZone.currentSystemDefault())
     return "${local.hour.toString().padStart(2, '0')}:${local.minute.toString().padStart(2, '0')}"
 }
 
@@ -53,7 +52,7 @@ fun formatTime(instant: kotlin.time.Instant?): String {
  */
 @OptIn(ExperimentalTime::class)
 fun combineToInstant(dateMillis: Long, hour: Int, minute: Int): kotlin.time.Instant {
-    val localDateTime = kotlinx.datetime.Instant.fromEpochMilliseconds(dateMillis)
+    val localDateTime = Instant.fromEpochMilliseconds(dateMillis)
         .toLocalDateTime(TimeZone.currentSystemDefault())
     val combined = kotlinx.datetime.LocalDateTime(
         localDateTime.year,
@@ -72,8 +71,7 @@ fun combineToInstant(dateMillis: Long, hour: Int, minute: Int): kotlin.time.Inst
  */
 @OptIn(ExperimentalTime::class)
 fun getHour(instant: kotlin.time.Instant): Int {
-    return kotlinx.datetime.Instant.fromEpochMilliseconds(instant.toEpochMilliseconds())
-        .toLocalDateTime(TimeZone.currentSystemDefault()).hour
+    return instant.toLocalDateTime(TimeZone.currentSystemDefault()).hour
 }
 
 /**
@@ -81,8 +79,7 @@ fun getHour(instant: kotlin.time.Instant): Int {
  */
 @OptIn(ExperimentalTime::class)
 fun getMinute(instant: kotlin.time.Instant): Int {
-    return kotlinx.datetime.Instant.fromEpochMilliseconds(instant.toEpochMilliseconds())
-        .toLocalDateTime(TimeZone.currentSystemDefault()).minute
+    return instant.toLocalDateTime(TimeZone.currentSystemDefault()).minute
 }
 
 fun formatDuration(millis: Long): String {

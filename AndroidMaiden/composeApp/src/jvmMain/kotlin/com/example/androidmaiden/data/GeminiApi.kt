@@ -1,4 +1,4 @@
-package com.example.androidmaiden.data
+package com.example.androidmaiden.data.network
 
 import io.ktor.client.*
 import io.ktor.client.engine.java.*
@@ -19,6 +19,7 @@ data class Content(val parts: List<Part>)
 @Serializable
 data class Part(val text: String)
 
+/** Validates the configured Gemini key using the desktop HTTP client. */
 actual suspend fun validateApiKey(apiKey: String): Boolean {
     val client = HttpClient(Java) {
         install(ContentNegotiation) {
@@ -48,5 +49,7 @@ actual suspend fun validateApiKey(apiKey: String): Boolean {
         response.status.isSuccess()
     } catch (e: Exception) {
         false
+    } finally {
+        client.close()
     }
 }

@@ -4,7 +4,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import com.example.androidmaiden.data.local.ChatSession
 import com.example.androidmaiden.data.network.LlmProvider
-import com.example.androidmaiden.domain.model.ChatMessage
+import com.example.androidmaiden.domain.model.*
 import com.example.androidmaiden.domain.model.ChatViewMode
 import com.example.androidmaiden.presentation.ui.adaptive.*
 import com.example.androidmaiden.presentation.ui.theme.AppTheme
@@ -47,6 +47,10 @@ fun CharacterInteractionAdaptiveCoordinator(
     showModelPicker: Boolean,
     onModelClick: () -> Unit,
     onDismissModelPicker: () -> Unit,
+    onStopMessage: () -> Unit = {},
+    generationError: String? = null,
+    modelLabels: Map<String, String> = emptyMap(),
+    composerPresets: List<PromptPreset> = emptyList(),
     tokenUsage: Float
 ) {
     // We can use windowSizeClass to decide if we want to show a permanent 
@@ -83,6 +87,10 @@ fun CharacterInteractionAdaptiveCoordinator(
         showModelPicker = showModelPicker,
         onModelClick = onModelClick,
         onDismissModelPicker = onDismissModelPicker,
+        onStopMessage = onStopMessage,
+        generationError = generationError,
+        modelLabels = modelLabels,
+        composerPresets = composerPresets,
         tokenUsage = tokenUsage
     )
 }

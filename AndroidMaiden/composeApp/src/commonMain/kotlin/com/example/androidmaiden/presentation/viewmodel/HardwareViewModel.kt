@@ -2,7 +2,10 @@ package com.example.androidmaiden.presentation.viewmodel
 
 import androidx.lifecycle.viewModelScope
 import com.example.androidmaiden.domain.hardware.model.*
-import com.example.androidmaiden.domain.hardware.repository.HardwareRepository
+import com.example.androidmaiden.domain.hardware.repository.*
+import com.example.androidmaiden.domain.service.*
+import com.example.androidmaiden.domain.model.*
+import com.example.androidmaiden.data.repository.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
@@ -20,18 +23,42 @@ data class HardwareUiState(
  * ViewModel responsible for driving state and handles operations of the Hardware Monitor screen.
  */
 class HardwareViewModel(
-    private val repository: HardwareRepository
+    private val repository: HardwareRepository,
+    monitor: DesktopResourceMonitor?,
+    inference: LocalInferenceControls?,
+    profiles: LocalModelProfiles
 ) : BaseViewModel() {
 
     private val _uiState = MutableStateFlow(HardwareUiState())
     val uiState: StateFlow<HardwareUiState> = _uiState.asStateFlow()
 
+    val desktop = monitor?.let { metrics ->
+        val runtime = inference?.status ?: flowOf(LocalInferenceStatus())
+        combine(
+            metrics.samples.runningFold(DesktopSamplingWindow()) { window, resources ->
+                DesktopSamplingWindow(
+                    resources,
+                    (window.cpuHistory + DesktopCpuReading(resources.systemCpu, resources.appCpu))
+                        .takeLast(DESKTOP_CPU_HISTORY_LIMIT)
+                )
+            },
+            metrics.modelUsage, runtime, inference?.latestBenchmark ?: flowOf(null), profiles.configuration
+        ) { window, operations, status, benchmark, configuration ->
+            DesktopHardwareState(
+                window.sample, operations, status, benchmark,
+                configuration.profiles[status.modelId]?.memoryWarningMiB, window.cpuHistory
+            )
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(0, 0), DesktopHardwareState())
+    }
+
     private var telemetryJob: Job? = null
     private var stressTimerJob: Job? = null
 
     init {
-        startTelemetryPolling()
-        observeStressTestingState()
+        if (desktop == null) {
+            startTelemetryPolling()
+            observeStressTestingState()
+        }
     }
 
     /**
@@ -111,3 +138,26 @@ class HardwareViewModel(
         stressTimerJob?.cancel()
     }
 }
+
+
+/** State of the real desktop monitor and the current model engine. */
+data class DesktopHardwareState(
+    val sample: DesktopResources? = null,
+    val operations: Map<LocalInferenceActivity, ModelResourceUsage> = emptyMap(),
+    val runtime: LocalInferenceStatus = LocalInferenceStatus(),
+    val benchmark: CompletedLocalBenchmark? = null,
+    val warningMiB: Int? = null,
+    val cpuHistory: List<DesktopCpuReading> = emptyList()
+)
+
+
+/** Holds simultaneous readings so both CPU series use the same timeline. */
+data class DesktopCpuReading(val system: Double?, val app: Double?)
+
+internal const val DESKTOP_CPU_HISTORY_LIMIT = 30
+
+/** Retains the most recent full sample and the bounded CPU history while the monitor is visible. */
+private data class DesktopSamplingWindow(
+    val sample: DesktopResources? = null,
+    val cpuHistory: List<DesktopCpuReading> = emptyList()
+)

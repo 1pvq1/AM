@@ -14,6 +14,9 @@ interface LocalModelRepository {
      */
     val availableModels: Flow<List<LocalAiModel>>
 
+    /** Reports problems found while restoring registered model files. */
+    val discoveryIssue: Flow<String?> get() = flowOf(null)
+
     /**
      * Observable stream of the currently selected active local model.
      */
