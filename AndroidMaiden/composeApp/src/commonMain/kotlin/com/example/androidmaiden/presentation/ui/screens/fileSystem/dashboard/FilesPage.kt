@@ -7,7 +7,7 @@ import com.example.androidmaiden.domain.model.Screen
 import com.example.androidmaiden.platform.RequestStoragePermission
 import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.presentation.ui.adaptive.LocalWindowSizeClass
-import com.example.androidmaiden.presentation.viewmodel.PersistentFileViewModel
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.PersistentFileViewModel
 import org.koin.compose.viewmodel.koinViewModel
 
 /**

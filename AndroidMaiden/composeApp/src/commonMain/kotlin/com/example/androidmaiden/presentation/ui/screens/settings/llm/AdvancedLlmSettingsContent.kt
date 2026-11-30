@@ -15,8 +15,6 @@ import com.example.androidmaiden.presentation.ui.screens.pages.BasePage
 import com.example.androidmaiden.presentation.ui.screens.settings.llm.components.*
 import com.example.androidmaiden.presentation.ui.screens.settings.llm.sections.LocalModelsSection
 import com.example.androidmaiden.presentation.ui.screens.settings.llm.sections.OnlineModelsSection
-import com.example.androidmaiden.presentation.viewmodel.AdvancedLlmSettingsUiState
-import com.example.androidmaiden.presentation.viewmodel.LocalModelViewModel
 import org.koin.compose.viewmodel.koinViewModel
 
 /**

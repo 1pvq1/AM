@@ -81,7 +81,7 @@ fun FeatureScreen(
 | :--- | :--- | :--- | :--- |
 | **Screen/Page** | Full Screen | Stateful | Yes (ViewModel) |
 | **Content** | Screen/Component | Stateless | No |
-| **Group** | Section of Page | Variable | Occasional |
+| **Group** | Section of Page | Variable | State and callbacks from its owner |
 | **Component** | Atomic Element | Stateless | No |
 
 ## 5. Standard Elements

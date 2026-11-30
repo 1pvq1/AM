@@ -13,7 +13,7 @@ import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.domain.model.*
 import com.example.androidmaiden.presentation.ui.screens.todo.TodoPlanningActions
-import com.example.androidmaiden.presentation.viewmodel.*
+import com.example.androidmaiden.presentation.ui.screens.todo.TodoUiState
 import org.jetbrains.compose.ui.tooling.preview.Preview
 
 /**

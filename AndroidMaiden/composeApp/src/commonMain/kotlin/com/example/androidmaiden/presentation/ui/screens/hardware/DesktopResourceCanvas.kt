@@ -18,7 +18,6 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.domain.hardware.model.*
 import com.example.androidmaiden.presentation.ui.screens.settings.llm.components.AppMemoryWarning
-import com.example.androidmaiden.presentation.viewmodel.*
 import kotlin.math.*
 
 /** Displays every source on the same CPU timeline and memory panels. */

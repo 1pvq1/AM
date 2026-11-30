@@ -10,11 +10,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.androidmaiden.presentation.ui.screens.settings.llm.LocalModelUiState
 import com.example.androidmaiden.presentation.ui.screens.settings.llm.components.LocalModelPickerSection
 import com.example.androidmaiden.presentation.ui.screens.settings.llm.components.LocalProviderFields
 import com.example.androidmaiden.presentation.ui.views.ExpandableLlmProviderItem
 import com.example.androidmaiden.presentation.ui.views.SettingsSectionHeader
-import com.example.androidmaiden.presentation.viewmodel.LocalModelUiState
 import org.jetbrains.compose.ui.tooling.preview.Preview
 
 /**

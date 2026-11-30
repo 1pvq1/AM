@@ -15,9 +15,9 @@ import com.example.androidmaiden.domain.model.*
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.organize.components.*
 import com.example.androidmaiden.presentation.ui.features.fileSys.PathBreadcrumbs
 import com.example.androidmaiden.presentation.ui.theme.AppTheme
-import com.example.androidmaiden.presentation.ui.theme.core.AppThemeType
-import com.example.androidmaiden.presentation.ui.theme.core.ThemeMode
-import com.example.androidmaiden.presentation.ui.theme.core.ButtonDisplayStyle
+import com.example.androidmaiden.domain.model.AppThemeType
+import com.example.androidmaiden.domain.model.ThemeMode
+import com.example.androidmaiden.domain.model.ButtonDisplayStyle
 import org.jetbrains.compose.ui.tooling.preview.Preview
 
 /**

@@ -106,4 +106,6 @@ and run `./gradlew :composeApp:jvmTest --rerun`.
 
 Open **Skills → USB File Transfer**, connect an Android phone with a data cable, unlock it, and select **File transfer** in Android's USB notification. Choose the phone or storage when more than one is available. Select files or folders in either pane and use **Copy to Android** or **Copy to Mac**.
 
+For **ADB**, enable **USB debugging** in Android Developer options, connect with a data cable, and approve the debugging prompt on the phone. Select **ADB** in the transfer screen and refresh. The app can use an installed Android SDK or Homebrew ADB. Use **Locate ADB** to choose a different Platform-Tools executable.
+
 The Apple Silicon build uses Xcode command-line tools, Homebrew `libusb` and `pkgconf`, and the pinned libmtp 1.1.23 source archive. Run `./scripts/deploy-macos.sh` to build and update the app symlink. The packaged app loads the helper and libraries from inside its bundle.

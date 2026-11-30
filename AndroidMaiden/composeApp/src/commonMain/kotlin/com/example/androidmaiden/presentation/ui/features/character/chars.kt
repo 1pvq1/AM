@@ -27,7 +27,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.room.util.TableInfo
 import com.example.androidmaiden.presentation.ui.features.PreviewItem
 import com.example.androidmaiden.presentation.ui.theme.core.LocalAppExtraShapes
 import org.jetbrains.compose.resources.painterResource
@@ -71,6 +70,17 @@ fun CharacterIllustration(modifier: Modifier = Modifier) {
 @Preview
 @Composable
 fun CharacterIllustrationBox(modifier: Modifier = Modifier) {
+    CharacterSurface(modifier) {
+        AnimatedFloating { animationModifier ->
+            CharacterIllustration(
+                modifier = Modifier.fillMaxSize().then(animationModifier)
+            )
+        }
+    }
+}
+
+@Composable
+internal fun CharacterSurface(modifier: Modifier, content: @Composable () -> Unit) {
     Surface(
         shape = LocalAppExtraShapes.current.characterBox,
         tonalElevation = 4.dp,
@@ -82,11 +92,7 @@ fun CharacterIllustrationBox(modifier: Modifier = Modifier) {
             contentAlignment = Alignment.Center,
             modifier = Modifier.fillMaxSize().padding(8.dp)
         ) {
-            AnimatedFloating { animationModifier ->
-                CharacterIllustration(
-                    modifier = Modifier.fillMaxSize().then(animationModifier)
-                )
-            }
+            content()
         }
     }
 }

@@ -7,7 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
-import com.example.androidmaiden.presentation.ui.theme.core.ButtonDisplayStyle
+import com.example.androidmaiden.domain.model.ButtonDisplayStyle
 import com.example.androidmaiden.presentation.ui.theme.core.LocalButtonDisplayStyle
 
 @OptIn(ExperimentalMaterial3Api::class)

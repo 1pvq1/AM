@@ -178,9 +178,10 @@ fun TodoListItem(
                         .fillMaxWidth()
                         .padding(top = 8.dp, start = 48.dp, end = 8.dp, bottom = 8.dp)
                 ) {
-                    if (!item.description.isNullOrBlank()) {
+                    val description = item.description
+                    if (!description.isNullOrBlank()) {
                         Text(
-                            text = item.description,
+                            text = description,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(bottom = 8.dp)

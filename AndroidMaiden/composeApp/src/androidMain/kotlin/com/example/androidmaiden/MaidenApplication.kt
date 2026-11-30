@@ -23,7 +23,7 @@ internal fun initKoin(context: Context) {
     if (GlobalContext.getKoinApplicationOrNull() == null) {
         startKoin {
             androidContext(context.applicationContext ?: context)
-            modules(commonModule, platformModule)
+            modules(sharedModule, networkModule, platformModule, presentationModule, androidPresentationModule)
         }
     }
 }

@@ -5,6 +5,7 @@ Welcome to the internal documentation for **AndroidMaiden**. This folder contain
 ## 🧭 Documentation Index
 
 ### 🛠️ Guidelines & Standards
+*   **[KMP Architecture](Architecture.md)** — Module responsibilities, source sets, engineering guidelines, and follow-up boundaries.
 *   **[Coding Guidelines](Coding_Guidelines.md)**: General project standards, naming conventions, and package structure.
 *   **[UI Architecture & Naming](UI_Architecture_and_Naming.md)**: Detailed standards for Jetpack Compose, state hoisting, and "Content" views.
 

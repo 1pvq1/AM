@@ -1,0 +1,35 @@
+package com.example.androidmaiden.di
+
+import com.example.androidmaiden.domain.model.PlatformCapabilities
+import com.example.androidmaiden.domain.service.UnsupportedTodoReminderScheduler
+import com.example.androidmaiden.presentation.ui.components.NavigationViewModel
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.FileClearViewModel
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.FileOrganizeViewModel
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.FileScannerViewModel
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.PersistentFileViewModel
+import com.example.androidmaiden.presentation.ui.screens.hardware.HardwareViewModel
+import com.example.androidmaiden.presentation.ui.screens.interaction.CharacterInteractionViewModel
+import com.example.androidmaiden.presentation.ui.screens.settings.SettingsViewModel
+import com.example.androidmaiden.presentation.ui.screens.settings.llm.AdvancedLlmSettingsViewModel
+import com.example.androidmaiden.presentation.ui.screens.settings.llm.LocalModelViewModel
+import com.example.androidmaiden.presentation.ui.screens.themeMatching.ThemeMatchingViewModel
+import com.example.androidmaiden.presentation.ui.screens.todo.TodoViewModel
+import com.example.androidmaiden.presentation.ui.screens.usbtransfer.UsbTransferViewModel
+import org.koin.dsl.module
+
+/** Dependency injection bindings for presentation ViewModels. */
+internal val presentationModule = module {
+    factory { PersistentFileViewModel(get(), get()) }
+    factory { UsbTransferViewModel(get()) }
+    factory { NavigationViewModel(getOrNull<PlatformCapabilities>() ?: PlatformCapabilities()) }
+    factory { FileScannerViewModel(get(), get(), getOrNull()) }
+    factory { FileOrganizeViewModel(get()) }
+    factory { FileClearViewModel(get()) }
+    factory { TodoViewModel(get(), get(), get(), getOrNull() ?: UnsupportedTodoReminderScheduler) }
+    factory { CharacterInteractionViewModel(get(), get(), get(), get(), getOrNull(), getOrNull(), get()) } // Pass ChatRepository
+    factory { AdvancedLlmSettingsViewModel(get(), get(), get()) }
+    factory { LocalModelViewModel(getOrNull(), getOrNull(), getOrNull(), get(), getOrNull()) }
+    factory { ThemeMatchingViewModel(get()) }
+    factory { HardwareViewModel(get(), getOrNull(), getOrNull(), get()) }
+    single { SettingsViewModel(get()) }
+}

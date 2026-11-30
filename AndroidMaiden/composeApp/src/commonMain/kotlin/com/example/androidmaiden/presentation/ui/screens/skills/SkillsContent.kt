@@ -18,7 +18,7 @@ import com.example.androidmaiden.domain.model.*
 import androidx.compose.ui.Alignment
 import com.example.androidmaiden.presentation.ui.theme.core.LocalAppExtraShapes
 import com.example.androidmaiden.presentation.ui.components.*
-import com.example.androidmaiden.presentation.ui.features.others.DraftSkillTreeV2
+import com.example.androidmaiden.presentation.ui.screens.skills.components.SkillTree
 import com.example.androidmaiden.platform.stringResource
 
 /**
@@ -72,7 +72,7 @@ fun SkillsContent(
                     }
                 }
             } else {
-                DraftSkillTreeV2(onNavigate = onNavigate, capabilities = capabilities)
+                SkillTree(onNavigate = onNavigate, capabilities = capabilities)
             }
         }
     }

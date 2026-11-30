@@ -170,3 +170,13 @@ fun ActionLibraryCardPreview() {
         )
     }
 }
+
+private val CharacterAction.icon
+    get() = when (this) {
+        CharacterAction.IDLE -> Icons.Default.HourglassEmpty
+        CharacterAction.WALKING -> Icons.Default.DirectionsWalk
+        CharacterAction.RUNNING -> Icons.Default.DirectionsRun
+        CharacterAction.WAVING -> Icons.Default.Accessibility
+        CharacterAction.JUMPING -> Icons.Default.ArrowUpward
+        CharacterAction.SLEEPING -> Icons.Default.NightsStay
+    }

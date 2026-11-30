@@ -1,0 +1,80 @@
+package com.example.androidmaiden.data.network
+
+import com.example.androidmaiden.domain.service.ConnectionCheckResult
+import com.example.androidmaiden.domain.service.ConnectionCheckResult.FailureKind
+import com.example.androidmaiden.domain.service.HostResolver
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+
+class ConnectionDiagnosticsTest {
+    private val unchangedHost = object : HostResolver {
+        override fun resolve(address: String) = address
+    }
+
+    @Test
+    fun localCheckResolvesHostAndAuthenticatesModelsRequest() = runTest {
+        val engine = MockEngine { request ->
+            assertEquals("http://10.0.2.2:1234/v1/models", request.url.toString())
+            assertEquals("Bearer example-key", request.headers[HttpHeaders.Authorization])
+            respond("", HttpStatusCode.Unauthorized)
+        }
+        val resolver = object : HostResolver {
+            override fun resolve(address: String): String {
+                assertEquals("http://localhost:1234/v1/", address)
+                return "http://10.0.2.2:1234/v1///"
+            }
+        }
+        HttpClient(engine).use { client ->
+            val result = NetworkManager(client, resolver).checkLocal("http://localhost:1234/v1/", "example-key")
+            assertEquals(ConnectionCheckResult.Response("401 Unauthorized"), result)
+        }
+    }
+
+    @Test
+    fun blankKeyOmitsHeaderAndOnlineCheckUsesTheRequestedUrl() = runTest {
+        val urls = mutableListOf<String>()
+        val engine = MockEngine { request ->
+            urls += request.url.toString()
+            assertNull(request.headers[HttpHeaders.Authorization])
+            respond("", HttpStatusCode.OK)
+        }
+        HttpClient(engine).use { client ->
+            val diagnostics = NetworkManager(client, unchangedHost)
+            assertEquals(ConnectionCheckResult.Response("200 OK"), diagnostics.checkLocal("http://localhost:1234", " "))
+            assertEquals(ConnectionCheckResult.Response("200 OK"), diagnostics.checkOnline("https://example.test/check?q=1"))
+        }
+        assertEquals(listOf("http://localhost:1234/models", "https://example.test/check?q=1"), urls)
+    }
+
+    @Test
+    fun mapsRequestFailuresAndKeepsTheDetail() = runTest {
+        val cases = listOf(
+            "CLEARTEXT communication blocked" to FailureKind.CLEARTEXT_BLOCKED,
+            "Connection refused" to FailureKind.CONNECTION_REFUSED,
+            "Network unavailable" to FailureKind.OTHER,
+        )
+        for ((message, kind) in cases) {
+            HttpClient(MockEngine { throw IllegalStateException(message) }).use { client ->
+                val result = NetworkManager(client, unchangedHost).checkLocal("http://localhost:1234", "")
+                assertEquals(ConnectionCheckResult.Failure(kind, message), result)
+            }
+        }
+    }
+
+    @Test
+    fun doesNotTurnCancellationIntoFailure() = runTest {
+        HttpClient(MockEngine { throw CancellationException("Stopped") }).use { client ->
+            val diagnostics = NetworkManager(client, unchangedHost)
+            assertFailsWith<CancellationException> { diagnostics.checkOnline("https://example.test") }
+        }
+    }
+}

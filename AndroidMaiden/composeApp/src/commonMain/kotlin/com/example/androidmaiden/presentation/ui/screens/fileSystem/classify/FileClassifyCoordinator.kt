@@ -2,17 +2,17 @@ package com.example.androidmaiden.presentation.ui.screens.fileSystem.classify
 
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
-import com.example.androidmaiden.domain.model.FileCategory
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.FileCategory
 import com.example.androidmaiden.domain.model.FileItem
 import com.example.androidmaiden.domain.model.StorageLocationInfo
 import com.example.androidmaiden.presentation.ui.adaptive.WindowSizeClass
 import com.example.androidmaiden.presentation.ui.adaptive.WindowSizeCategory
 import com.example.androidmaiden.presentation.ui.features.fileSys.ViewMode
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.initialCategories
 import com.example.androidmaiden.presentation.ui.theme.AppTheme
-import com.example.androidmaiden.presentation.ui.theme.core.AppThemeType
-import com.example.androidmaiden.presentation.ui.theme.core.ButtonDisplayStyle
-import com.example.androidmaiden.presentation.ui.theme.core.ThemeMode
-import com.example.androidmaiden.presentation.viewmodel.initialCategories
+import com.example.androidmaiden.domain.model.AppThemeType
+import com.example.androidmaiden.domain.model.ButtonDisplayStyle
+import com.example.androidmaiden.domain.model.ThemeMode
 import org.jetbrains.compose.ui.tooling.preview.Preview
 import kotlin.time.ExperimentalTime
 

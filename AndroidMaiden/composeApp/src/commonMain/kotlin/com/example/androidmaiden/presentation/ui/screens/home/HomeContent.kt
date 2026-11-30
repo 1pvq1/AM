@@ -16,9 +16,9 @@ import com.example.androidmaiden.presentation.ui.components.ShowDialogButton
 import com.example.androidmaiden.presentation.ui.components.SwitchLayoutButton
 import com.example.androidmaiden.presentation.ui.features.character.*
 import com.example.androidmaiden.presentation.ui.features.panel.PanelOfTask
+import com.example.androidmaiden.presentation.ui.screens.todo.TodoViewModel
 import com.example.androidmaiden.presentation.ui.theme.core.LocalAppExtraShapes
 import com.example.androidmaiden.platform.stringResource
-import com.example.androidmaiden.presentation.viewmodel.TodoViewModel
 import org.koin.compose.viewmodel.koinViewModel
 
 /**

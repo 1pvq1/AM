@@ -7,7 +7,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.domain.model.*
-import com.example.androidmaiden.presentation.viewmodel.*
+import com.example.androidmaiden.presentation.ui.screens.todo.TodoUiState
 
 /** Shows composable category, priority, and multi-tag filters. */
 @Composable

@@ -4,7 +4,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.*
 import com.example.androidmaiden.presentation.ui.adaptive.LocalWindowSizeClass
 import com.example.androidmaiden.domain.model.CleanupResult
-import com.example.androidmaiden.presentation.viewmodel.FileClearViewModel
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.FileClearViewModel
 import org.koin.compose.viewmodel.koinViewModel
 
 /**

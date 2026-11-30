@@ -12,9 +12,9 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import com.example.androidmaiden.presentation.ui.features.fileSys.ViewMode
 import com.example.androidmaiden.presentation.ui.theme.AppTheme
-import com.example.androidmaiden.presentation.ui.theme.core.AppThemeType
-import com.example.androidmaiden.presentation.ui.theme.core.ThemeMode
-import com.example.androidmaiden.presentation.ui.theme.core.ButtonDisplayStyle
+import com.example.androidmaiden.domain.model.AppThemeType
+import com.example.androidmaiden.domain.model.ThemeMode
+import com.example.androidmaiden.domain.model.ButtonDisplayStyle
 import org.jetbrains.compose.ui.tooling.preview.Preview
 
 /**

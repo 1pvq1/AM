@@ -2,10 +2,10 @@ package com.example.androidmaiden.presentation.ui.screens.fileSystem.analyze
 
 import androidx.compose.runtime.*
 import com.example.androidmaiden.presentation.ui.adaptive.LocalWindowSizeClass
-import com.example.androidmaiden.presentation.viewmodel.FileScannerViewModel
 import com.example.androidmaiden.presentation.ui.features.fileSys.ViewMode
-import com.example.androidmaiden.core.util.deprecated.SortMode
-import com.example.androidmaiden.core.util.deprecated.SortOrder
+import com.example.androidmaiden.domain.filesystem.SortMode
+import com.example.androidmaiden.domain.filesystem.SortOrder
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.FileScannerViewModel
 import org.koin.compose.viewmodel.koinViewModel
 import kotlin.time.ExperimentalTime
 

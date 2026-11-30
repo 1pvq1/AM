@@ -13,9 +13,9 @@ import com.example.androidmaiden.domain.model.CleanupStats
 import com.example.androidmaiden.domain.model.TrashRecord
 import com.example.androidmaiden.core.util.formatSize
 import com.example.androidmaiden.presentation.ui.theme.AppTheme
-import com.example.androidmaiden.presentation.ui.theme.core.AppThemeType
-import com.example.androidmaiden.presentation.ui.theme.core.ThemeMode
-import com.example.androidmaiden.presentation.ui.theme.core.ButtonDisplayStyle
+import com.example.androidmaiden.domain.model.AppThemeType
+import com.example.androidmaiden.domain.model.ThemeMode
+import com.example.androidmaiden.domain.model.ButtonDisplayStyle
 import org.jetbrains.compose.ui.tooling.preview.Preview
 
 /**

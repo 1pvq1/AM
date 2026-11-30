@@ -6,11 +6,12 @@ import com.example.androidmaiden.data.local.ChatSession
 import com.example.androidmaiden.data.network.LlmProvider
 import com.example.androidmaiden.domain.model.*
 import com.example.androidmaiden.domain.model.ChatViewMode
+import com.example.androidmaiden.domain.model.AvatarChatState
 import com.example.androidmaiden.presentation.ui.adaptive.*
 import com.example.androidmaiden.presentation.ui.theme.AppTheme
-import com.example.androidmaiden.presentation.ui.theme.core.AppThemeType
-import com.example.androidmaiden.presentation.ui.theme.core.ButtonDisplayStyle
-import com.example.androidmaiden.presentation.ui.theme.core.ThemeMode
+import com.example.androidmaiden.domain.model.AppThemeType
+import com.example.androidmaiden.domain.model.ButtonDisplayStyle
+import com.example.androidmaiden.domain.model.ThemeMode
 import org.jetbrains.compose.ui.tooling.preview.Preview
 
 /**
@@ -51,7 +52,8 @@ fun CharacterInteractionAdaptiveCoordinator(
     generationError: String? = null,
     modelLabels: Map<String, String> = emptyMap(),
     composerPresets: List<PromptPreset> = emptyList(),
-    tokenUsage: Float
+    tokenUsage: Float,
+    avatarState: AvatarChatState = AvatarChatState()
 ) {
     // We can use windowSizeClass to decide if we want to show a permanent 
     // chat history rail on Expanded screens instead of a Drawer.
@@ -65,6 +67,7 @@ fun CharacterInteractionAdaptiveCoordinator(
         onViewModeChange = onViewModeChange,
         chatHistory = chatHistory,
         isSending = isSending,
+        avatarState = avatarState,
         allSessions = allSessions,
         selectedSessionId = selectedSessionId,
         onSessionSelect = onSessionSelect,

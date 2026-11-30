@@ -8,12 +8,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.domain.model.*
 import com.example.androidmaiden.presentation.ui.features.fileSys.ViewMode
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.FileCategory
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.components.*
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.initialCategories
 import com.example.androidmaiden.presentation.ui.theme.AppTheme
-import com.example.androidmaiden.presentation.ui.theme.core.AppThemeType
-import com.example.androidmaiden.presentation.ui.theme.core.ThemeMode
-import com.example.androidmaiden.presentation.ui.theme.core.ButtonDisplayStyle
-import com.example.androidmaiden.presentation.viewmodel.initialCategories
 import org.jetbrains.compose.ui.tooling.preview.Preview
 import kotlin.time.ExperimentalTime
 

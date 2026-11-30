@@ -24,11 +24,11 @@ import com.example.androidmaiden.core.util.formatSize
 import com.example.androidmaiden.domain.model.Screen
 import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.presentation.ui.components.BaseCard
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.StorageStats
 import com.example.androidmaiden.presentation.ui.theme.AppTheme
-import com.example.androidmaiden.presentation.ui.theme.core.AppThemeType
-import com.example.androidmaiden.presentation.ui.theme.core.ButtonDisplayStyle
-import com.example.androidmaiden.presentation.ui.theme.core.ThemeMode
-import com.example.androidmaiden.presentation.viewmodel.StorageStats
+import com.example.androidmaiden.domain.model.AppThemeType
+import com.example.androidmaiden.domain.model.ButtonDisplayStyle
+import com.example.androidmaiden.domain.model.ThemeMode
 import org.jetbrains.compose.ui.tooling.preview.Preview
 
 /**

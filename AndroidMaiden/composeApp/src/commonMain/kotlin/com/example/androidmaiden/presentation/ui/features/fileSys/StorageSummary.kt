@@ -10,7 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.core.util.*
-import com.example.androidmaiden.presentation.viewmodel.StorageStats
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.StorageStats
 import org.jetbrains.compose.ui.tooling.preview.Preview
 
 /**

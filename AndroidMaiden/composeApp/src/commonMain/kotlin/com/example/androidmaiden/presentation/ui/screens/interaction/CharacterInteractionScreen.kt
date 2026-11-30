@@ -5,7 +5,6 @@ import com.example.androidmaiden.domain.model.ChatMessage
 import com.example.androidmaiden.domain.model.Sender
 import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.presentation.ui.adaptive.LocalWindowSizeClass
-import com.example.androidmaiden.presentation.viewmodel.CharacterInteractionViewModel
 import org.koin.compose.viewmodel.koinViewModel
 
 /**
@@ -34,6 +33,7 @@ fun CharacterInteractionScreen(
         onViewModeChange = { viewModel.onViewModeChange(it) },
         chatHistory = viewModel.chatHistory,
         isSending = viewModel.isSending,
+        avatarState = viewModel.avatarState,
         allSessions = viewModel.allSessions,
         selectedSessionId = viewModel.currentSessionId,
         onSessionSelect = { viewModel.onSessionSelect(it) },

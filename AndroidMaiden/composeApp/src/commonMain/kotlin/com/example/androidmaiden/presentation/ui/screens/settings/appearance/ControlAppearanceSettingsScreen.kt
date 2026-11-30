@@ -17,7 +17,7 @@ import com.example.androidmaiden.domain.model.*
 import com.example.androidmaiden.presentation.ui.features.fileSys.FileItem
 import com.example.androidmaiden.presentation.ui.features.fileSys.PathBreadcrumbs
 import com.example.androidmaiden.presentation.ui.screens.pages.BasePage
-import com.example.androidmaiden.presentation.viewmodel.SettingsViewModel
+import com.example.androidmaiden.presentation.ui.screens.settings.SettingsViewModel
 import org.jetbrains.compose.ui.tooling.preview.Preview
 import org.koin.compose.viewmodel.koinViewModel
 

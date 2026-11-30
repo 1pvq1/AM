@@ -2,23 +2,7 @@ package com.example.androidmaiden.presentation.ui.theme.core
 
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
-
-enum class ThemeMode {
-    LIGHT, DARK, SYSTEM
-}
-
-enum class AppThemeType {
-    DEFAULT,
-    MAIDEN,
-    TOKYO_NIGHT,
-    CUSTOM_ONE // sample
-}
-
-enum class ButtonDisplayStyle {
-    ICON_AND_TEXT,
-    ICON_ONLY,
-    TEXT_ONLY
-}
+import com.example.androidmaiden.domain.model.ButtonDisplayStyle
 
 val LocalButtonDisplayStyle = compositionLocalOf { ButtonDisplayStyle.ICON_ONLY }
 

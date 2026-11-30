@@ -6,13 +6,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.presentation.ui.adaptive.LocalWindowSizeClass
-import com.example.androidmaiden.presentation.ui.theme.core.AppThemeType
-import com.example.androidmaiden.presentation.ui.theme.core.ButtonDisplayStyle
-import com.example.androidmaiden.presentation.ui.theme.core.ThemeMode
-import com.example.androidmaiden.presentation.viewmodel.AdvancedLlmSettingsUiState
-import com.example.androidmaiden.presentation.viewmodel.AdvancedLlmSettingsViewModel
-import com.example.androidmaiden.presentation.viewmodel.SettingsViewModel
-import com.example.androidmaiden.presentation.viewmodel.rememberAdvancedLlmSettingsViewModel
+import com.example.androidmaiden.domain.model.AppThemeType
+import com.example.androidmaiden.domain.model.ButtonDisplayStyle
+import com.example.androidmaiden.domain.model.ThemeMode
+import com.example.androidmaiden.presentation.ui.screens.settings.llm.AdvancedLlmSettingsUiState
+import com.example.androidmaiden.presentation.ui.screens.settings.llm.AdvancedLlmSettingsViewModel
+import com.example.androidmaiden.presentation.ui.screens.settings.llm.rememberAdvancedLlmSettingsViewModel
 import org.jetbrains.compose.ui.tooling.preview.Preview
 import org.koin.compose.viewmodel.koinViewModel
 

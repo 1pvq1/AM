@@ -3,7 +3,7 @@ package com.example.androidmaiden.presentation.ui.screens.fileSystem.classify
 import androidx.compose.runtime.*
 import com.example.androidmaiden.presentation.ui.adaptive.LocalWindowSizeClass
 import com.example.androidmaiden.presentation.ui.features.fileSys.ViewMode
-import com.example.androidmaiden.presentation.viewmodel.PersistentFileViewModel
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.PersistentFileViewModel
 import org.koin.compose.viewmodel.koinViewModel
 import kotlin.time.ExperimentalTime
 

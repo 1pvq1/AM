@@ -75,4 +75,4 @@ Focuses on user productivity and customization.
 
 ---
 
-*Note: This design is a draft created by Nano Banana to inspire the next phase of AndroidMaiden development. Implementation started in `DraftSkillTree.kt`.*
+*Note: This design is a draft created by Nano Banana to inspire the next phase of AndroidMaiden development. Implementation started in `DraftSkillTree.kt`. The Skills screen now uses `SkillTree`. [Archived prototype](../legacy/composeApp/DraftSkillTree.kt)*

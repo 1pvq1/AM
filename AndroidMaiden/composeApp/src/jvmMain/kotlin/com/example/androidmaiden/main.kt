@@ -15,7 +15,7 @@ import org.jetbrains.compose.resources.*
 
 /** Starts the desktop window and releases the USB session and native inference before closing the app. */
 fun main() {
-    val koin = startKoin { modules(commonModule, platformModule) }.koin
+    val koin = startKoin { modules(sharedModule, networkModule, platformModule, presentationModule, desktopPresentationModule) }.koin
     val inference = koin.get<DesktopInferenceEngine>()
     val settings = koin.get<SettingsRepository>()
     application {

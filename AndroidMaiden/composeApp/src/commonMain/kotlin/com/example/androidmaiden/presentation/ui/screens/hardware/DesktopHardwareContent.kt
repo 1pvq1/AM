@@ -13,7 +13,6 @@ import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.domain.hardware.model.*
 import com.example.androidmaiden.domain.model.*
 import com.example.androidmaiden.presentation.ui.screens.settings.llm.components.*
-import com.example.androidmaiden.presentation.viewmodel.*
 import org.jetbrains.compose.ui.tooling.preview.*
 
 internal enum class HardwareDisplay(val label: String) { SYSTEM("System"), APP("App"), BOTH("Both") }

@@ -11,8 +11,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.presentation.ui.adaptive.LocalWindowSizeClass
 import com.example.androidmaiden.presentation.ui.adaptive.WindowSizeCategory
-import com.example.androidmaiden.presentation.viewmodel.ThemeMatchingViewModel
-import com.example.androidmaiden.presentation.viewmodel.ThemeMatchingUiState
 import com.example.androidmaiden.domain.themematching.model.CharacterAction
 import com.example.androidmaiden.domain.themematching.model.CharacterStats
 import com.example.androidmaiden.domain.themematching.model.AnimationConfig

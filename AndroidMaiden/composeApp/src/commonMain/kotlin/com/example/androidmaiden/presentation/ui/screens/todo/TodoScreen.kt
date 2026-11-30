@@ -4,7 +4,6 @@ import androidx.compose.runtime.*
 import androidx.lifecycle.*
 import androidx.lifecycle.compose.*
 import com.example.androidmaiden.presentation.ui.adaptive.*
-import com.example.androidmaiden.presentation.viewmodel.*
 
 /**
  * The Stateful Entry Point for the Todo screen.

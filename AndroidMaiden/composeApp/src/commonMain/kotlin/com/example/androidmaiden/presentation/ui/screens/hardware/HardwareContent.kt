@@ -14,7 +14,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.presentation.ui.adaptive.LocalWindowSizeClass
 import com.example.androidmaiden.presentation.ui.adaptive.WindowSizeCategory
-import com.example.androidmaiden.presentation.viewmodel.HardwareUiState
 import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.presentation.ui.screens.hardware.components.BatteryCard
 import com.example.androidmaiden.presentation.ui.screens.hardware.components.CpuCoreGrid

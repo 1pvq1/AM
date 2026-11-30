@@ -1,6 +1,6 @@
 # General Coding Guidelines & Naming Conventions
 
-This document establishes the standards for code organization, naming, and architectural patterns in the AndroidMaiden project.
+This document covers coding and naming conventions. The module boundaries and source-set map are documented in [KMP Architecture](Architecture.md).
 
 ## 1. Architectural Layers
 
@@ -14,7 +14,7 @@ We follow a clean architecture approach, separated into three primary layers:
     - UI State: `[Feature]UiState` (usually a data class).
 - **Guidelines:**
     - Use the **Stateless/Stateful** pattern for Composables (see `UI_Architecture_and_Naming.md`).
-    - ViewModels should expose state via `StateFlow` and handle interactions via functions.
+    - ViewModels expose immutable UI state via `StateFlow` and handle interactions via named functions.
 
 ### Domain Layer
 - **Components:** Use Cases, Business Models, and Repository Interfaces.
@@ -45,9 +45,9 @@ We follow a clean architecture approach, separated into three primary layers:
 - `data`: Repositories, DAOs, Networking.
 - `domain`: Use Cases, Models, Repository Interfaces.
 - `presentation`:
-    - `ui`: `screens`, `components`, `theme`.
-    - `viewmodel`: Platform-specific and shared ViewModels.
-- `platform`: `expect/actual` definitions.
+    - `ui/screens`: Feature screens, ViewModels, UI state, and feature-local components.
+    - `ui/components` and `ui/theme`: Cross-feature UI and design primitives.
+- `platform`: Platform contracts and adapters owned by the module that uses them.
 - `di`: Koin modules.
 
 ---
@@ -60,9 +60,9 @@ We follow a clean architecture approach, separated into three primary layers:
 - Naming: Keep the same name for `expect` and `actual` declarations.
 
 ### Dependency Injection (Koin)
-- Define modules in `commonMain` where possible.
-- Use `koinInject()` for repositories in Composables (preferably in the Stateful wrapper).
-- Use `koinViewModel()` for injecting ViewModels.
+- Bind multiplatform services in shared Koin modules and platform-specific implementations in their target source sets.
+- Inject service and repository interfaces through ViewModel constructors. Use `koinViewModel()` at screen entry points.
+- Pass state and callbacks into content composables.
 
 ---
 

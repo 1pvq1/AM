@@ -9,7 +9,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.domain.usbtransfer.*
-import com.example.androidmaiden.presentation.viewmodel.*
 import org.jetbrains.compose.ui.tooling.preview.*
 import org.koin.compose.viewmodel.*
 
@@ -25,7 +24,7 @@ fun UsbTransferScreen(onBack: () -> Unit, viewModel: UsbTransferViewModel = koin
         state, onBack, viewModel::refresh, viewModel::connect, viewModel::disconnect,
         viewModel::selectStorage, viewModel::chooseMacFolder, viewModel::openFolder,
         viewModel::openBreadcrumb, viewModel::toggleSelection, viewModel::copy,
-        viewModel::resolveConflict, viewModel::cancelCopy
+        viewModel::resolveConflict, viewModel::cancelCopy, viewModel::switchMode, viewModel::locateAdb
     )
 }
 
@@ -45,7 +44,9 @@ private fun UsbTransferContent(
     onToggle: (UsbSide, UsbItem) -> Unit,
     onCopy: (UsbSide) -> Unit,
     onConflict: (UsbConflictChoice) -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    onMode: (UsbTransferMode) -> Unit,
+    onLocateAdb: () -> Unit
 ) {
     Scaffold(topBar = {
         TopAppBar(
@@ -58,7 +59,8 @@ private fun UsbTransferContent(
             Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            UsbConnectionControls(state, onConnect, onDisconnect, onStorage)
+            UsbModeSelector(state, onMode)
+            UsbConnectionControls(state, onConnect, onDisconnect, onStorage, onLocateAdb)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(enabled = state.canCopy(UsbSide.MAC), onClick = { onCopy(UsbSide.MAC) }) { Text("Copy to Android") }
                 Button(enabled = state.canCopy(UsbSide.ANDROID), onClick = { onCopy(UsbSide.ANDROID) }) { Text("Copy to Mac") }
@@ -101,28 +103,67 @@ private fun UsbTransferContent(
     }
 }
 
-/** Explains the USB mode when empty and shows the selected phone and storage when connected. */
+/** Selects one transport for both panes and locks switching while a request is active. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun UsbModeSelector(state: UsbTransferState, onMode: (UsbTransferMode) -> Unit) {
+    SingleChoiceSegmentedButtonRow {
+        UsbTransferMode.entries.forEachIndexed { index, mode ->
+            SegmentedButton(
+                selected = state.mode == mode, onClick = { onMode(mode) }, enabled = !state.busy,
+                shape = SegmentedButtonDefaults.itemShape(index, UsbTransferMode.entries.size),
+                label = { Text(mode.name) }
+            )
+        }
+    }
+}
+
+/** Explains device and authorization states for the active transport. */
 @Composable
 private fun UsbConnectionControls(
     state: UsbTransferState,
     onConnect: (UsbDevice) -> Unit,
     onDisconnect: () -> Unit,
-    onStorage: (UsbItem) -> Unit
+    onStorage: (UsbItem) -> Unit,
+    onLocateAdb: () -> Unit
 ) {
-    if (state.device == null) {
-        Text(
-            "Connect an Android phone by USB, unlock it, and select File transfer in its USB notification.",
-            style = MaterialTheme.typography.bodyMedium
-        )
+    if (state.device == null && state.adbSetup == null) {
+        val help = when {
+            state.mode == UsbTransferMode.MTP ->
+                "Connect an Android phone by USB, unlock it, and select File transfer in its USB notification."
+            state.devices.isEmpty() ->
+                "Connect an Android phone by USB and enable USB debugging in Developer options. Then refresh."
+            else -> null
+        }
+        help?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+    }
+    if (state.mode == UsbTransferMode.ADB) {
+        val deviceStates = state.devices.map { it.state }
+        if (UsbDeviceState.AUTHORIZE in deviceStates) {
+            Text("Unlock the phone and approve its USB debugging prompt, then refresh.",
+                style = MaterialTheme.typography.bodyMedium)
+        }
+        if (UsbDeviceState.OFFLINE in deviceStates) {
+            Text("A USB phone is offline. Reconnect its cable and refresh.",
+                style = MaterialTheme.typography.bodyMedium)
+        }
+        if (UsbDeviceState.UNAVAILABLE in deviceStates) {
+            Text("A USB phone is unavailable. Check that Android is running and USB debugging is enabled.",
+                style = MaterialTheme.typography.bodyMedium)
+        }
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (state.devices.isNotEmpty()) {
-            UsbDropdown(state.device?.name ?: "Choose phone", state.devices, { it.name }, !state.busy, onConnect)
+        val ready = state.devices.filter { it.state == UsbDeviceState.READY }
+        if (ready.isNotEmpty()) {
+            UsbDropdown(state.device?.name ?: "Choose phone", ready, { it.name }, !state.busy, onConnect)
         }
         if (state.storages.isNotEmpty()) {
             UsbDropdown(state.android.path.firstOrNull()?.name ?: "Choose storage",
                 state.storages, { it.name }, !state.busy, onStorage)
             TextButton(onClick = onDisconnect, enabled = !state.busy) { Text("Disconnect") }
+        }
+        if (state.mode == UsbTransferMode.ADB) {
+            TextButton(onClick = onLocateAdb, enabled = !state.busy) { Text("Locate ADB") }
         }
     }
 }
@@ -168,7 +209,7 @@ private fun ConnectedUsbTransferPreview() {
     MaterialTheme {
         UsbTransferContent(UsbTransferState(mac = samplePane, android = samplePane,
             device = UsbDevice("phone", "Android phone")), {}, {}, {}, {}, {}, {},
-            { _, _ -> }, { _, _ -> }, { _, _ -> }, {}, {}, {})
+            { _, _ -> }, { _, _ -> }, { _, _ -> }, {}, {}, {}, {}, {})
     }
 }
 
@@ -178,6 +219,19 @@ private fun ConnectedUsbTransferPreview() {
 private fun DisconnectedUsbTransferPreview() {
     MaterialTheme {
         UsbTransferContent(UsbTransferState(mac = samplePane), {}, {}, {}, {}, {}, {},
-            { _, _ -> }, { _, _ -> }, { _, _ -> }, {}, {}, {})
+            { _, _ -> }, { _, _ -> }, { _, _ -> }, {}, {}, {}, {}, {})
+    }
+}
+
+/** Previews the USB debugging approval state while the local pane remains available. */
+@Preview(widthDp = 900, heightDp = 600)
+@Composable
+private fun AwaitingAdbAuthorizationPreview() {
+    MaterialTheme {
+        UsbTransferContent(
+            UsbTransferState(mac = samplePane, mode = UsbTransferMode.ADB,
+                devices = listOf(UsbDevice("2", "Android phone", UsbDeviceState.AUTHORIZE))),
+            {}, {}, {}, {}, {}, {}, { _, _ -> }, { _, _ -> }, { _, _ -> }, {}, {}, {}, {}, {}
+        )
     }
 }

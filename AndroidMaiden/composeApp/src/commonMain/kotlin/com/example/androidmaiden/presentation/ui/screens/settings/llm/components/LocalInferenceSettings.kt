@@ -7,7 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.domain.hardware.model.*
 import com.example.androidmaiden.domain.model.*
-import com.example.androidmaiden.presentation.viewmodel.*
+import com.example.androidmaiden.presentation.ui.screens.settings.llm.LocalModelUiState
 import org.jetbrains.compose.ui.tooling.preview.*
 import kotlin.math.*
 

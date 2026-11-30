@@ -7,8 +7,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import com.example.androidmaiden.platform.*
 import com.example.androidmaiden.presentation.ui.features.fileSys.ViewMode
-import com.example.androidmaiden.core.util.deprecated.SortMode
-import com.example.androidmaiden.core.util.deprecated.SortOrder
+import com.example.androidmaiden.domain.filesystem.SortMode
+import com.example.androidmaiden.domain.filesystem.SortOrder
 
 /**
  * Composable providing file-related actions like changing view mode and sorting.

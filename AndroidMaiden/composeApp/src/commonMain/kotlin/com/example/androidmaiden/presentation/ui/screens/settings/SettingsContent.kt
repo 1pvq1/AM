@@ -19,11 +19,11 @@ import com.example.androidmaiden.presentation.ui.screens.settings.appearance.Cha
 import com.example.androidmaiden.presentation.ui.screens.settings.general.LanguageSettingsGroup
 import com.example.androidmaiden.presentation.ui.screens.settings.general.NetworkSettingsContent
 import com.example.androidmaiden.presentation.ui.screens.settings.general.NotificationsSettingsGroup
+import com.example.androidmaiden.presentation.ui.screens.settings.llm.AdvancedLlmSettingsUiState
 import com.example.androidmaiden.presentation.ui.screens.settings.llm.LlmSettingsContent
-import com.example.androidmaiden.presentation.ui.theme.core.AppThemeType
-import com.example.androidmaiden.presentation.ui.theme.core.ButtonDisplayStyle
-import com.example.androidmaiden.presentation.ui.theme.core.ThemeMode
-import com.example.androidmaiden.presentation.viewmodel.AdvancedLlmSettingsUiState
+import com.example.androidmaiden.domain.model.AppThemeType
+import com.example.androidmaiden.domain.model.ButtonDisplayStyle
+import com.example.androidmaiden.domain.model.ThemeMode
 import org.jetbrains.compose.ui.tooling.preview.Preview
 
 /**

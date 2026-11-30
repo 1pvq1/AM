@@ -8,9 +8,6 @@ plugins {
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
     alias(libs.plugins.composeHotReload)
-    alias(libs.plugins.kotlinxSerialization)
-    alias(libs.plugins.ksp)
-    alias(libs.plugins.room)
 }
 
 kotlin {
@@ -48,15 +45,11 @@ kotlin {
         androidMain.dependencies {
             implementation(compose.preview)
             implementation(libs.androidx.activity.compose)
-            implementation(libs.ktor.client.okhttp)
             implementation(libs.androidx.lifecycle.viewmodelCompose)
-            implementation(libs.generativeai)
             implementation(libs.koin.android)
             implementation(libs.androidx.media3.exoplayer)
             implementation(libs.androidx.media3.ui)
             implementation(libs.coil.video)
-            implementation(libs.androidx.work.runtime)
-            implementation("androidx.documentfile:documentfile:1.0.1")
         }
         commonMain.dependencies {
             implementation(compose.runtime)
@@ -70,14 +63,8 @@ kotlin {
             implementation(libs.kotlinx.datetime)
             implementation(libs.material.icons.extended)
             implementation(libs.kotlinx.coroutines.core)
-            implementation(libs.ktor.client.core)
-            implementation(libs.ktor.client.content.negotiation)
             implementation(libs.kotlinx.serialization.json)
-            implementation(libs.ktor.serialization.kotlinx.json)
             implementation(libs.coil.compose)
-            implementation(libs.androidx.room.runtime) // Caching
-            implementation(libs.androidx.datastore.preferences) // UI Settings
-            implementation(libs.androidx.sqlite.bundled) // Required for shared driver
             implementation(libs.koin.core)
             implementation(libs.koin.compose)
             implementation(libs.koin.compose.viewmodel)
@@ -89,6 +76,8 @@ kotlin {
         }
         jvmTest.dependencies {
             implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test-jvm:${libs.versions.kotlinx.coroutines.get()}")
+            implementation(libs.androidx.room.runtime)
+            implementation(libs.androidx.sqlite.bundled)
         }
         named("jvmMain") {
             resources.srcDir("src/androidMain/res/values")
@@ -96,16 +85,6 @@ kotlin {
         jvmMain.dependencies {
             implementation(compose.desktop.currentOs)
             implementation(libs.kotlinx.coroutinesSwing)
-            implementation(libs.ktor.client.java)
-            implementation(libs.litertlm.jvm)
-
-        }
-        iosMain.dependencies {
-            implementation(libs.ktor.client.darwin)
-        }
-        jsMain.dependencies {
-        }
-        wasmJsMain.dependencies {
         }
     }
 }
@@ -150,10 +129,6 @@ android {
         }
     }
 
-    room {
-        schemaDirectory("$projectDir/schemas")
-    }
-
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
@@ -162,13 +137,6 @@ android {
 
 dependencies {
     debugImplementation(compose.uiTooling)
-    // Add for each platform you support, u actually run the DB on
-    add("kspAndroid", libs.androidx.room.compiler)
-    add("kspIosArm64", libs.androidx.room.compiler)
-    add("kspIosSimulatorArm64", libs.androidx.room.compiler)
-    add("kspJvm", libs.androidx.room.compiler) // For Desktop
-//    add("kspJs", libs.androidx.room.compiler)
-//    add("kspWasmJs", libs.androidx.room.compiler)
 }
 
 // These resources travel with the application, including when it is launched through a symlink.

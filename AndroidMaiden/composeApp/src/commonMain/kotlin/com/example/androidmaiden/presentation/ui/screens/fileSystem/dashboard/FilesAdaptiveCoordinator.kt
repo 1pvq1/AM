@@ -7,11 +7,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import com.example.androidmaiden.domain.model.Screen
 import com.example.androidmaiden.presentation.ui.adaptive.*
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.StorageStats
 import com.example.androidmaiden.presentation.ui.theme.AppTheme
-import com.example.androidmaiden.presentation.ui.theme.core.AppThemeType
-import com.example.androidmaiden.presentation.ui.theme.core.ButtonDisplayStyle
-import com.example.androidmaiden.presentation.ui.theme.core.ThemeMode
-import com.example.androidmaiden.presentation.viewmodel.StorageStats
+import com.example.androidmaiden.domain.model.AppThemeType
+import com.example.androidmaiden.domain.model.ButtonDisplayStyle
+import com.example.androidmaiden.domain.model.ThemeMode
 import org.jetbrains.compose.ui.tooling.preview.Preview
 
 /**

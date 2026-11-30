@@ -13,7 +13,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.domain.usbtransfer.*
 import com.example.androidmaiden.presentation.ui.screens.hardware.asMemory
-import com.example.androidmaiden.presentation.viewmodel.*
 
 /** Displays one side of the transfer browser with breadcrumbs and explicit item selection. */
 @Composable

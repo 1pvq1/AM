@@ -60,7 +60,8 @@ fun CharacterInteractionContent(
     modelLabels: Map<String, String> = emptyMap(),
     composerPresets: List<PromptPreset> = emptyList(),
     tokenUsage: Float,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    avatarState: AvatarChatState = AvatarChatState()
 ) {
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -126,6 +127,7 @@ fun CharacterInteractionContent(
                         modifier = Modifier.fillMaxSize(),
                         chatHistory = chatHistory,
                         isSending = isSending,
+                        avatarState = avatarState,
                         text = text,
                         onTextChange = onTextChange,
                         onSendMessage = onSendMessage,

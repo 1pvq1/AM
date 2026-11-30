@@ -68,15 +68,6 @@ fun CategorySubcategoryTabs(
                             )
                         }
                     }
-                },
-                leadingIcon = sub.icon?.let { icon ->
-                    {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
                 }
             )
         }

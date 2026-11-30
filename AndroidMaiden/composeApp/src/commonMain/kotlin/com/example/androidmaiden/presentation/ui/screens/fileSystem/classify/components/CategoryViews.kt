@@ -20,14 +20,14 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImagePainter
 import coil3.compose.SubcomposeAsyncImage
 import coil3.compose.SubcomposeAsyncImageContent
-import com.example.androidmaiden.core.util.FileTypeUtils
-import com.example.androidmaiden.domain.model.FileCategory
+import com.example.androidmaiden.domain.model.AppThemeType
+import com.example.androidmaiden.domain.model.ButtonDisplayStyle
 import com.example.androidmaiden.domain.model.FileItem
+import com.example.androidmaiden.domain.model.ThemeMode
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.FileCategory
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.FileCategoryDefinitions
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.initialCategories
 import com.example.androidmaiden.presentation.ui.theme.AppTheme
-import com.example.androidmaiden.presentation.ui.theme.core.AppThemeType
-import com.example.androidmaiden.presentation.ui.theme.core.ButtonDisplayStyle
-import com.example.androidmaiden.presentation.ui.theme.core.ThemeMode
-import com.example.androidmaiden.presentation.viewmodel.initialCategories
 import org.jetbrains.compose.ui.tooling.preview.Preview
 
 /**
@@ -44,15 +44,15 @@ fun CategoryListView(
     headerContent: (@Composable () -> Unit)? = null
 ) {
     val commonTypes = remember(categories) {
-        val commonNames = FileTypeUtils.categoryDefinitions.map { it.name }
+        val commonNames = FileCategoryDefinitions.categoryDefinitions.map { it.name }
         categories.filter { it.name in commonNames }
     }
     val analysisTypes = remember(categories) {
-        val analysisNames = FileTypeUtils.analysisDefinitions.filter { it.type != "Other" }.map { it.name }
+        val analysisNames = FileCategoryDefinitions.analysisDefinitions.filter { it.type != "Other" }.map { it.name }
         categories.filter { it.name in analysisNames }
     }
     val otherTypes = remember(categories) {
-        val knownNames = (FileTypeUtils.categoryDefinitions + FileTypeUtils.analysisDefinitions.filter { it.type != "Other" }).map { it.name }
+        val knownNames = (FileCategoryDefinitions.categoryDefinitions + FileCategoryDefinitions.analysisDefinitions.filter { it.type != "Other" }).map { it.name }
         categories.filter { it.name !in knownNames }
     }
 
@@ -100,15 +100,15 @@ fun CategoryGridView(
     headerContent: (@Composable () -> Unit)? = null
 ) {
     val commonTypes = remember(categories) {
-        val commonNames = FileTypeUtils.categoryDefinitions.map { it.name }
+        val commonNames = FileCategoryDefinitions.categoryDefinitions.map { it.name }
         categories.filter { it.name in commonNames }
     }
     val analysisTypes = remember(categories) {
-        val analysisNames = FileTypeUtils.analysisDefinitions.filter { it.type != "Other" }.map { it.name }
+        val analysisNames = FileCategoryDefinitions.analysisDefinitions.filter { it.type != "Other" }.map { it.name }
         categories.filter { it.name in analysisNames }
     }
     val otherTypes = remember(categories) {
-        val knownNames = (FileTypeUtils.categoryDefinitions + FileTypeUtils.analysisDefinitions.filter { it.type != "Other" }).map { it.name }
+        val knownNames = (FileCategoryDefinitions.categoryDefinitions + FileCategoryDefinitions.analysisDefinitions.filter { it.type != "Other" }).map { it.name }
         categories.filter { it.name !in knownNames }
     }
 

@@ -128,12 +128,13 @@ fun VideosCell(
                 }
                 
                 val resolutionText = remember(file.width, file.height) {
-                    if (file.width != null && file.height != null) {
+                    val height = file.height
+                    if (file.width != null && height != null) {
                         when {
-                            file.height >= 2160 -> "4K"
-                            file.height >= 1080 -> "FHD"
-                            file.height >= 720 -> "HD"
-                            else -> "${file.width}x${file.height}"
+                            height >= 2160 -> "4K"
+                            height >= 1080 -> "FHD"
+                            height >= 720 -> "HD"
+                            else -> "${file.width}x$height"
                         }
                     } else "Video"
                 }

@@ -12,8 +12,8 @@ import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.domain.model.HiddenFilterMode
 import com.example.androidmaiden.platform.*
 import com.example.androidmaiden.presentation.ui.features.fileSys.ViewMode
-import com.example.androidmaiden.core.util.deprecated.SortMode
-import com.example.androidmaiden.core.util.deprecated.SortOrder
+import com.example.androidmaiden.domain.filesystem.SortMode
+import com.example.androidmaiden.domain.filesystem.SortOrder
 import org.jetbrains.compose.ui.tooling.preview.Preview
 
 /**

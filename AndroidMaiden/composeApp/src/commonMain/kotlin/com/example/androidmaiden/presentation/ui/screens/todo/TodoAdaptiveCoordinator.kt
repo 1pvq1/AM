@@ -8,7 +8,6 @@ import com.example.androidmaiden.domain.usecase.*
 import com.example.androidmaiden.presentation.ui.adaptive.*
 import com.example.androidmaiden.presentation.ui.theme.*
 import com.example.androidmaiden.presentation.ui.theme.core.*
-import com.example.androidmaiden.presentation.viewmodel.*
 import org.jetbrains.compose.ui.tooling.preview.Preview
 import kotlin.time.*
 

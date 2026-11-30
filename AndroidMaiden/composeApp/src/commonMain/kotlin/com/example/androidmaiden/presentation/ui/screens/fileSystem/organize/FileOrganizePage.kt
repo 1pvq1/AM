@@ -3,7 +3,7 @@ package com.example.androidmaiden.presentation.ui.screens.fileSystem.organize
 
 import androidx.compose.runtime.*
 import com.example.androidmaiden.presentation.ui.adaptive.LocalWindowSizeClass
-import com.example.androidmaiden.presentation.viewmodel.FileOrganizeViewModel
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.FileOrganizeViewModel
 import org.koin.compose.viewmodel.koinViewModel
 
 /**

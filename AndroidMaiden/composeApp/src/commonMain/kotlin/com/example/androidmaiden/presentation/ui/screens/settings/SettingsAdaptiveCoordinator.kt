@@ -2,10 +2,10 @@ package com.example.androidmaiden.presentation.ui.screens.settings
 
 import androidx.compose.runtime.Composable
 import com.example.androidmaiden.presentation.ui.adaptive.*
-import com.example.androidmaiden.presentation.ui.theme.core.AppThemeType
-import com.example.androidmaiden.presentation.ui.theme.core.ButtonDisplayStyle
-import com.example.androidmaiden.presentation.ui.theme.core.ThemeMode
-import com.example.androidmaiden.presentation.viewmodel.AdvancedLlmSettingsUiState
+import com.example.androidmaiden.domain.model.AppThemeType
+import com.example.androidmaiden.domain.model.ButtonDisplayStyle
+import com.example.androidmaiden.domain.model.ThemeMode
+import com.example.androidmaiden.presentation.ui.screens.settings.llm.AdvancedLlmSettingsUiState
 import com.example.androidmaiden.presentation.ui.theme.AppTheme
 import org.jetbrains.compose.ui.tooling.preview.Preview
 

@@ -2,7 +2,6 @@ package com.example.androidmaiden.presentation.ui.screens.hardware
 
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.*
-import com.example.androidmaiden.presentation.viewmodel.HardwareViewModel
 import org.jetbrains.compose.ui.tooling.preview.Preview
 import org.koin.compose.viewmodel.koinViewModel
 
