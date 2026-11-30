@@ -65,6 +65,8 @@ data class Subtask(
  * @property createdAt Timestamp when task was created.
  * @property deletedAt Timestamp when task was moved to Recently Deleted.
  * @property recurrence Schedule for repeating the task itself.
+ * @property groupName Optional top-level group theme (e.g., "Learn AI").
+ * @property subTopic Optional sub-topic within the group (e.g., "ML", "DL", "NLP").
  */
 data class TodoItem(
     val id: Long = 0,
@@ -81,7 +83,9 @@ data class TodoItem(
     val orderIndex: Int = 0,
     val createdAt: Instant,
     val deletedAt: Instant? = null,
-    val recurrence: TodoRecurrence = TodoRecurrence.NONE
+    val recurrence: TodoRecurrence = TodoRecurrence.NONE,
+    val groupName: String? = null,
+    val subTopic: String? = null
 )
 
 /** Calendar repetition pattern for completing and advancing a task. */

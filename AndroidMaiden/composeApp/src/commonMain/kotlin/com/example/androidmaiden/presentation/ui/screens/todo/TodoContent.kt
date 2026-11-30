@@ -1,14 +1,8 @@
 @file:OptIn(ExperimentalTime::class)
 package com.example.androidmaiden.presentation.ui.screens.todo
 
-import androidx.compose.foundation.*
-import androidx.compose.foundation.text.*
-import androidx.compose.ui.text.input.*
-import com.example.androidmaiden.domain.service.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,7 +17,7 @@ import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 
 /**
- * The Stateless UI for the Todo screen, presenting tasks list, search, filter chips, stats, draft entry, and edit dialog.
+ * Clean Orchestrator Root UI for the Todo screen, delegating layout rendering to modular sub-components.
  *
  * @param isWide Flag indicating if wide layout mode is enabled (tablet/desktop).
  * @param uiState Current reactive [TodoUiState] containing task list and state flags.
@@ -36,6 +30,8 @@ import kotlin.time.Instant
  * @param currentTimeMillis Current system time timestamp.
  * @param onNewTextChanged Draft text change callback.
  * @param onNewDescriptionChanged Draft description change callback.
+ * @param onGroupNameChanged Draft group name change callback.
+ * @param onSubTopicChanged Draft sub-topic change callback.
  * @param onPriorityChanged Draft priority change callback.
  * @param onCategoryChanged Draft category change callback.
  * @param onTagsInputChanged Draft tags string change callback.
@@ -43,6 +39,9 @@ import kotlin.time.Instant
  * @param onSetDefaultReminder Default 10-min reminder action.
  * @param onAddItem Add task action.
  * @param onSearchQueryChanged Search query change callback.
+ * @param onViewModeSelected View mode selection callback (LIST vs GROUPS).
+ * @param onSelectSubTopic Sub-topic detail page navigation callback.
+ * @param onToggleTopicCompleted Batch topic completion toggle callback.
  * @param onFilterSelected Filter mode selection callback.
  * @param onSortOrderSelected Sort criterion selection callback.
  * @param onToggleChecked Task checked state toggle callback.
@@ -67,6 +66,8 @@ fun TodoContent(
     currentTimeMillis: Long,
     onNewTextChanged: (String) -> Unit,
     onNewDescriptionChanged: (String) -> Unit,
+    onGroupNameChanged: (String?) -> Unit = {},
+    onSubTopicChanged: (String?) -> Unit = {},
     onPriorityChanged: (TodoPriority) -> Unit,
     onCategoryChanged: (String?) -> Unit,
     onTagsInputChanged: (String) -> Unit,
@@ -74,6 +75,9 @@ fun TodoContent(
     onSetDefaultReminder: () -> Unit,
     onAddItem: () -> Unit,
     onSearchQueryChanged: (String) -> Unit,
+    onViewModeSelected: (TodoViewMode) -> Unit = {},
+    onSelectSubTopic: (groupName: String?, subTopicName: String?) -> Unit = { _, _ -> },
+    onToggleTopicCompleted: (groupName: String, subTopicName: String, isCompleted: Boolean) -> Unit = { _, _, _ -> },
     onFilterSelected: (TodoFilter) -> Unit,
     onSortOrderSelected: (TodoSortOrder) -> Unit,
     onToggleChecked: (TodoItem, Boolean) -> Unit,
@@ -81,7 +85,7 @@ fun TodoContent(
     onDeleteItem: (TodoItem) -> Unit,
     onClearCompleted: () -> Unit,
     onStartEdit: (TodoItem) -> Unit,
-    onCancelEdit: () -> Unit,
+    onCancelEdit: (TodoItem) -> Unit,
     onUpdateItem: (TodoItem) -> Unit,
     actions: TodoPlanningActions = TodoPlanningActions()
 ) {
@@ -91,9 +95,12 @@ fun TodoContent(
         Modifier.fillMaxSize()
     }
 
-    var isDraftExpanded by remember { mutableStateOf(false) }
+    var isSearchExpanded by remember { mutableStateOf(uiState.searchQuery.isNotEmpty()) }
+    var isChipBarVisible by remember { mutableStateOf(false) }
+
     val snackbar = remember { SnackbarHostState() }
     val isTrash = uiState.selectedFilter == TodoFilter.TRASH
+
     LaunchedEffect(uiState.deletion) {
         uiState.deletion?.let { deletion ->
             val result = snackbar.showSnackbar(
@@ -117,249 +124,105 @@ fun TodoContent(
         ) {
             item {
                 Column {
-                    Text(
-                        text = "Tasks & Reminders",
-                        style = MaterialTheme.typography.headlineLarge,
-                        modifier = Modifier.padding(bottom = 8.dp)
+                    /* 1. Header Bar with Marquee Title, Search Button, View Mode Toggle, and Tool Switch Button */
+                    TodoHeaderBar(
+                        searchQuery = uiState.searchQuery,
+                        onSearchQueryChanged = onSearchQueryChanged,
+                        isSearchExpanded = isSearchExpanded,
+                        onToggleSearchExpanded = { isSearchExpanded = it },
+                        isChipBarVisible = isChipBarVisible,
+                        onToggleChipBarVisible = { isChipBarVisible = it },
+                        viewMode = uiState.viewMode,
+                        onViewModeSelected = onViewModeSelected
                     )
 
-                    /* Search tasks. */
-                    OutlinedTextField(
-                        value = uiState.searchQuery,
-                        onValueChange = onSearchQueryChanged,
-                        placeholder = { Text("Search tasks, tags, categories...") },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search") },
-                        trailingIcon = {
-                            if (uiState.searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { onSearchQueryChanged("") }) {
-                                    Icon(Icons.Default.Clear, contentDescription = "Clear search")
-                                }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                        singleLine = true
+                    /* 2. Collapsible Filter & Sort Chip Bar */
+                    TodoCollapsibleFilterBar(
+                        isVisible = isChipBarVisible,
+                        uiState = uiState,
+                        onFilterSelected = onFilterSelected,
+                        onSortOrderSelected = onSortOrderSelected,
+                        actions = actions
                     )
 
-                    /* Built-in task views. */
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(bottom = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TodoFilter.entries.forEach { filter ->
-                            FilterChip(
-                                selected = uiState.selectedFilter == filter,
-                                onClick = { onFilterSelected(filter) },
-                                label = { Text(filter.label) }
-                            )
-                        }
-
-                        Spacer(Modifier.width(8.dp))
-
-                        /* Sorting for the current view. */
-                        var sortExpanded by remember { mutableStateOf(false) }
-                        Box {
-                            AssistChip(
-                                onClick = { sortExpanded = true },
-                                label = { Text("Sort: ${uiState.sortOrder.label}") },
-                                trailingIcon = { Icon(Icons.Default.ArrowDropDown, contentDescription = "Sort Menu") }
-                            )
-                            DropdownMenu(expanded = sortExpanded, onDismissRequest = { sortExpanded = false }) {
-                                TodoSortOrder.entries.forEach { sort ->
-                                    DropdownMenuItem(
-                                        text = { Text(sort.label) },
-                                        onClick = {
-                                            onSortOrderSelected(sort)
-                                            sortExpanded = false
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    if (!isTrash) TodoListFilters(uiState, actions.category, actions.priority, actions.tag)
                     uiState.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(4.dp)) }
 
-                    /* Quick stats and Clear completed. */
-                    if (!isTrash && uiState.totalCount > 0) {
-                        Surface(
-                            shape = MaterialTheme.shapes.small,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = "Completed: ${uiState.completedCount} / ${uiState.totalCount}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-
-                                if (uiState.completedCount > 0) {
-                                    TextButton(
-                                        onClick = onClearCompleted,
-                                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                                    ) {
-                                        Icon(Icons.Default.Delete, contentDescription = "Clear Completed Tasks", modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Clear Completed", style = MaterialTheme.typography.labelSmall)
-                                    }
-                                }
-                            }
-                        }
+                    /* 3. Task Progress Quick Stats Bar */
+                    if (!isTrash) {
+                        TodoQuickStatsBar(
+                            completedCount = uiState.completedCount,
+                            totalCount = uiState.totalCount,
+                            onClearCompleted = onClearCompleted
+                        )
                     }
 
-                    /* Task input and optional draft details. */
-                    if (!isTrash) Card(
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                OutlinedTextField(
-                                    value = newTodoText,
-                                    onValueChange = onNewTextChanged,
-                                    label = { Text("New Task Title") },
-                                    modifier = Modifier.weight(1f),
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                                    keyboardActions = KeyboardActions(onDone = {
-                                        if (newTodoText.isNotBlank() && !uiState.isSaving) onAddItem()
-                                    })
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Button(
-                                    onClick = onAddItem,
-                                    enabled = newTodoText.isNotBlank() && !uiState.isSaving
-                                ) {
-                                    Icon(Icons.Default.Add, contentDescription = "Add Task")
-                                }
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                                horizontalArrangement = Arrangement.End
-                            ) {
-                                TextButton(onClick = { isDraftExpanded = !isDraftExpanded }) {
-                                    Text(if (isDraftExpanded) "Fewer details" else "More details (Category, Priority, Reminder)")
-                                    Icon(
-                                        imageVector = if (isDraftExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                        contentDescription = "Toggle draft details"
-                                    )
-                                }
-                            }
-
-                            TodoDateField(uiState.draft.dueDate, uiState.today, actions.dueDate)
-
-                            if (isDraftExpanded) {
-                                Column(
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.padding(top = 4.dp)
-                                ) {
-                                    OutlinedTextField(
-                                        value = newDescription,
-                                        onValueChange = onNewDescriptionChanged,
-                                        label = { Text("Detailed Notes / Description") },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        maxLines = 2
-                                    )
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        OutlinedTextField(
-                                            value = selectedCategory ?: "",
-                                            onValueChange = { onCategoryChanged(it.ifBlank { null }) },
-                                            label = { Text("Category") },
-                                            modifier = Modifier.weight(1f),
-                                            singleLine = true
-                                        )
-
-                                        OutlinedTextField(
-                                            value = tagsInput,
-                                            onValueChange = onTagsInputChanged,
-                                            label = { Text("Tags") },
-                                            placeholder = { Text("work, urgent") },
-                                            modifier = Modifier.weight(1f),
-                                            singleLine = true
-                                        )
-                                    }
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        var priorityExpanded by remember { mutableStateOf(false) }
-                                        Box {
-                                            TextButton(onClick = { priorityExpanded = true }) {
-                                                Text("Priority: ${selectedPriority.name}")
-                                            }
-                                            DropdownMenu(expanded = priorityExpanded, onDismissRequest = { priorityExpanded = false }) {
-                                                TodoPriority.entries.forEach { priority ->
-                                                    DropdownMenuItem(
-                                                        text = { Text(priority.name) },
-                                                        onClick = {
-                                                            onPriorityChanged(priority)
-                                                            priorityExpanded = false
-                                                        }
-                                                    )
-                                                }
-                                            }
-                                        }
-
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Checkbox(
-                                                checked = reminderSettings != null,
-                                                onCheckedChange = { checked ->
-                                                    if (checked) onSetDefaultReminder() else onReminderSettingsChanged(null)
-                                                }
-                                            )
-                                            Text("Reminder (10m)")
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                    /* 4. Context-Aware Animated Task Creator Card */
+                    if (!isTrash) {
+                        TodoTaskCreatorCard(
+                            uiState = uiState,
+                            newTodoText = newTodoText,
+                            newDescription = newDescription,
+                            selectedPriority = selectedPriority,
+                            selectedCategory = selectedCategory,
+                            tagsInput = tagsInput,
+                            reminderSettings = reminderSettings,
+                            onNewTextChanged = onNewTextChanged,
+                            onNewDescriptionChanged = onNewDescriptionChanged,
+                            onGroupNameChanged = onGroupNameChanged,
+                            onSubTopicChanged = onSubTopicChanged,
+                            onPriorityChanged = onPriorityChanged,
+                            onCategoryChanged = onCategoryChanged,
+                            onTagsInputChanged = onTagsInputChanged,
+                            onReminderSettingsChanged = onReminderSettingsChanged,
+                            onSetDefaultReminder = onSetDefaultReminder,
+                            onAddItem = onAddItem,
+                            actions = actions
+                        )
                     }
-
                 }
             }
-            /* Task list or empty state. */
+
+            /* 5. Group View Mode vs Sub-Topic Dedicated Detail Page vs Standard Task List */
             if (uiState.isLoading) {
                 item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+            } else if (uiState.selectedSubTopic != null && uiState.selectedGroup != null) {
+                item {
+                    TodoSubTopicDetailPage(
+                        groupName = uiState.selectedGroup,
+                        subTopicName = uiState.selectedSubTopic,
+                        items = uiState.items,
+                        onBack = { onSelectSubTopic(null, null) },
+                        onToggleChecked = onToggleChecked,
+                        onDeleteItem = onDeleteItem,
+                        onStartEdit = onStartEdit,
+                        onToggleSubtask = onToggleSubtask
+                    )
+                }
+            } else if (uiState.viewMode == TodoViewMode.GROUPS) {
+                if (uiState.groups.isEmpty()) {
+                    item {
+                        TodoEmptyState(
+                            searchQuery = uiState.searchQuery,
+                            isTrash = isTrash
+                        )
+                    }
+                } else {
+                    items(uiState.groups, key = { it.name }) { group ->
+                        TodoGroupCard(
+                            group = group,
+                            onSelectSubTopic = { groupName, subTopicName ->
+                                onSelectSubTopic(groupName, subTopicName)
+                            },
+                            onToggleTopicCompleted = onToggleTopicCompleted
+                        )
+                    }
+                }
             } else if (uiState.items.isEmpty()) {
                 item {
-                    Box(
-                        modifier = Modifier.fillMaxSize().padding(32.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                imageVector = Icons.Default.CheckCircle,
-                                contentDescription = "Empty State",
-                                modifier = Modifier.size(64.dp),
-                                tint = MaterialTheme.colorScheme.outline
-                            )
-                            Spacer(Modifier.height(16.dp))
-                            Text(
-                                text = if (uiState.searchQuery.isNotBlank()) "No tasks matching '${uiState.searchQuery}'" else if (isTrash) "Recently Deleted is empty" else "No tasks in this view",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+                    TodoEmptyState(
+                        searchQuery = uiState.searchQuery,
+                        isTrash = isTrash
+                    )
                 }
             } else {
                 items(uiState.items, key = { it.id }) { item ->
@@ -382,6 +245,7 @@ fun TodoContent(
         SnackbarHost(snackbar, modifier = Modifier.align(Alignment.BottomCenter))
     }
 
+    /* 6. Edit Task Dialog */
     val editing = uiState.itemToEdit
     val editorDraft = uiState.editDraft
     if (editing != null && editorDraft != null) {
@@ -390,7 +254,7 @@ fun TodoContent(
             draft = editorDraft,
             onDraftChanged = { actions.editDraft(editing.id, it) },
             currentTimeMillis = currentTimeMillis,
-            onDismiss = onCancelEdit,
+            onDismiss = { onCancelEdit(editing) },
             onSave = onUpdateItem,
             isSaving = uiState.isSaving,
             saveError = uiState.error,

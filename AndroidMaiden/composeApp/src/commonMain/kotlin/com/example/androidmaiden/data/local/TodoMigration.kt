@@ -73,6 +73,14 @@ val todoMigration6To7 = object : Migration(6, 7) {
     }
 }
 
+/** Upgrades version 7 to 8 adding groupName and subTopic columns to todos table. */
+val todoMigration7To8 = object : Migration(7, 8) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE todos ADD COLUMN groupName TEXT DEFAULT NULL")
+        connection.execSQL("ALTER TABLE todos ADD COLUMN subTopic TEXT DEFAULT NULL")
+    }
+}
+
 /** Reads nullable legacy text without converting SQL NULL to an empty value. */
 private fun SQLiteStatement.nullableText(index: Int): String? = if (isNull(index)) null else getText(index)
 

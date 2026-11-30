@@ -10,9 +10,7 @@ import com.example.androidmaiden.presentation.ui.theme.*
 import com.example.androidmaiden.presentation.ui.theme.core.*
 import com.example.androidmaiden.presentation.viewmodel.*
 import org.jetbrains.compose.ui.tooling.preview.Preview
-import kotlinx.datetime.*
-import kotlin.time.ExperimentalTime
-import kotlin.time.Instant
+import kotlin.time.*
 
 /**
  * The Adaptive Coordinator for the Todo screen, adapting layouts based on screen window size class.
@@ -28,6 +26,8 @@ import kotlin.time.Instant
  * @param currentTimeMillis Current system time timestamp.
  * @param onNewTextChanged Draft text change callback.
  * @param onNewDescriptionChanged Draft description change callback.
+ * @param onGroupNameChanged Draft group name change callback.
+ * @param onSubTopicChanged Draft sub-topic change callback.
  * @param onPriorityChanged Draft priority change callback.
  * @param onCategoryChanged Draft category change callback.
  * @param onTagsInputChanged Draft tags string change callback.
@@ -35,6 +35,9 @@ import kotlin.time.Instant
  * @param onSetDefaultReminder Default 10-minute reminder action.
  * @param onAddItem Add task action.
  * @param onSearchQueryChanged Search query change callback.
+ * @param onViewModeSelected View mode selection callback (LIST vs GROUPS).
+ * @param onSelectSubTopic Sub-topic detail page navigation callback.
+ * @param onToggleTopicCompleted Batch topic completion toggle callback.
  * @param onFilterSelected Filter mode selection callback.
  * @param onSortOrderSelected Sort order selection callback.
  * @param onToggleChecked Toggle checked status action.
@@ -59,6 +62,8 @@ fun TodoAdaptiveCoordinator(
     currentTimeMillis: Long,
     onNewTextChanged: (String) -> Unit,
     onNewDescriptionChanged: (String) -> Unit,
+    onGroupNameChanged: (String?) -> Unit = {},
+    onSubTopicChanged: (String?) -> Unit = {},
     onPriorityChanged: (TodoPriority) -> Unit,
     onCategoryChanged: (String?) -> Unit,
     onTagsInputChanged: (String) -> Unit,
@@ -66,6 +71,9 @@ fun TodoAdaptiveCoordinator(
     onSetDefaultReminder: () -> Unit,
     onAddItem: () -> Unit,
     onSearchQueryChanged: (String) -> Unit,
+    onViewModeSelected: (TodoViewMode) -> Unit = {},
+    onSelectSubTopic: (groupName: String?, subTopicName: String?) -> Unit = { _, _ -> },
+    onToggleTopicCompleted: (groupName: String, subTopicName: String, isCompleted: Boolean) -> Unit = { _, _, _ -> },
     onFilterSelected: (TodoFilter) -> Unit,
     onSortOrderSelected: (TodoSortOrder) -> Unit,
     onToggleChecked: (TodoItem, Boolean) -> Unit,
@@ -73,7 +81,7 @@ fun TodoAdaptiveCoordinator(
     onDeleteItem: (TodoItem) -> Unit,
     onClearCompleted: () -> Unit,
     onStartEdit: (TodoItem) -> Unit,
-    onCancelEdit: () -> Unit,
+    onCancelEdit: (TodoItem) -> Unit,
     onUpdateItem: (TodoItem) -> Unit,
     actions: TodoPlanningActions = TodoPlanningActions()
 ) {
@@ -91,6 +99,8 @@ fun TodoAdaptiveCoordinator(
         currentTimeMillis = currentTimeMillis,
         onNewTextChanged = onNewTextChanged,
         onNewDescriptionChanged = onNewDescriptionChanged,
+        onGroupNameChanged = onGroupNameChanged,
+        onSubTopicChanged = onSubTopicChanged,
         onPriorityChanged = onPriorityChanged,
         onCategoryChanged = onCategoryChanged,
         onTagsInputChanged = onTagsInputChanged,
@@ -98,6 +108,9 @@ fun TodoAdaptiveCoordinator(
         onSetDefaultReminder = onSetDefaultReminder,
         onAddItem = onAddItem,
         onSearchQueryChanged = onSearchQueryChanged,
+        onViewModeSelected = onViewModeSelected,
+        onSelectSubTopic = onSelectSubTopic,
+        onToggleTopicCompleted = onToggleTopicCompleted,
         onFilterSelected = onFilterSelected,
         onSortOrderSelected = onSortOrderSelected,
         onToggleChecked = onToggleChecked,
@@ -168,19 +181,14 @@ fun TodoAdaptiveCoordinatorExpandedPreview() {
 }
 
 @Composable
-private fun TodoAdaptiveCoordinatorPreviewHelper(widthCategory: WindowSizeCategory, empty: Boolean = false) {
+private fun TodoAdaptiveCoordinatorPreviewHelper(widthCategory: WindowSizeCategory) {
     val sampleTodos = listOf(
         TodoItem(id = 1L, text = "Buy milk", description = "Whole milk", isChecked = false, createdAt = Instant.fromEpochMilliseconds(0)),
         TodoItem(id = 2L, text = "Learn Compose", description = null, isChecked = true, category = "Study", priority = TodoPriority.HIGH, createdAt = Instant.fromEpochMilliseconds(0))
     )
     TodoAdaptiveCoordinator(
         windowSizeClass = WindowSizeClass(widthCategory, WindowSizeCategory.Medium),
-        uiState = TodoUiState(
-            items = if (empty) emptyList() else sampleTodos,
-            today = LocalDate(2026, 11, 26),
-            totalCount = if (empty) 0 else sampleTodos.size,
-            completedCount = if (empty) 0 else 1
-        ),
+        uiState = TodoUiState(items = sampleTodos, totalCount = 2, completedCount = 1),
         newTodoText = "",
         newDescription = "",
         selectedPriority = TodoPriority.MEDIUM,
@@ -207,11 +215,4 @@ private fun TodoAdaptiveCoordinatorPreviewHelper(widthCategory: WindowSizeCatego
         onCancelEdit = { },
         onUpdateItem = { }
     )
-}
-
-/** Verifies quick capture and the empty view on a compact screen. */
-@Preview(name = "Empty tasks", widthDp = 360, heightDp = 800)
-@Composable
-private fun EmptyTodoPreview() {
-    MaterialTheme { TodoAdaptiveCoordinatorPreviewHelper(WindowSizeCategory.Compact, empty = true) }
 }

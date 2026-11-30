@@ -25,7 +25,9 @@ data class TodoQuery(
     val category: String? = null,
     val priority: TodoPriority? = null,
     val tags: Set<String> = emptySet(),
-    val sort: TodoSortOrder = TodoSortOrder.CREATED_AT
+    val sort: TodoSortOrder = TodoSortOrder.CREATED_AT,
+    val groupName: String? = null,
+    val subTopic: String? = null
 )
 
 /** Projects one shared task stream into the task screen and home panel views. */
@@ -33,7 +35,7 @@ class GetTodosUseCase(private val repository: TodoRepository) {
     /** Observes persisted tasks before applying presentation filters. */
     fun observe(): Flow<List<TodoItem>> = repository.observeTasks()
 
-    /** Applies search, date/status, category, priority, and all selected tags before sorting. */
+    /** Applies search, date/status, category, priority, group, sub-topic, and all selected tags before sorting. */
     fun filter(items: List<TodoItem>, query: TodoQuery, today: LocalDate): List<TodoItem> {
         val keyword = query.search.trim()
         val lastUpcoming = today.plus(7, DateTimeUnit.DAY)
@@ -54,11 +56,13 @@ class GetTodosUseCase(private val repository: TodoRepository) {
                 }
             }
             matchesView &&
-                (keyword.isEmpty() || sequenceOf(item.text, item.description, item.category)
+                (keyword.isEmpty() || sequenceOf(item.text, item.description, item.category, item.groupName, item.subTopic)
                     .filterNotNull().any { it.contains(keyword, ignoreCase = true) } ||
                     item.tags.any { it.contains(keyword, ignoreCase = true) }) &&
                 (query.category == null || item.category.equals(query.category, ignoreCase = true)) &&
                 (query.priority == null || item.priority == query.priority) &&
+                (query.groupName == null || item.groupName.equals(query.groupName, ignoreCase = true)) &&
+                (query.subTopic == null || item.subTopic.equals(query.subTopic, ignoreCase = true)) &&
                 query.tags.all { tag -> item.tags.any { it.equals(tag, ignoreCase = true) } }
         }.sortedWith(
             when (query.sort) {
@@ -68,6 +72,31 @@ class GetTodosUseCase(private val repository: TodoRepository) {
                 TodoSortOrder.TITLE -> compareBy<TodoItem> { it.text.lowercase() }
             }.thenBy { it.id }
         )
+    }
+
+    /** Groups tasks into a multi-tier group and sub-topic hierarchy. */
+    fun group(items: List<TodoItem>): List<TodoGroup> {
+        val nonDeleted = items.filter { it.deletedAt == null }
+        return nonDeleted
+            .filter { !it.groupName.isNullOrBlank() }
+            .groupBy { it.groupName!! }
+            .map { (groupName, groupItems) ->
+                val subTopics = groupItems
+                    .groupBy { it.subTopic?.ifBlank { "General" } ?: "General" }
+                    .map { (subTopicName, subTopicItems) ->
+                        TodoSubTopic(
+                            name = subTopicName,
+                            groupName = groupName,
+                            items = subTopicItems
+                        )
+                    }
+                    .sortedBy { it.name }
+                TodoGroup(
+                    name = groupName,
+                    subTopics = subTopics
+                )
+            }
+            .sortedBy { it.name }
     }
 
     /** Selects the three highest-ranked active tasks independently of screen filters. */

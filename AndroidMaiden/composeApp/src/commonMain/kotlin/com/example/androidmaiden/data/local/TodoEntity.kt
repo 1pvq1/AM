@@ -40,7 +40,9 @@ data class TodoEntity(
     @ColumnInfo(defaultValue = "'NONE'") val recurrence: String = TodoRecurrence.NONE.name,
     @ColumnInfo(defaultValue = "0") val nextOccurrenceCreated: Boolean = false,
     @ColumnInfo(defaultValue = "0") val reminderRevision: Long = 0,
-    val nextReminderAt: Long? = null
+    val nextReminderAt: Long? = null,
+    val groupName: String? = null,
+    val subTopic: String? = null
 ) {
     /** Converts persisted task fields into domain values. */
     fun toDomain(): TodoItem = TodoItem(
@@ -64,7 +66,9 @@ data class TodoEntity(
         orderIndex = orderIndex,
         createdAt = Instant.fromEpochMilliseconds(createdAt),
         deletedAt = deletedAt?.let(Instant::fromEpochMilliseconds),
-        recurrence = TodoRecurrence.entries.firstOrNull { it.name == recurrence } ?: TodoRecurrence.NONE
+        recurrence = TodoRecurrence.entries.firstOrNull { it.name == recurrence } ?: TodoRecurrence.NONE,
+        groupName = groupName,
+        subTopic = subTopic
     )
 
     /** Copies edited task fields while preserving raw legacy values and lifecycle metadata. */
@@ -84,7 +88,9 @@ data class TodoEntity(
         stepsJson = Json.encodeToString(item.subtasks),
         reminderZone = item.reminderSettings?.zoneId,
         deletedAt = item.deletedAt?.toEpochMilliseconds(),
-        recurrence = item.recurrence.name
+        recurrence = item.recurrence.name,
+        groupName = item.groupName,
+        subTopic = item.subTopic
     )
 
     companion object {

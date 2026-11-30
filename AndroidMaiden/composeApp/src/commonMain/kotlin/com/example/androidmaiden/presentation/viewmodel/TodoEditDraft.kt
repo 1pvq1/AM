@@ -15,7 +15,9 @@ data class TodoEditDraft(
     val dueDate: LocalDate?,
     val recurrence: TodoRecurrence,
     val reminder: ReminderSettings?,
-    val steps: List<Subtask>
+    val steps: List<Subtask>,
+    val groupName: String = "",
+    val subTopic: String = ""
 ) {
     /** Builds the edited task while retaining fields controlled by task commands. */
     fun applyTo(original: TodoItem): TodoItem = original.copy(
@@ -27,7 +29,9 @@ data class TodoEditDraft(
         dueDate = dueDate,
         recurrence = recurrence,
         reminderSettings = reminder,
-        subtasks = steps
+        subtasks = steps,
+        groupName = groupName.trim().ifEmpty { null },
+        subTopic = subTopic.trim().ifEmpty { null }
     )
 
     companion object {
@@ -41,7 +45,9 @@ data class TodoEditDraft(
             dueDate = item.dueDate,
             recurrence = item.recurrence,
             reminder = item.reminderSettings,
-            steps = item.subtasks
+            steps = item.subtasks,
+            groupName = item.groupName.orEmpty(),
+            subTopic = item.subTopic.orEmpty()
         )
     }
 }

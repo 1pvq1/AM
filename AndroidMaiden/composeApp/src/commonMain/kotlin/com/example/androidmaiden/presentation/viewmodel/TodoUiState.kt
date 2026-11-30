@@ -13,12 +13,18 @@ data class TodoDraft(
     val category: String? = null,
     val tags: String = "",
     val dueDate: LocalDate? = null,
-    val reminder: ReminderSettings? = null
+    val reminder: ReminderSettings? = null,
+    val groupName: String? = null,
+    val subTopic: String? = null
 )
 
-/** Screen state combining task results with query, editor, and feedback state. */
+/** Screen state combining task results with query, editor, grouping, and feedback state. */
 data class TodoUiState(
     val items: List<TodoItem> = emptyList(),
+    val groups: List<TodoGroup> = emptyList(),
+    val viewMode: TodoViewMode = TodoViewMode.LIST,
+    val selectedGroup: String? = null,
+    val selectedSubTopic: String? = null,
     val query: TodoQuery = TodoQuery(),
     val draft: TodoDraft = TodoDraft(),
     val today: LocalDate = LocalDate(1970, 1, 1),

@@ -19,7 +19,7 @@ import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 
 /**
- * Dialog for editing an existing task's parameters including text, description, tags, priority, subtasks, and reminders.
+ * Dialog for editing an existing task's parameters including text, description, group theme, sub-topic, tags, priority, subtasks, and reminders.
  *
  * @param item Original task used as the edit baseline.
  * @param draft Current unsaved editor values.
@@ -71,6 +71,28 @@ fun EditTodoDialog(
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
+
+                // Group & Sub-topic Section
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = draft.groupName,
+                        onValueChange = { onDraftChanged(draft.copy(groupName = it)) },
+                        label = { Text("Group (e.g. Learn AI)") },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true
+                    )
+
+                    OutlinedTextField(
+                        value = draft.subTopic,
+                        onValueChange = { onDraftChanged(draft.copy(subTopic = it)) },
+                        label = { Text("Sub-Topic (e.g. ML)") },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true
+                    )
+                }
 
                 OutlinedTextField(
                     value = draft.description,

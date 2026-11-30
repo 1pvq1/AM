@@ -51,8 +51,10 @@ class TodoViewModel(
     val uiState: StateFlow<TodoUiState> =
         combine(taskRows, inputs, calendar, scheduler.delivery) { rows, input, today, delivery ->
             val visible = rows.items.filter { it.deletedAt == null }
+            val groupsList = tasks.group(rows.items)
             input.copy(
                 items = tasks.filter(rows.items, input.query, today),
+                groups = groupsList,
                 today = today,
                 categories = rows.items.mapNotNull { it.category }.distinctBy(String::lowercase).sorted(),
                 tags = rows.items.flatMap { it.tags }.distinctBy(String::lowercase).sorted(),
@@ -85,6 +87,12 @@ class TodoViewModel(
     /** Updates the draft notes. */
     fun onNewDescriptionChanged(description: String) = changeDraft { it.copy(description = description) }
 
+    /** Updates draft group theme string. */
+    fun onGroupNameChanged(groupName: String?) = changeDraft { it.copy(groupName = groupName) }
+
+    /** Updates draft sub-topic string. */
+    fun onSubTopicChanged(subTopic: String?) = changeDraft { it.copy(subTopic = subTopic) }
+
     /** Updates the draft priority. */
     fun onPriorityChanged(priority: TodoPriority) = changeDraft { it.copy(priority = priority) }
 
@@ -105,6 +113,43 @@ class TodoViewModel(
 
     /** Updates the search keyword. */
     fun onSearchQueryChanged(query: String) = changeQuery { it.copy(search = query) }
+
+    /** Toggles view mode between LIST and GROUPS. */
+    fun onViewModeSelected(mode: TodoViewMode) {
+        inputs.update { it.copy(viewMode = mode) }
+    }
+
+    /** Navigates into a sub-topic's dedicated task page or returns to group overview. */
+    fun onSelectSubTopic(groupName: String?, subTopicName: String?) {
+        inputs.update {
+            it.copy(
+                selectedGroup = groupName,
+                selectedSubTopic = subTopicName
+            )
+        }
+        changeQuery {
+            it.copy(
+                groupName = groupName,
+                subTopic = subTopicName
+            )
+        }
+    }
+
+    /** Batch updates all tasks belonging to a specific topic within a group. */
+    fun toggleTopicCompleted(groupName: String, subTopicName: String, completed: Boolean) {
+        val targetTasks = uiState.value.items.filter {
+            it.deletedAt == null &&
+            it.groupName.equals(groupName, ignoreCase = true) &&
+            it.subTopic.equals(subTopicName, ignoreCase = true) &&
+            it.isChecked != completed
+        }
+        if (targetTasks.isEmpty()) return
+        act("Couldn't update topic tasks.") {
+            targetTasks.forEach { item ->
+                repository.setCompleted(item.id, completed)
+            }
+        }
+    }
 
     /** Selects a built-in task view and clears unrelated filters when opening Trash. */
     fun onFilterSelected(filter: TodoFilter) = changeQuery {
@@ -141,7 +186,9 @@ class TodoViewModel(
                     priority = draft.priority,
                     dueDate = draft.dueDate,
                     reminderSettings = draft.reminder,
-                    createdAt = time.now()
+                    createdAt = time.now(),
+                    groupName = draft.groupName?.trim()?.ifEmpty { null },
+                    subTopic = draft.subTopic?.trim()?.ifEmpty { null }
                 )
             )
             inputs.update { if (it.draft == draft) it.copy(draft = TodoDraft()) else it }
