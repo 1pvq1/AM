@@ -73,12 +73,85 @@ class UsbTransferModeTest {
         }
     }
 
+    /** Layout toggles preserve selection and are independent across browser panes. */
+    @Test
+    fun layoutsStayIndependentAcrossRefreshesAndTransportChanges() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val gateway = TestGateway()
+            val model = UsbTransferViewModel(gateway)
+            model.enter()
+            advanceUntilIdle()
+            model.toggleSelection(UsbSide.MAC, gateway.file)
+            model.setLayout(UsbSide.MAC, UsbPaneLayout.GRID)
+            assertEquals(UsbPaneLayout.LIST, model.state.value.android.layout)
+            assertEquals(setOf(gateway.file.id), model.state.value.mac.selected)
+            model.refresh()
+            advanceUntilIdle()
+            assertEquals(UsbPaneLayout.GRID, model.state.value.mac.layout)
+            assertEquals(setOf(gateway.file.id), model.state.value.mac.selected)
+            model.setLayout(UsbSide.ANDROID, UsbPaneLayout.GRID)
+            model.switchMode(UsbTransferMode.ADB)
+            advanceUntilIdle()
+            assertEquals(UsbPaneLayout.GRID, model.state.value.android.layout)
+            assertEquals(setOf(gateway.file.id), model.state.value.mac.selected)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    /** Routes selected files to a dropped-on folder and handles reverse single-file drops. */
+    @Test
+    fun dropsUseTheExistingBatchInBothDirections() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val gateway = TestGateway()
+            gateway.pauseCopies = false
+            val model = UsbTransferViewModel(gateway)
+            model.enter()
+            advanceUntilIdle()
+            model.toggleSelection(UsbSide.MAC, gateway.file)
+            model.toggleSelection(UsbSide.MAC, gateway.extraFile)
+            val selection = checkNotNull(model.state.value.dragCopy(UsbSide.MAC, gateway.file))
+            assertEquals(setOf(gateway.file.id, gateway.extraFile.id), selection.itemIds)
+            model.copyDropped(selection, UsbSide.MAC, null)
+            model.copyDropped(selection, UsbSide.ANDROID, "missing")
+            assertTrue(gateway.copies.isEmpty())
+
+            model.copyDropped(selection, UsbSide.ANDROID, gateway.androidFolder.id)
+            advanceUntilIdle()
+            assertEquals(setOf(gateway.file.name, gateway.extraFile.name),
+                model.state.value.report?.completed?.toSet())
+            assertEquals(listOf(gateway.androidFolder.id, gateway.androidFolder.id),
+                gateway.copies.map { it.second })
+
+            val single = checkNotNull(model.state.value.dragCopy(UsbSide.ANDROID, gateway.androidFile))
+            assertTrue(model.state.value.android.selected.isEmpty())
+            model.copyDropped(single, UsbSide.MAC, null)
+            advanceUntilIdle()
+            assertEquals(Triple(UsbSide.ANDROID, "mac", gateway.androidFile.name), gateway.copies.last())
+            assertTrue(model.state.value.android.selected.isEmpty())
+
+            model.disconnect()
+            advanceUntilIdle()
+            model.copyDropped(single, UsbSide.MAC, null)
+            assertEquals(3, gateway.copies.size)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
     /** Supplies deterministic phone states and an interruptible pending copy. */
     private class TestGateway : UsbTransferGateway {
         private var mode = UsbTransferMode.MTP
         var adbMissing = false
         val scans = mutableListOf<UsbTransferMode>()
         val file = UsbItem("file", "file.txt", false, 4)
+        val extraFile = UsbItem("extra-file", "extra.txt", false, 7)
+        val androidFile = UsbItem("android-file", "phone.txt", false, 4)
+        val androidFolder = UsbItem("android-folder", "Photos", true)
+        val copies = mutableListOf<Triple<UsbSide, String, String>>()
+        var pauseCopies = true
 
         override suspend fun switchMode(mode: UsbTransferMode) { this.mode = mode }
         override suspend fun localRoot() = UsbItem("mac", "Mac", true)
@@ -92,12 +165,19 @@ class UsbTransferModeTest {
         }
         override suspend fun connect(device: UsbDevice) = listOf(UsbItem(device.id, "Storage", true))
         override suspend fun disconnect() = Unit
-        override suspend fun children(side: UsbSide, folder: UsbItem) =
-            if (side == UsbSide.MAC) listOf(file) else emptyList()
+        override suspend fun children(side: UsbSide, folder: UsbItem) = when {
+            side == UsbSide.MAC -> listOf(file, extraFile)
+            folder.id == androidFolder.id -> emptyList()
+            else -> listOf(androidFolder, androidFile)
+        }
         override suspend fun createFolder(side: UsbSide, destination: UsbItem, name: String) =
             error("No folder in this fixture")
         override suspend fun copyFile(
             sourceSide: UsbSide, source: UsbItem, destination: UsbItem, name: String, onProgress: (Long, Long?) -> Unit
-        ) = awaitCancellation()
+        ) {
+            if (pauseCopies) awaitCancellation()
+            copies += Triple(sourceSide, destination.id, name)
+            onProgress(4, 4)
+        }
     }
 }

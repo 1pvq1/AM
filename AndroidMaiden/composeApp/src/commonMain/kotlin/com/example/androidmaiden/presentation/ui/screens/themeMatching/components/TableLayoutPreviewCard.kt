@@ -7,9 +7,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.androidmaiden.domain.themematching.model.CharacterAction
+import com.example.androidmaiden.domain.model.AvatarArtStyle
+import com.example.androidmaiden.domain.character.ActionId
+import com.example.androidmaiden.domain.character.BoundAction
 import com.example.androidmaiden.domain.themematching.model.CharacterStats
-import com.example.androidmaiden.domain.themematching.model.AnimationConfig
 import com.example.androidmaiden.presentation.ui.theme.AppTheme
 import org.jetbrains.compose.ui.tooling.preview.Preview
 
@@ -19,17 +20,18 @@ import org.jetbrains.compose.ui.tooling.preview.Preview
  *
  * @param selectedTab Index of the active tab.
  * @param onTabSelected Invoked when a tab header is clicked.
- * @param activeAction The active CharacterAction (used to highlight rows in config table).
+ * @param activeAction The active action ID (used to highlight rows in config table).
  * @param stats The list of character statistics retrieved from domain layer.
- * @param configs The list of animation configurations retrieved from domain layer.
+ * @param actions The available action bindings.
  */
 @Composable
 fun TableLayoutPreviewCard(
     selectedTab: Int,
     onTabSelected: (Int) -> Unit,
-    activeAction: CharacterAction,
+    activeAction: ActionId,
     stats: List<CharacterStats>,
-    configs: List<AnimationConfig>
+    actions: List<BoundAction>,
+    artStyle: AvatarArtStyle = AvatarArtStyle.PIXEL_ART
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -52,7 +54,7 @@ fun TableLayoutPreviewCard(
                 Tab(
                     selected = selectedTab == 0,
                     onClick = { onTabSelected(0) },
-                    text = { Text("Config Data") }
+                    text = { Text("Animation Timing") }
                 )
                 Tab(
                     selected = selectedTab == 1,
@@ -69,7 +71,7 @@ fun TableLayoutPreviewCard(
             Spacer(Modifier.height(16.dp))
 
             when (selectedTab) {
-                0 -> AnimationConfigTable(activeAction, configs)
+                0 -> AnimationConfigTable(activeAction, actions, artStyle)
                 1 -> CharacterStatsTable(stats)
                 2 -> ColorPaletteTable()
             }
@@ -84,15 +86,12 @@ fun TableLayoutPreviewCardPreview() {
         TableLayoutPreviewCard(
             selectedTab = 0,
             onTabSelected = {},
-            activeAction = CharacterAction.IDLE,
+            activeAction = ActionId.Idle,
             stats = listOf(
                 CharacterStats("Health", "100", "+5"),
                 CharacterStats("Mana", "50", "+2")
             ),
-            configs = listOf(
-                AnimationConfig(CharacterAction.IDLE, "1000", true, "Linear"),
-                AnimationConfig(CharacterAction.WALKING, "800", true, "EaseIn")
-            )
+            actions = emptyList()
         )
     }
 }

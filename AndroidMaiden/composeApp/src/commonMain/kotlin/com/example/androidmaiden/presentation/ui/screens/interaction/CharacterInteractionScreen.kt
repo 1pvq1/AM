@@ -1,19 +1,26 @@
 package com.example.androidmaiden.presentation.ui.screens.interaction
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.*
+import androidx.compose.ui.unit.dp
+import com.example.androidmaiden.data.network.LlmProviderType
+import com.example.androidmaiden.domain.model.ChatViewMode
+import com.example.androidmaiden.domain.model.AvatarArtStyle
 import com.example.androidmaiden.domain.model.ChatMessage
 import com.example.androidmaiden.domain.model.Sender
 import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.presentation.ui.adaptive.LocalWindowSizeClass
-import org.koin.compose.viewmodel.koinViewModel
+import com.example.androidmaiden.presentation.ui.screens.interaction.components.ModelDrivenAvatarActions
 
 /**
  * The Stateful Entry Point for the Character Interaction screen.
  */
 @Composable
-fun CharacterInteractionScreen(
+internal fun CharacterInteractionScreen(
+    viewModel: CharacterInteractionViewModel,
+    defaultAvatarArtStyle: AvatarArtStyle,
     onFullScreenChange: (Boolean) -> Unit = {},
-    viewModel: CharacterInteractionViewModel = koinViewModel()
+    appContentPadding: PaddingValues = PaddingValues(0.dp)
 ) {
     // Load strings for initial chat history if needed
     val initialChatMessages = initSampleMessages()
@@ -25,15 +32,32 @@ fun CharacterInteractionScreen(
     val windowSizeClass = LocalWindowSizeClass.current
     val composerPresets by viewModel.composerPresets.collectAsState()
 
+    val modelDrivenEnabled by viewModel.modelDrivenAvatarActions.collectAsState()
+    val modelDrivenActions = if (viewModel.selectedProvider?.type == LlmProviderType.LOCAL_LM_STUDIO) {
+        ModelDrivenAvatarActions(modelDrivenEnabled, viewModel::setModelDrivenAvatarActions)
+    } else null
+
+    if (viewModel.viewMode == ChatViewMode.VIRTUAL) {
+        DisposableEffect(viewModel) {
+            viewModel.openVirtualScene()
+            onDispose(viewModel::closeVirtualScene)
+        }
+    }
+
     CharacterInteractionAdaptiveCoordinator(
         windowSizeClass = windowSizeClass,
+        appContentPadding = appContentPadding,
         isFullScreen = viewModel.isFullScreen,
         onFullScreenToggle = { viewModel.onFullScreenToggle(onFullScreenChange) },
         viewMode = viewModel.viewMode,
         onViewModeChange = { viewModel.onViewModeChange(it) },
         chatHistory = viewModel.chatHistory,
         isSending = viewModel.isSending,
-        avatarState = viewModel.avatarState,
+        animation = viewModel.animation,
+        modelDrivenActions = modelDrivenActions,
+        defaultAvatarArtStyle = defaultAvatarArtStyle,
+        avatarArtStyleOverride = viewModel.avatarArtStyleOverride,
+        onAvatarArtStyleChange = viewModel::setAvatarArtStyleOverride,
         allSessions = viewModel.allSessions,
         selectedSessionId = viewModel.currentSessionId,
         onSessionSelect = { viewModel.onSessionSelect(it) },

@@ -10,16 +10,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.androidmaiden.domain.themematching.model.CharacterAction
+import com.example.androidmaiden.domain.character.ActionCategory
+import com.example.androidmaiden.domain.character.ActionId
+import com.example.androidmaiden.domain.character.BoundAction
+import com.example.androidmaiden.domain.character.RendererBinding
+import com.example.androidmaiden.domain.model.CharacterAction
+import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.presentation.ui.theme.AppTheme
 import org.jetbrains.compose.ui.tooling.preview.Preview
 
 /**
  * Controller card containing the list of available actions and playback properties.
  *
- * @param activeAction The currently selected CharacterAction.
- * @param onActionSelected Invoked when a CharacterAction card is clicked.
+ * @param activeAction The currently selected action ID.
+ * @param onActionSelected Invoked when an action card is clicked.
  * @param isPlaying Whether animations are active.
  * @param onPlayPauseToggle Invoked when play/pause action is clicked.
  * @param speedScale Current animation speed factor.
@@ -27,12 +33,14 @@ import org.jetbrains.compose.ui.tooling.preview.Preview
  */
 @Composable
 fun ActionLibraryCard(
-    activeAction: CharacterAction,
-    onActionSelected: (CharacterAction) -> Unit,
+    activeAction: ActionId,
+    onActionSelected: (ActionId) -> Unit,
     isPlaying: Boolean,
     onPlayPauseToggle: () -> Unit,
     speedScale: Float,
-    onSpeedScaleChange: (Float) -> Unit
+    onSpeedScaleChange: (Float) -> Unit,
+    actions: List<BoundAction> = emptyList(),
+    title: String = stringResource(id = "avatar_action_library")
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -40,7 +48,7 @@ fun ActionLibraryCard(
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
-                text = "Library of Actions",
+                text = title,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(bottom = 12.dp)
@@ -50,16 +58,16 @@ fun ActionLibraryCard(
             Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                val chunks = CharacterAction.entries.chunked(2)
+                val chunks = actions.chunked(2)
                 chunks.forEach { rowList ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         rowList.forEach { action ->
-                            val isSelected = activeAction == action
+                            val isSelected = activeAction == action.id
                             OutlinedCard(
-                                onClick = { onActionSelected(action) },
+                                onClick = { onActionSelected(action.id) },
                                 modifier = Modifier.weight(1f),
                                 colors = CardDefaults.outlinedCardColors(
                                     containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
@@ -76,21 +84,22 @@ fun ActionLibraryCard(
                                 ) {
                                     Icon(
                                         imageVector = action.icon,
-                                        contentDescription = action.label,
+                                        contentDescription = action.variant.label,
                                         tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
                                         modifier = Modifier.size(24.dp)
                                     )
                                     Spacer(Modifier.width(8.dp))
                                     Column {
                                         Text(
-                                            text = action.label,
+                                            text = action.variant.label,
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.Bold
                                         )
                                         Text(
-                                            text = action.desc,
+                                            text = action.variant.description,
                                             style = MaterialTheme.typography.labelSmall,
                                             maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
                                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                                         )
                                     }
@@ -161,7 +170,7 @@ fun ActionLibraryCard(
 fun ActionLibraryCardPreview() {
     AppTheme {
         ActionLibraryCard(
-            activeAction = CharacterAction.IDLE,
+            activeAction = ActionId.Idle,
             onActionSelected = {},
             isPlaying = true,
             onPlayPauseToggle = {},
@@ -171,12 +180,18 @@ fun ActionLibraryCardPreview() {
     }
 }
 
-private val CharacterAction.icon
-    get() = when (this) {
+private val BoundAction.icon
+    get() = when ((binding as? RendererBinding.PixelAtlas)?.atlas) {
         CharacterAction.IDLE -> Icons.Default.HourglassEmpty
         CharacterAction.WALKING -> Icons.Default.DirectionsWalk
         CharacterAction.RUNNING -> Icons.Default.DirectionsRun
         CharacterAction.WAVING -> Icons.Default.Accessibility
         CharacterAction.JUMPING -> Icons.Default.ArrowUpward
         CharacterAction.SLEEPING -> Icons.Default.NightsStay
+        null -> when (id.category) {
+            ActionCategory.IDLE -> Icons.Default.HourglassEmpty
+            ActionCategory.IDLE_ACTIVITY -> Icons.Default.SelfImprovement
+            ActionCategory.REACTION -> Icons.Default.Face
+            else -> Icons.Default.Accessibility
+        }
     }

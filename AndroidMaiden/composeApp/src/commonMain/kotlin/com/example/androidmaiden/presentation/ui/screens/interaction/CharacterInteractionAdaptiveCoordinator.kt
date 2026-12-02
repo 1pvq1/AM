@@ -1,12 +1,15 @@
 package com.example.androidmaiden.presentation.ui.screens.interaction
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.data.local.ChatSession
 import com.example.androidmaiden.data.network.LlmProvider
+import com.example.androidmaiden.domain.character.AnimationDirector
 import com.example.androidmaiden.domain.model.*
+import com.example.androidmaiden.presentation.ui.screens.interaction.components.ModelDrivenAvatarActions
 import com.example.androidmaiden.domain.model.ChatViewMode
-import com.example.androidmaiden.domain.model.AvatarChatState
 import com.example.androidmaiden.presentation.ui.adaptive.*
 import com.example.androidmaiden.presentation.ui.theme.AppTheme
 import com.example.androidmaiden.domain.model.AppThemeType
@@ -53,7 +56,12 @@ fun CharacterInteractionAdaptiveCoordinator(
     modelLabels: Map<String, String> = emptyMap(),
     composerPresets: List<PromptPreset> = emptyList(),
     tokenUsage: Float,
-    avatarState: AvatarChatState = AvatarChatState()
+    animation: AnimationDirector? = null,
+    modelDrivenActions: ModelDrivenAvatarActions? = null,
+    defaultAvatarArtStyle: AvatarArtStyle = AvatarArtStyle.PIXEL_ART,
+    avatarArtStyleOverride: AvatarArtStyle? = null,
+    onAvatarArtStyleChange: (AvatarArtStyle?) -> Unit = {},
+    appContentPadding: PaddingValues = PaddingValues(0.dp)
 ) {
     // We can use windowSizeClass to decide if we want to show a permanent 
     // chat history rail on Expanded screens instead of a Drawer.
@@ -61,13 +69,18 @@ fun CharacterInteractionAdaptiveCoordinator(
 
     CharacterInteractionContent(
         useDrawer = useDrawer,
+        appContentPadding = appContentPadding,
         isFullScreen = isFullScreen,
         onFullScreenToggle = onFullScreenToggle,
         viewMode = viewMode,
         onViewModeChange = onViewModeChange,
         chatHistory = chatHistory,
         isSending = isSending,
-        avatarState = avatarState,
+        animation = animation,
+        modelDrivenActions = modelDrivenActions,
+        defaultAvatarArtStyle = defaultAvatarArtStyle,
+        avatarArtStyleOverride = avatarArtStyleOverride,
+        onAvatarArtStyleChange = onAvatarArtStyleChange,
         allSessions = allSessions,
         selectedSessionId = selectedSessionId,
         onSessionSelect = onSessionSelect,

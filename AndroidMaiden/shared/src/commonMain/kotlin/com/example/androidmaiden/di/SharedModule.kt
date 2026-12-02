@@ -3,8 +3,6 @@ package com.example.androidmaiden.di
 import com.example.androidmaiden.data.network.LlmServiceImpl
 import com.example.androidmaiden.data.repository.*
 import com.example.androidmaiden.data.util.DefaultHostResolver
-import com.example.androidmaiden.domain.themematching.repository.*
-import com.example.androidmaiden.data.themematching.repository.*
 import com.example.androidmaiden.domain.hardware.repository.HardwareRepository
 import com.example.androidmaiden.data.hardware.repository.HardwareRepositoryImpl
 import com.example.androidmaiden.domain.service.*
@@ -38,7 +36,6 @@ val sharedModule = module {
     single<FileClearRepository> {
         FileClearRepositoryImpl(get(), get(), get(), "/tmp/trash") // Trash dir should be platform-specific in a real app
     }
-    single<ThemeMatchingRepository> { ThemeMatchingRepositoryImpl() }
     single<HardwareRepository> { HardwareRepositoryImpl() }
 
     // Services

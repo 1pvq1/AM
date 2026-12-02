@@ -24,7 +24,8 @@ fun UsbTransferScreen(onBack: () -> Unit, viewModel: UsbTransferViewModel = koin
         state, onBack, viewModel::refresh, viewModel::connect, viewModel::disconnect,
         viewModel::selectStorage, viewModel::chooseMacFolder, viewModel::openFolder,
         viewModel::openBreadcrumb, viewModel::toggleSelection, viewModel::copy,
-        viewModel::resolveConflict, viewModel::cancelCopy, viewModel::switchMode, viewModel::locateAdb
+        viewModel::resolveConflict, viewModel::cancelCopy, viewModel::switchMode, viewModel::locateAdb,
+        viewModel::setLayout, viewModel::copyDropped
     )
 }
 
@@ -46,8 +47,19 @@ private fun UsbTransferContent(
     onConflict: (UsbConflictChoice) -> Unit,
     onCancel: () -> Unit,
     onMode: (UsbTransferMode) -> Unit,
-    onLocateAdb: () -> Unit
+    onLocateAdb: () -> Unit,
+    onLayout: (UsbSide, UsbPaneLayout) -> Unit = { _, _ -> },
+    onDrop: (UsbDragCopy, UsbSide, String?) -> Unit = { _, _, _ -> }
 ) {
+    val drag = remember { UsbPaneDrag() }
+    val canTransfer = state.canTransfer()
+    LaunchedEffect(
+        canTransfer, state.mode, state.device?.id,
+        state.mac.folder?.id, state.android.folder?.id, state.mac.layout, state.android.layout
+    ) {
+        drag.cancel()
+    }
+    val drop: (UsbDragCopy, UsbDropTarget) -> Unit = { copy, target -> onDrop(copy, target.side, target.folderId) }
     Scaffold(topBar = {
         TopAppBar(
             title = { Text("USB File Transfer") },
@@ -65,6 +77,10 @@ private fun UsbTransferContent(
                 Button(enabled = state.canCopy(UsbSide.MAC), onClick = { onCopy(UsbSide.MAC) }) { Text("Copy to Android") }
                 Button(enabled = state.canCopy(UsbSide.ANDROID), onClick = { onCopy(UsbSide.ANDROID) }) { Text("Copy to Mac") }
                 if (state.copying) TextButton(onClick = onCancel) { Text("Cancel copy") }
+            }
+            if (canTransfer) {
+                Text("Drag files between panes or onto a folder.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (state.busy) {
                 val transfer = state.progress
@@ -85,10 +101,10 @@ private fun UsbTransferContent(
                 Modifier.fillMaxWidth().weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                UsbBrowserPane(UsbSide.MAC, state.mac, state.busy, Modifier.weight(1f),
-                    onChooseFolder, onOpen, onBreadcrumb, onToggle)
-                UsbBrowserPane(UsbSide.ANDROID, state.android, state.busy, Modifier.weight(1f),
-                    null, onOpen, onBreadcrumb, onToggle)
+                UsbBrowserPane(UsbSide.MAC, state.mac, state.busy, canTransfer, drag, Modifier.weight(1f),
+                    onChooseFolder, onOpen, onBreadcrumb, onToggle, onLayout, state::dragCopy, drop)
+                UsbBrowserPane(UsbSide.ANDROID, state.android, state.busy, canTransfer, drag, Modifier.weight(1f),
+                    null, onOpen, onBreadcrumb, onToggle, onLayout, state::dragCopy, drop)
             }
         }
     }
@@ -202,13 +218,13 @@ private val samplePane = UsbPane(
     files = listOf(UsbItem("photos", "Photos", true), UsbItem("agenda", "Agenda.pdf", false, 124000))
 )
 
-/** Previews the two-pane browser with an established USB connection. */
+/** Previews a mixed List and Grid view with an established USB connection. */
 @Preview(widthDp = 900, heightDp = 600)
 @Composable
 private fun ConnectedUsbTransferPreview() {
     MaterialTheme {
-        UsbTransferContent(UsbTransferState(mac = samplePane, android = samplePane,
-            device = UsbDevice("phone", "Android phone")), {}, {}, {}, {}, {}, {},
+        UsbTransferContent(UsbTransferState(mac = samplePane.copy(selected = setOf("agenda")),
+            android = samplePane.copy(layout = UsbPaneLayout.GRID), device = UsbDevice("phone", "Android phone")), {}, {}, {}, {}, {}, {},
             { _, _ -> }, { _, _ -> }, { _, _ -> }, {}, {}, {}, {}, {})
     }
 }
@@ -218,7 +234,7 @@ private fun ConnectedUsbTransferPreview() {
 @Composable
 private fun DisconnectedUsbTransferPreview() {
     MaterialTheme {
-        UsbTransferContent(UsbTransferState(mac = samplePane), {}, {}, {}, {}, {}, {},
+        UsbTransferContent(UsbTransferState(mac = samplePane.copy(layout = UsbPaneLayout.GRID)), {}, {}, {}, {}, {}, {},
             { _, _ -> }, { _, _ -> }, { _, _ -> }, {}, {}, {}, {}, {})
     }
 }

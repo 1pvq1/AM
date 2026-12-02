@@ -1,62 +1,58 @@
 package com.example.androidmaiden.data.network
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 
-/**
- * Request model for OpenAI-compatible Chat Completion API.
- */
 @Serializable
-data class OpenAiChatRequest(
+internal data class OpenAiChatRequest(
     val model: String,
     val messages: List<OpenAiMessage>,
-    val stream: Boolean = true
+    val stream: Boolean,
+    val tools: List<JsonObject>? = null
 )
 
-/**
- * Message model for OpenAI-compatible API.
- */
 @Serializable
-data class OpenAiMessage(
+internal data class OpenAiMessage(
     val role: String,
-    val content: String
+    val content: String? = null,
+    @SerialName("tool_calls") val toolCalls: List<OpenAiToolCall>? = null,
+    @SerialName("tool_call_id") val toolCallId: String? = null
 )
 
-/**
- * Response model for OpenAI-compatible non-streaming Chat Completion API.
- */
 @Serializable
-data class OpenAiChatResponse(
-    val choices: List<OpenAiChoice>
+internal data class OpenAiToolCall(
+    val id: String,
+    val type: String,
+    val function: OpenAiFunction
 )
 
-/**
- * Choice in the non-streaming response.
- */
 @Serializable
-data class OpenAiChoice(
-    val message: OpenAiMessage
+internal data class OpenAiFunction(val name: String, val arguments: String)
+
+@Serializable
+internal data class OpenAiResponse(val choices: List<OpenAiChoice> = emptyList())
+
+@Serializable
+internal data class OpenAiChoice(
+    val index: Int = 0,
+    val message: OpenAiMessage? = null,
+    val delta: OpenAiDelta? = null,
+    @SerialName("finish_reason") val finishReason: String? = null
 )
 
-/**
- * Response chunk model for OpenAI-compatible streaming API.
- */
 @Serializable
-data class OpenAiChatResponseChunk(
-    val choices: List<OpenAiChoiceChunk>
+internal data class OpenAiDelta(
+    val content: String? = null,
+    @SerialName("tool_calls") val toolCalls: List<OpenAiToolDelta>? = null
 )
 
-/**
- * Choice chunk in the streaming response.
- */
 @Serializable
-data class OpenAiChoiceChunk(
-    val delta: OpenAiDelta
+internal data class OpenAiToolDelta(
+    val index: Int = 0,
+    val id: String? = null,
+    val function: OpenAiFunctionDelta? = null
 )
 
-/**
- * Delta content in the streaming response.
- */
 @Serializable
-data class OpenAiDelta(
-    val content: String? = null
-)
+internal data class OpenAiFunctionDelta(val name: String? = null, val arguments: String? = null)

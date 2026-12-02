@@ -1,0 +1,329 @@
+{
+  "version": 1,
+  "neutralPose": {
+    "name": "neutral"
+  },
+  "actions": [
+    {
+      "id": {
+        "category": "Idle",
+        "action": "Breathe",
+        "variant": "Neutral"
+      },
+      "label": "Idle",
+      "description": "Breathe and blink",
+      "bindings": [
+        {
+          "type": "pixel_atlas",
+          "atlas": "IDLE",
+          "timing": {
+            "enterMs": 0,
+            "loopMs": 2440,
+            "exitMs": 0
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        },
+        {
+          "type": "layered",
+          "pose": "NEUTRAL",
+          "timing": {
+            "enterMs": 0,
+            "loopMs": 2440,
+            "exitMs": 0
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ]
+    },
+    {
+      "id": {
+        "category": "Locomotion",
+        "action": "Walk",
+        "variant": "Standard"
+      },
+      "label": "Walking",
+      "description": "Alternating steps",
+      "labelResource": "avatar_walk",
+      "bindings": [
+        {
+          "type": "pixel_atlas",
+          "atlas": "WALKING",
+          "timing": {
+            "enterMs": 200,
+            "loopMs": 400,
+            "exitMs": 200
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ]
+    },
+    {
+      "id": {
+        "category": "Locomotion",
+        "action": "Run",
+        "variant": "Standard"
+      },
+      "label": "Running",
+      "description": "Airborne strides",
+      "labelResource": "avatar_run",
+      "bindings": [
+        {
+          "type": "pixel_atlas",
+          "atlas": "RUNNING",
+          "timing": {
+            "enterMs": 140,
+            "loopMs": 250,
+            "exitMs": 110
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ]
+    },
+    {
+      "id": {
+        "category": "Etiquette",
+        "action": "Wave",
+        "variant": "Standard"
+      },
+      "label": "Waving",
+      "description": "Hand wave",
+      "tags": [
+        "GREETING",
+        "WAVE"
+      ],
+      "expression": "warm",
+      "weight": 3,
+      "cooldownMs": 3500,
+      "labelResource": "avatar_wave",
+      "bindings": [
+        {
+          "type": "pixel_atlas",
+          "atlas": "WAVING",
+          "timing": {
+            "enterMs": 190,
+            "loopMs": 420,
+            "exitMs": 200
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        },
+        {
+          "type": "layered",
+          "pose": "WAVE",
+          "timing": {
+            "enterMs": 210,
+            "loopMs": 390,
+            "exitMs": 210
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ]
+    },
+    {
+      "id": {
+        "category": "Locomotion",
+        "action": "Jump",
+        "variant": "Standard"
+      },
+      "label": "Jumping",
+      "description": "Crouch and leap",
+      "labelResource": "avatar_jump",
+      "bindings": [
+        {
+          "type": "pixel_atlas",
+          "atlas": "JUMPING",
+          "timing": {
+            "enterMs": 250,
+            "loopMs": 370,
+            "exitMs": 270
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ]
+    },
+    {
+      "id": {
+        "category": "Idle_Activity",
+        "action": "Sleep",
+        "variant": "Seated"
+      },
+      "label": "Sleeping",
+      "description": "Seated doze",
+      "labelResource": "avatar_sleep",
+      "bindings": [
+        {
+          "type": "pixel_atlas",
+          "atlas": "SLEEPING",
+          "timing": {
+            "enterMs": 420,
+            "loopMs": 2440,
+            "exitMs": 360
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ]
+    },
+    {
+      "id": {
+        "category": "Idle_Activity",
+        "action": "ShiftWeight",
+        "variant": "Left"
+      },
+      "label": "Shift left",
+      "description": "Relax into a left-leaning posture",
+      "tags": [
+        "AMBIENT"
+      ],
+      "cooldownMs": 12000,
+      "bindings": [
+        {
+          "type": "layered",
+          "pose": "SHIFT_LEFT",
+          "timing": {
+            "enterMs": 360,
+            "loopMs": 1350,
+            "exitMs": 360
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ]
+    },
+    {
+      "id": {
+        "category": "Idle_Activity",
+        "action": "ShiftWeight",
+        "variant": "Right"
+      },
+      "label": "Shift right",
+      "description": "Relax into a right-leaning posture",
+      "tags": [
+        "AMBIENT"
+      ],
+      "cooldownMs": 12000,
+      "bindings": [
+        {
+          "type": "layered",
+          "pose": "SHIFT_RIGHT",
+          "timing": {
+            "enterMs": 360,
+            "loopMs": 1350,
+            "exitMs": 360
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ]
+    },
+    {
+      "id": {
+        "category": "Etiquette",
+        "action": "Bow",
+        "variant": "HalfBow_15deg"
+      },
+      "label": "Half bow",
+      "description": "Bow gently and return to rest",
+      "tags": [
+        "GREETING",
+        "BOW"
+      ],
+      "expression": "warm",
+      "cooldownMs": 3500,
+      "bindings": [
+        {
+          "type": "layered",
+          "pose": "HALF_BOW",
+          "timing": {
+            "enterMs": 280,
+            "loopMs": 220,
+            "exitMs": 340
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ]
+    },
+    {
+      "id": {
+        "category": "Reaction",
+        "action": "Tap",
+        "variant": "Shy"
+      },
+      "label": "Shy reaction",
+      "description": "Look aside and lower the head",
+      "tags": [
+        "REACTION"
+      ],
+      "expression": "shy",
+      "cooldownMs": 3000,
+      "bindings": [
+        {
+          "type": "layered",
+          "pose": "SHY",
+          "timing": {
+            "enterMs": 180,
+            "loopMs": 440,
+            "exitMs": 280
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ]
+    }
+  ]
+}

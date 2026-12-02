@@ -1,8 +1,10 @@
 package com.example.androidmaiden.di
 
+import com.example.androidmaiden.domain.character.CharacterActionCatalog
 import com.example.androidmaiden.domain.model.PlatformCapabilities
 import com.example.androidmaiden.domain.service.UnsupportedTodoReminderScheduler
 import com.example.androidmaiden.presentation.ui.components.NavigationViewModel
+import com.example.androidmaiden.presentation.ui.features.character.BundledCharacterActionCatalog
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.FileClearViewModel
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.FileOrganizeViewModel
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.FileScannerViewModel
@@ -19,6 +21,7 @@ import org.koin.dsl.module
 
 /** Dependency injection bindings for presentation ViewModels. */
 internal val presentationModule = module {
+    single<CharacterActionCatalog> { BundledCharacterActionCatalog() }
     factory { PersistentFileViewModel(get(), get()) }
     factory { UsbTransferViewModel(get()) }
     factory { NavigationViewModel(getOrNull<PlatformCapabilities>() ?: PlatformCapabilities()) }
@@ -26,10 +29,10 @@ internal val presentationModule = module {
     factory { FileOrganizeViewModel(get()) }
     factory { FileClearViewModel(get()) }
     factory { TodoViewModel(get(), get(), get(), getOrNull() ?: UnsupportedTodoReminderScheduler) }
-    factory { CharacterInteractionViewModel(get(), get(), get(), get(), getOrNull(), getOrNull(), get()) } // Pass ChatRepository
+    factory { CharacterInteractionViewModel(get(), get(), get(), get(), getOrNull(), getOrNull(), get(), get()) }
     factory { AdvancedLlmSettingsViewModel(get(), get(), get()) }
     factory { LocalModelViewModel(getOrNull(), getOrNull(), getOrNull(), get(), getOrNull()) }
-    factory { ThemeMatchingViewModel(get()) }
+    factory { ThemeMatchingViewModel(get(), get()) }
     factory { HardwareViewModel(get(), getOrNull(), getOrNull(), get()) }
     single { SettingsViewModel(get()) }
 }

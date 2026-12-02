@@ -1,89 +1,95 @@
 package com.example.androidmaiden.presentation.ui.screens.themeMatching
 
-import com.example.androidmaiden.domain.themematching.model.*
-import com.example.androidmaiden.domain.themematching.repository.ThemeMatchingRepository
+import androidx.lifecycle.viewModelScope
+import com.example.androidmaiden.data.repository.SettingsRepository
+import com.example.androidmaiden.domain.character.ActionId
+import com.example.androidmaiden.domain.character.AnimationDirector
+import com.example.androidmaiden.domain.character.BoundAction
+import com.example.androidmaiden.domain.character.CharacterActionCatalog
+import com.example.androidmaiden.domain.character.CharacterInput
+import com.example.androidmaiden.domain.character.RendererBinding
+import com.example.androidmaiden.domain.character.characterBackend
+import com.example.androidmaiden.domain.model.AvatarArtStyle
+import com.example.androidmaiden.domain.model.PixelArtClips
+import com.example.androidmaiden.domain.themematching.model.CharacterStats
 import com.example.androidmaiden.presentation.viewmodel.BaseViewModel
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
-/**
- * Data class representing the UI state of the Theme Matching screen.
- */
 data class ThemeMatchingUiState(
-    val activeAction: CharacterAction = CharacterAction.IDLE,
-    val speedScale: Float = 1.0f,
+    val activeAction: ActionId = ActionId.Idle,
+    val speedScale: Float = 1f,
     val isPlaying: Boolean = true,
     val selectedTableTab: Int = 0,
     val showGuide: Boolean = true,
-    val actions: List<CharacterAction> = emptyList(),
+    val actions: List<BoundAction> = emptyList(),
     val stats: List<CharacterStats> = emptyList(),
-    val configs: List<AnimationConfig> = emptyList()
+    val artStyle: AvatarArtStyle = AvatarArtStyle.PIXEL_ART
 )
 
-/**
- * ViewModel responsible for managing and driving the UI state of the Theme Matching feature.
- */
 class ThemeMatchingViewModel(
-    private val repository: ThemeMatchingRepository
+    catalog: CharacterActionCatalog,
+    private val settingsRepository: SettingsRepository
 ) : BaseViewModel() {
-
-    private val _uiState = MutableStateFlow(ThemeMatchingUiState())
-    val uiState: StateFlow<ThemeMatchingUiState> = _uiState.asStateFlow()
+    val animation = AnimationDirector(viewModelScope, preview = true)
+    private val mutableState = MutableStateFlow(ThemeMatchingUiState())
+    val uiState: StateFlow<ThemeMatchingUiState> = mutableState.asStateFlow()
 
     init {
-        loadInitialData()
+        viewModelScope.launch { animation.submit(CharacterInput.SetRegistry(catalog.load())) }
+        combine(settingsRepository.avatarArtStyle.distinctUntilChanged(), animation.registry) { style, registry ->
+            style to registry?.actions(style.characterBackend).orEmpty()
+        }.onEach { (style, actions) ->
+            val stats = if (style.usesIllustrationRig) {
+                listOf(
+                    CharacterStats("Actions", actions.size.toString(), "Illustration"),
+                    CharacterStats("Motion", "Layered", "Pointer-following parallax")
+                )
+            } else {
+                listOf(
+                    CharacterStats("Actions", actions.size.toString(), "Pixel Maid"),
+                    CharacterStats("Frames", actions.sumOf {
+                        (it.binding as? RendererBinding.PixelAtlas)?.let { atlas -> PixelArtClips[atlas.atlas].frameCount } ?: 0
+                    }.toString(), "Across all clips")
+                )
+            }
+            mutableState.update { state ->
+                state.copy(
+                    artStyle = style,
+                    actions = actions,
+                    stats = stats,
+                    activeAction = state.activeAction.takeIf { selected -> actions.any { it.id == selected } } ?: ActionId.Idle
+                )
+            }
+        }.launchIn(viewModelScope)
     }
 
-    /**
-     * Loads the initial domain lists from the repository.
-     */
-    private fun loadInitialData() {
-        val actions = repository.getCharacterActions()
-        val stats = repository.getCharacterStats()
-        val configs = repository.getAnimationConfigs()
-        _uiState.update {
-            it.copy(
-                actions = actions,
-                stats = stats,
-                configs = configs
-            )
+    fun selectArtStyle(style: AvatarArtStyle) {
+        viewModelScope.launch { settingsRepository.saveAvatarArtStyle(style) }
+    }
+
+    fun selectAction(action: ActionId) {
+        if (uiState.value.actions.none { it.id == action }) return
+        mutableState.update { it.copy(activeAction = action) }
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            animation.submit(CharacterInput.Select(action, loop = true))
         }
     }
 
-    /**
-     * Selects active character action.
-     */
-    fun selectAction(action: CharacterAction) {
-        _uiState.update { it.copy(activeAction = action) }
-    }
-
-    /**
-     * Updates the speed scale multiplier.
-     */
     fun updateSpeedScale(speed: Float) {
-        _uiState.update { it.copy(speedScale = speed) }
+        mutableState.update { it.copy(speedScale = speed) }
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) { animation.submit(CharacterInput.Speed(speed)) }
     }
 
-    /**
-     * Toggles whether the animation playback is playing or paused.
-     */
-    fun togglePlayback() {
-        _uiState.update { it.copy(isPlaying = !it.isPlaying) }
-    }
-
-    /**
-     * Selects active table tab.
-     */
-    fun selectTableTab(tab: Int) {
-        _uiState.update { it.copy(selectedTableTab = tab) }
-    }
-
-    /**
-     * Toggles whether the animation concept guide card is expanded.
-     */
-    fun toggleGuide() {
-        _uiState.update { it.copy(showGuide = !it.showGuide) }
-    }
+    fun togglePlayback() = mutableState.update { it.copy(isPlaying = !it.isPlaying) }
+    fun selectTableTab(tab: Int) = mutableState.update { it.copy(selectedTableTab = tab) }
+    fun toggleGuide() = mutableState.update { it.copy(showGuide = !it.showGuide) }
 }

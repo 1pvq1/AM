@@ -12,6 +12,7 @@ Welcome to the internal documentation for **AndroidMaiden**. This folder contain
 ### 🏗️ Feature Designs
 *   **[Task Management Development Plan](Todo_Development_Plan.md)** — Android workflows, Room upgrades, reminder behavior, and release verification.
 *   **[Character Chat Design](CharacterChatDesign.md)**: Deep dive into the chat system, view modes (Regular vs. Virtual), and LLM integration.
+*   **[GLB Avatar Architecture](Avatar3DArchitecture.md)** documents motion frames, diagnostics, rig bindings, and Filament compatibility.
 *   **[File Analysis Design](FileAnalysis_Design.md)**: Architecture for the file system analysis and organization features.
 *   **[Theme Refactoring Plan](ThemeRefactoringPlan.md)**: Strategy for implementing dynamic themes and Material You support.
 

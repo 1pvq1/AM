@@ -17,9 +17,12 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.androidmaiden.domain.themematching.model.CharacterAction
+import com.example.androidmaiden.domain.model.AvatarArtStyle
+import com.example.androidmaiden.domain.character.ActionId
+import com.example.androidmaiden.domain.character.BoundAction
+import com.example.androidmaiden.domain.character.RendererBinding
+import com.example.androidmaiden.domain.model.PixelArtClips
 import com.example.androidmaiden.domain.themematching.model.CharacterStats
-import com.example.androidmaiden.domain.themematching.model.AnimationConfig
 
 /**
  * Grid line color used for spreadsheet-style tables.
@@ -31,14 +34,16 @@ private val gridLineColor: Color
 /**
  * Style 1: Modern clean table with zebra striping and a prominent header.
  *
- * @param activeAction The currently selected CharacterAction to highlight.
- * @param configs The list of animation configurations retrieved from domain.
+ * @param activeAction The currently selected action ID to highlight.
+ * @param actions The available action bindings.
  */
 @Composable
 fun AnimationConfigTable(
-    activeAction: CharacterAction,
-    configs: List<AnimationConfig>
+    activeAction: ActionId,
+    actions: List<BoundAction>,
+    artStyle: AvatarArtStyle = AvatarArtStyle.PIXEL_ART
 ) {
+    val showFrameCount = artStyle == AvatarArtStyle.PIXEL_ART
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -53,14 +58,13 @@ fun AnimationConfigTable(
                 .padding(12.dp)
         ) {
             TableHeaderCell("Action", Modifier.weight(1f))
-            TableHeaderCell("Speed (ms)", Modifier.weight(1f))
-            TableHeaderCell("Loop", Modifier.weight(0.7f))
-            TableHeaderCell("Easing Style", Modifier.weight(1.3f))
+            TableHeaderCell("Enter / Loop / Exit (ms)", Modifier.weight(2f))
+            if (showFrameCount) TableHeaderCell("Frames", Modifier.weight(0.65f))
         }
 
         // Table Rows
-        configs.forEachIndexed { index, config ->
-            val isCurrent = config.action == activeAction
+        actions.forEachIndexed { index, action ->
+            val isCurrent = action.id == activeAction
             val backgroundColor = when {
                 isCurrent -> MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
                 index % 2 == 0 -> MaterialTheme.colorScheme.surface
@@ -88,16 +92,19 @@ fun AnimationConfigTable(
                         Spacer(Modifier.width(4.dp))
                     }
                     Text(
-                        text = config.action.label,
+                        text = action.variant.label,
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
                         color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
                     )
                 }
 
-                TableCell(config.speedMs, Modifier.weight(1f))
-                TableCell(if (config.isLoop) "Yes" else "No", Modifier.weight(0.7f))
-                TableCell(config.easingStyle, Modifier.weight(1.3f))
+                val timing = action.binding.timing
+                TableCell("${timing.enterMs} / ${timing.loopMs} / ${timing.exitMs}", Modifier.weight(2f))
+                if (showFrameCount) {
+                    val atlas = (action.binding as? RendererBinding.PixelAtlas)?.atlas
+                    TableCell(atlas?.let { PixelArtClips[it].frameCount.toString() } ?: "—", Modifier.weight(0.65f))
+                }
             }
         }
     }

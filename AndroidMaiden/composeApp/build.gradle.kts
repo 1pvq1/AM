@@ -150,22 +150,39 @@ val prepareUsbTransfer by tasks.registering(Exec::class) {
     inputs.file(script)
     inputs.dir("src/jvmMain/native/usb-transfer")
     inputs.property("libusbPrefix", providers.environmentVariable("LIBUSB_PREFIX").orElse(""))
-    outputs.dir(destination)
+    outputs.dir(destination.map { it.dir("usb-transfer") })
+    commandLine("/bin/bash", script, destination.get().asFile)
+}
+val prepareGlbViewer by tasks.registering(Exec::class) {
+    enabled = appleSilicon
+    val script = rootProject.file("scripts/build-glb-viewer.sh")
+    val destination = usbResourceDirectory.map { it.dir("macos-arm64") }
+    inputs.file(script)
+    inputs.dir("src/jvmMain/native/glb-viewer")
+    outputs.dir(destination.map { it.dir("glb-viewer") })
     commandLine("/bin/bash", script, destination.get().asFile)
 }
 tasks.matching { it.name == "prepareAppResources" }.configureEach {
-    dependsOn(prepareUsbTransfer)
+    dependsOn(prepareUsbTransfer, prepareGlbViewer)
+}
+tasks.matching { it.name == "run" }.configureEach {
+    dependsOn(prepareGlbViewer)
 }
 if (appleSilicon) {
-    val bundledHelper = layout.buildDirectory.file(
-        "compose/binaries/main/app/AndroidMaiden.app/Contents/app/resources/usb-transfer/bin/maiden-mtp"
+    val packagedResources = layout.buildDirectory.dir(
+        "compose/binaries/main/app/AndroidMaiden.app/Contents/app/resources"
     )
     tasks.matching { it.name == "createDistributable" }.configureEach {
         doLast {
             // jpackage copies app resources without the executable bit.
-            val helper = bundledHelper.get().asFile
+            val resources = packagedResources.get().asFile
+            val helper = resources.resolve("usb-transfer/bin/maiden-mtp")
             check(helper.isFile && helper.setExecutable(true, false)) {
                 "The packaged USB helper is missing or could not be made executable."
+            }
+            val viewer = resources.resolve("glb-viewer/AndroidMaiden 3D Viewer.app/Contents/MacOS/Maiden3DViewer")
+            check(viewer.isFile && viewer.setExecutable(true, false)) {
+                "The packaged GLB viewer is missing or could not be made executable."
             }
         }
     }

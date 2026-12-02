@@ -32,9 +32,14 @@ fun AppNavigationBarPreview() {
 @Composable
 fun AppNavigationBar(
     currentScreen: Screen,
-    onScreenSelected: (Screen) -> Unit
+    onScreenSelected: (Screen) -> Unit,
+    overAvatar: Boolean = false
 ) {
-    NavigationBar {
+    val color = NavigationBarDefaults.containerColor
+    NavigationBar(
+        containerColor = if (overAvatar) color.copy(alpha = 0.76f) else color,
+        contentColor = contentColorFor(color)
+    ) {
         NavigationBarItem(
             selected = currentScreen is Screen.Home,
             onClick = { onScreenSelected(Screen.Home) },
@@ -74,13 +79,16 @@ fun AppNavigationRail(
     onScreenSelected: (Screen) -> Unit,
     windowSizeClass: WindowSizeClass,
     onToggleLayout: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    overAvatar: Boolean = false
 ) {
     val isExpanded = windowSizeClass.widthCategory == WindowSizeCategory.Expanded
-    val railWidth = if (isExpanded) 200.dp else 80.dp
+    val color = NavigationRailDefaults.ContainerColor
 
     NavigationRail(
-        modifier = modifier.width(railWidth),
+        modifier = modifier.width(appNavigationRailWidth(windowSizeClass)),
+        containerColor = if (overAvatar) color.copy(alpha = 0.76f) else color,
+        contentColor = contentColorFor(color),
         header = {
             AppNavigationHeader(isExpanded = isExpanded, onToggleLayout = onToggleLayout)
         }
@@ -110,6 +118,9 @@ fun AppNavigationRail(
         )
     }
 }
+
+internal fun appNavigationRailWidth(windowSizeClass: WindowSizeClass) =
+    if (windowSizeClass.widthCategory == WindowSizeCategory.Expanded) 200.dp else 80.dp
 
 /** Displays the app branding and the layout toggle in either rail width. */
 @Composable

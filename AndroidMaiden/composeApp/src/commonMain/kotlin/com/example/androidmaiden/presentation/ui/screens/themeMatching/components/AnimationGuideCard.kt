@@ -11,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.androidmaiden.domain.model.AvatarArtStyle
 import com.example.androidmaiden.presentation.ui.theme.AppTheme
 import org.jetbrains.compose.ui.tooling.preview.Preview
 
@@ -23,8 +24,10 @@ import org.jetbrains.compose.ui.tooling.preview.Preview
 @Composable
 fun AnimationGuideCard(
     expanded: Boolean,
-    onToggle: () -> Unit
+    onToggle: () -> Unit,
+    artStyle: AvatarArtStyle = AvatarArtStyle.PIXEL_ART
 ) {
+    val detailed = artStyle.usesIllustrationRig
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
@@ -46,7 +49,11 @@ fun AnimationGuideCard(
                     )
                     Spacer(Modifier.width(12.dp))
                     Text(
-                        text = "Pixel Art Animation Guide",
+                        text = when (artStyle) {
+                            AvatarArtStyle.DETAILED_SVG -> "SVG Animation Guide"
+                            AvatarArtStyle.DETAILED_25D -> "2.5D Animation Guide"
+                            AvatarArtStyle.PIXEL_ART -> "Pixel Art Animation Guide"
+                        },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -65,25 +72,20 @@ fun AnimationGuideCard(
                 ) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     Text(
-                        text = "Creating pixel art animations in Jetpack Compose relies on standard coordinate space transforms applied periodically. To maintain the sharp, pixelated feel, observe the following rules:",
+                        text = if (detailed) {
+                            "Move the pointer to steer the character's gaze. Click the character to interact, or open the zoom slider to see the upper body up close."
+                        } else {
+                            "Each action plays a sequence of drawn poses. The preview keeps the pixels sharp and aligns the frames to the same ground line."
+                        },
                         style = MaterialTheme.typography.bodyMedium
                     )
-
                     GuideBulletPoint(
-                        title = "1. Stepped Interpolation (Stepping)",
-                        desc = "Avoid fluid, continuous anti-aliased changes. Use stepped intervals or math rounding (e.g. coerce floats to steps of 4px) to ensure pixels stay strictly aligned on the canvas grid."
+                        title = "Playback",
+                        desc = "Choose an action to start its loop. Pause holds the current pose, and the speed slider changes the rate from that point."
                     )
                     GuideBulletPoint(
-                        title = "2. Squash & Stretch",
-                        desc = "Add dynamism by momentarily squishing characters down (scaleY decreases, scaleX increases) right before a jump or upon landing, and stretching them (scaleY increases, scaleX decreases) while mid-air."
-                    )
-                    GuideBulletPoint(
-                        title = "3. Bobbing & Pivots",
-                        desc = "Establish organic movement. Bobbing (vertical translations) conveys weight. Rotating around pivots (e.g., foot coordinates instead of center) mimics real joint rotations."
-                    )
-                    GuideBulletPoint(
-                        title = "4. Secondary Elements",
-                        desc = "Enhance readability. Supplement sprite translation with secondary particles, like dust clouds during running, Zzz's when sleeping, or sweat drops for heavy actions."
+                        title = "Timing",
+                        desc = "The timing table shows the entry, loop, and exit segments at 100% speed."
                     )
                 }
             }

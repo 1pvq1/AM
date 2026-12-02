@@ -1,5 +1,7 @@
 package com.example.androidmaiden.presentation.ui.screens.interaction.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -7,7 +9,9 @@ import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
@@ -16,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,18 +59,33 @@ fun ChatInput(
     modelLabels: Map<String, String> = emptyMap(),
     composerPresets: List<PromptPreset> = emptyList()
 ) {
+    val colors = MaterialTheme.colorScheme
+    var fieldFocused by remember { mutableStateOf(false) }
+    val background = if (useTransparentStyle) {
+        val target = if (fieldFocused) colors.surfaceContainerHighest.copy(alpha = 0.97f)
+        else colors.surfaceContainerHigh.copy(alpha = 0.72f)
+        val animated by animateColorAsState(target, tween(150), label = "Composer background")
+        animated
+    } else {
+        colors.surface
+    }
     Surface(
         tonalElevation = if (useTransparentStyle) 0.dp else 3.dp,
-        shape = MaterialTheme.shapes.medium,
-        color = if (useTransparentStyle) Color.Transparent else MaterialTheme.colorScheme.surface
+        shape = if (useTransparentStyle) MaterialTheme.shapes.large else MaterialTheme.shapes.medium,
+        color = background,
+        contentColor = colors.onSurface
     ) {
-        Column {
+        Column(if (useTransparentStyle) Modifier.verticalScroll(rememberScrollState()) else Modifier) {
             generationError?.let {
-                Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
+                val errorBounds = if (useTransparentStyle) {
+                    Modifier.heightIn(max = 48.dp).verticalScroll(rememberScrollState()).padding(top = 8.dp)
+                } else Modifier
+                Text(it, color = colors.error, modifier = errorBounds.padding(horizontal = 16.dp))
             }
             MsgInputArea(
                 text, onTextChange, useTransparentStyle, onSendMessage, isSending, onStopMessage,
-                composerPresets
+                composerPresets,
+                onFocusChange = { fieldFocused = it }
             )
 
             ModelConfigBar(
@@ -82,7 +102,8 @@ fun ChatInput(
                 availableModels,
                 onModelSelect,
                 tokenUsage,
-                modelLabels
+                modelLabels,
+                compactStatus = useTransparentStyle
             )
         }
     }
@@ -104,7 +125,8 @@ private fun ModelConfigBar(
     availableModels: List<String>,
     onModelSelect: (String) -> Unit,
     tokenUsage: Float,
-    modelLabels: Map<String, String>
+    modelLabels: Map<String, String>,
+    compactStatus: Boolean
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
@@ -155,7 +177,10 @@ private fun ModelConfigBar(
             Text(
                 text = "Local Host Connected",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.tertiary
+                color = MaterialTheme.colorScheme.tertiary,
+                modifier = if (compactStatus) Modifier.weight(1f, fill = false) else Modifier,
+                maxLines = if (compactStatus) 1 else Int.MAX_VALUE,
+                overflow = if (compactStatus) TextOverflow.Ellipsis else TextOverflow.Clip
             )
         }
 
@@ -175,7 +200,8 @@ private fun MsgInputArea(
     onSendMessage: () -> Unit,
     isSending: Boolean,
     onStopMessage: () -> Unit,
-    composerPresets: List<PromptPreset>
+    composerPresets: List<PromptPreset>,
+    onFocusChange: (Boolean) -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -190,15 +216,14 @@ private fun MsgInputArea(
             value = text,
             onValueChange = onTextChange,
             label = { Text(stringResource(id = "message_input_label")) },
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).then(
+                if (useTransparentStyle) Modifier.onFocusChanged { onFocusChange(it.isFocused) } else Modifier
+            ),
+            maxLines = if (useTransparentStyle) 3 else Int.MAX_VALUE,
             colors = if (useTransparentStyle) {
-                TextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.2f),
-                    disabledContainerColor = Color.Transparent,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                    disabledIndicatorColor = Color.Transparent
+                OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
                 )
             } else {
                 TextFieldDefaults.colors()

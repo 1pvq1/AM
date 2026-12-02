@@ -9,7 +9,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.data.local.ChatSession
 import com.example.androidmaiden.data.network.LlmProvider
+import com.example.androidmaiden.domain.character.AnimationDirector
 import com.example.androidmaiden.domain.model.*
+import com.example.androidmaiden.presentation.ui.screens.interaction.components.ModelDrivenAvatarActions
 import com.example.androidmaiden.domain.model.ChatViewMode
 import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.presentation.ui.screens.pages.AppBarType
@@ -61,104 +63,124 @@ fun CharacterInteractionContent(
     composerPresets: List<PromptPreset> = emptyList(),
     tokenUsage: Float,
     modifier: Modifier = Modifier,
-    avatarState: AvatarChatState = AvatarChatState()
+    animation: AnimationDirector? = null,
+    modelDrivenActions: ModelDrivenAvatarActions? = null,
+    defaultAvatarArtStyle: AvatarArtStyle = AvatarArtStyle.PIXEL_ART,
+    avatarArtStyleOverride: AvatarArtStyle? = null,
+    onAvatarArtStyleChange: (AvatarArtStyle?) -> Unit = {},
+    appContentPadding: PaddingValues = PaddingValues(0.dp)
 ) {
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
-    val content = @Composable {
-        BasePage(
-            title = stringResource(id = "character_interaction"),
-            appBarType = AppBarType.SMALL,
-            scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(),
-            actions = {
-                if (useDrawer) {
-                    IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                        Icon(imageVector = Icons.Default.History, contentDescription = "Chat History")
-                    }
+    val virtual = viewMode == ChatViewMode.VIRTUAL
+    val portraitBackdrop = virtual && (avatarArtStyleOverride ?: defaultAvatarArtStyle).usesIllustrationRig
+    val showHistoryDrawer = useDrawer || virtual
+    val toolbarActions = @Composable {
+        if (showHistoryDrawer) {
+            IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                Icon(imageVector = Icons.Default.History, contentDescription = "Chat History")
+            }
+        }
+        IconButton(onClick = onFullScreenToggle) {
+            Icon(
+                imageVector = if (isFullScreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                contentDescription = if (virtual && isFullScreen) {
+                    stringResource(id = "chat_exit_full_screen")
+                } else {
+                    "Full Screen"
                 }
-                IconButton(onClick = onFullScreenToggle) {
-                    Icon(
-                        imageVector = if (isFullScreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
-                        contentDescription = "Full Screen"
-                    )
-                }
-                IconButton(onClick = {
-                    val newMode = if (viewMode == ChatViewMode.REGULAR) ChatViewMode.VIRTUAL else ChatViewMode.REGULAR
-                    onViewModeChange(newMode)
-                }) {
-                    Icon(
-                        imageVector = if (viewMode == ChatViewMode.REGULAR) Icons.Default.Person else Icons.Default.Forum,
-                        contentDescription = stringResource(id = "switch_view")
-                    )
-                }
-            },
-            modifier = modifier
-        ) { paddingValues ->
-            Box(modifier = Modifier.fillMaxSize().padding(paddingValues)) {
-                when (viewMode) {
-                    ChatViewMode.REGULAR -> RegularChatView(
-                        modifier = Modifier.fillMaxSize(),
-                        chatHistory = chatHistory,
-                        isSending = isSending,
-                        text = text,
-                        onTextChange = onTextChange,
-                        onSendMessage = onSendMessage,
-                        selectedProvider = selectedProvider,
-                        onProviderClick = onProviderClick,
-                        showProviderPicker = showProviderPicker,
-                        availableProviders = availableProviders,
-                        onProviderSelect = onProviderSelect,
-                        onDismissPicker = onDismissPicker,
-                        selectedModel = selectedModel,
-                        availableModels = availableModels,
-                        onModelSelect = onModelSelect,
-                        showModelPicker = showModelPicker,
-                        onModelClick = onModelClick,
-                        onDismissModelPicker = onDismissModelPicker,
-                        onStopMessage = onStopMessage,
-                        generationError = generationError,
-                        modelLabels = modelLabels,
-                        composerPresets = composerPresets,
-                        tokenUsage = tokenUsage
-                    )
+            )
+        }
+        IconButton(onClick = { onViewModeChange(if (virtual) ChatViewMode.REGULAR else ChatViewMode.VIRTUAL) }) {
+            Icon(
+                imageVector = if (virtual) Icons.Default.Forum else Icons.Default.Person,
+                contentDescription = stringResource(id = "switch_view")
+            )
+        }
+    }
 
-                    ChatViewMode.VIRTUAL -> VirtualChatView(
-                        modifier = Modifier.fillMaxSize(),
-                        chatHistory = chatHistory,
-                        isSending = isSending,
-                        avatarState = avatarState,
-                        text = text,
-                        onTextChange = onTextChange,
-                        onSendMessage = onSendMessage,
-                        selectedProvider = selectedProvider,
-                        onProviderClick = onProviderClick,
-                        showProviderPicker = showProviderPicker,
-                        availableProviders = availableProviders,
-                        onProviderSelect = onProviderSelect,
-                        onDismissPicker = onDismissPicker,
-                        selectedModel = selectedModel,
-                        availableModels = availableModels,
-                        onModelSelect = onModelSelect,
-                        showModelPicker = showModelPicker,
-                        onModelClick = onModelClick,
-                        onDismissModelPicker = onDismissModelPicker,
-                        onStopMessage = onStopMessage,
-                        generationError = generationError,
-                        modelLabels = modelLabels,
-                        composerPresets = composerPresets,
-                        tokenUsage = tokenUsage
-                    )
-                }
+    val content = @Composable {
+        if (virtual) {
+            VirtualChatView(
+                modifier = modifier.fillMaxSize(),
+                appContentPadding = appContentPadding,
+                toolbarActions = { toolbarActions() },
+                chatHistory = chatHistory,
+                isSending = isSending,
+                animation = animation,
+                modelDrivenActions = modelDrivenActions,
+                defaultAvatarArtStyle = defaultAvatarArtStyle,
+                avatarArtStyleOverride = avatarArtStyleOverride,
+                onAvatarArtStyleChange = onAvatarArtStyleChange,
+                sessionId = selectedSessionId,
+                text = text,
+                onTextChange = onTextChange,
+                onSendMessage = onSendMessage,
+                selectedProvider = selectedProvider,
+                onProviderClick = onProviderClick,
+                showProviderPicker = showProviderPicker,
+                availableProviders = availableProviders,
+                onProviderSelect = onProviderSelect,
+                onDismissPicker = onDismissPicker,
+                selectedModel = selectedModel,
+                availableModels = availableModels,
+                onModelSelect = onModelSelect,
+                showModelPicker = showModelPicker,
+                onModelClick = onModelClick,
+                onDismissModelPicker = onDismissModelPicker,
+                onStopMessage = onStopMessage,
+                generationError = generationError,
+                modelLabels = modelLabels,
+                composerPresets = composerPresets,
+                tokenUsage = tokenUsage
+            )
+        } else {
+            BasePage(
+                title = stringResource(id = "character_interaction"),
+                appBarType = AppBarType.SMALL,
+                scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(),
+                actions = { toolbarActions() },
+                modifier = modifier
+            ) { paddingValues ->
+                RegularChatView(
+                    modifier = Modifier.fillMaxSize().padding(paddingValues),
+                    chatHistory = chatHistory,
+                    isSending = isSending,
+                    text = text,
+                    onTextChange = onTextChange,
+                    onSendMessage = onSendMessage,
+                    selectedProvider = selectedProvider,
+                    onProviderClick = onProviderClick,
+                    showProviderPicker = showProviderPicker,
+                    availableProviders = availableProviders,
+                    onProviderSelect = onProviderSelect,
+                    onDismissPicker = onDismissPicker,
+                    selectedModel = selectedModel,
+                    availableModels = availableModels,
+                    onModelSelect = onModelSelect,
+                    showModelPicker = showModelPicker,
+                    onModelClick = onModelClick,
+                    onDismissModelPicker = onDismissModelPicker,
+                    onStopMessage = onStopMessage,
+                    generationError = generationError,
+                    modelLabels = modelLabels,
+                    composerPresets = composerPresets,
+                    tokenUsage = tokenUsage
+                )
             }
         }
     }
 
-    if (useDrawer) {
+    if (showHistoryDrawer) {
         ModalNavigationDrawer(
             drawerState = drawerState,
+            gesturesEnabled = !virtual || drawerState.isOpen,
             drawerContent = {
-                ModalDrawerSheet {
+                ModalDrawerSheet(
+                    modifier = if (portraitBackdrop) Modifier.padding(appContentPadding) else Modifier,
+                    windowInsets = if (portraitBackdrop) WindowInsets(0) else DrawerDefaults.windowInsets
+                ) {
                     ChatHistoryDrawerContent(
                         allSessions = allSessions,
                         selectedSessionId = selectedSessionId,

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src amviewer://local 'unsafe-inline'; style-src amviewer://local; connect-src amviewer://local blob: data:; img-src amviewer://local blob: data:">
+<title>AndroidMaiden 3D Viewer</title>
+<link rel="stylesheet" href="./viewer.css">
+<script type="importmap">
+{"imports":{"three":"./vendor/three/build/three.module.min.js"}}
+</script>
+<script type="module" src="./viewer.js"></script>
+<body>
+  <aside>
+    <header>
+      <h1>3D Models</h1>
+      <p id="folder">Local library</p>
+    </header>
+    <div class="library-actions">
+      <button id="choose">Choose folder</button>
+      <button id="refresh">Refresh</button>
+    </div>
+    <p id="library-status" role="status"></p>
+    <nav id="models" aria-label="Models"></nav>
+  </aside>
+  <main>
+    <header class="model-heading">
+      <h2 id="model-title">Model preview</h2>
+      <span id="model-type" class="kind" hidden></span>
+    </header>
+    <div id="stage" aria-label="3D model viewport" tabindex="0">
+      <p id="status" role="status">Starting the 3D renderer…</p>
+      <output id="transform" hidden></output>
+    </div>
+    <div class="toolbar" aria-label="View controls">
+      <div class="modes" aria-label="Drag mode">
+        <button id="orbit" aria-pressed="true">Orbit</button>
+        <button id="move" aria-pressed="false">Move model</button>
+      </div>
+      <button id="left" aria-label="Rotate left">↶</button>
+      <button id="right" aria-label="Rotate right">↷</button>
+      <button id="out" aria-label="Zoom out">−</button>
+      <button id="in" aria-label="Zoom in">+</button>
+      <button id="reset">Reset view</button>
+    </div>
+    <section id="rig" aria-label="Rig controls" hidden>
+      <div id="animation" class="toolbar">
+        <button id="play">Play</button>
+        <label>Clip <select id="clip"></select></label>
+        <label>Speed <select id="speed"><option value="0.25">¼×</option><option value="0.5">½×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label>
+        <label class="seek">Time <input id="time" type="range" min="0" value="0" step="0.001"><output id="time-label">0.00 s</output></label>
+      </div>
+      <button id="nod" hidden>Nod</button>
+      <span id="rig-status" role="status"></span>
+    </section>
+  </main>
+</body>
+</html>

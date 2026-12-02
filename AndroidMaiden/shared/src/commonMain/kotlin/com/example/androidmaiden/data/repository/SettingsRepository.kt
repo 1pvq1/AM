@@ -31,6 +31,8 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
 
         // Appearance
         val APP_ICON = stringPreferencesKey("app_icon")
+        val MODEL_DRIVEN_ACTIONS = booleanPreferencesKey("model_driven_avatar_actions")
+        val AVATAR_ART_STYLE = stringPreferencesKey("avatar_art_style")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val THEME_TYPE = stringPreferencesKey("theme_type")
         val USE_DYNAMIC_COLOR = booleanPreferencesKey("use_dynamic_color")
@@ -78,6 +80,12 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     /** Restores the icon selected in Appearance settings. */
     val appIcon = dataStore.data.map { preferences ->
         AppIcon.entries.firstOrNull { it.name == preferences[Keys.APP_ICON] } ?: AppIcon.ORIGINAL
+    }
+
+    val modelDrivenAvatarActions: Flow<Boolean> = dataStore.data.map { it[Keys.MODEL_DRIVEN_ACTIONS] ?: false }
+
+    val avatarArtStyle: Flow<AvatarArtStyle> = dataStore.data.map {
+        AvatarArtStyle.fromPreference(it[Keys.AVATAR_ART_STYLE])
     }
 
     // Appearance Settings
@@ -157,6 +165,11 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
 
     /** Persists the selected bundled icon. */
     suspend fun saveAppIcon(icon: AppIcon) = dataStore.edit { it[Keys.APP_ICON] = icon.name }
+    suspend fun saveModelDrivenAvatarActions(enabled: Boolean) =
+        dataStore.edit { it[Keys.MODEL_DRIVEN_ACTIONS] = enabled }
+
+    suspend fun saveAvatarArtStyle(style: AvatarArtStyle) =
+        dataStore.edit { it[Keys.AVATAR_ART_STYLE] = style.preferenceId }
 
     suspend fun saveThemeMode(mode: ThemeMode) = dataStore.edit { it[Keys.THEME_MODE] = mode.name }
     suspend fun saveThemeType(type: AppThemeType) = dataStore.edit { it[Keys.THEME_TYPE] = type.name }

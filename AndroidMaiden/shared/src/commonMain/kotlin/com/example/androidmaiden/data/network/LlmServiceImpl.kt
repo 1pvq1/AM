@@ -3,6 +3,7 @@ package com.example.androidmaiden.data.network
 import io.ktor.client.*
 import kotlinx.coroutines.flow.*
 import com.example.androidmaiden.data.repository.SettingsRepository
+import com.example.androidmaiden.domain.character.CharacterToolSession
 import com.example.androidmaiden.domain.model.ChatMessage
 import com.example.androidmaiden.domain.repository.LocalModelRepository
 import com.example.androidmaiden.domain.service.*
@@ -49,6 +50,21 @@ class LlmServiceImpl(
             else -> {
                 emitAll(generateGeminiStream(prompt, history, apiKey))
             }
+        }
+    }
+
+    override fun generateTurn(
+        prompt: String,
+        history: List<ChatMessage>,
+        tools: CharacterToolSession
+    ): Flow<LlmTurnEvent> = flow {
+        if (settingsRepository.selectedProviderId.first() != "local" || tools.offeredIntents.isEmpty()) {
+            emitAll(generateContentStream(prompt, history).map { LlmTurnEvent.TextDelta(it) })
+        } else {
+            val address = hostResolver.resolve(settingsRepository.localLlmAddress.first())
+            val model = settingsRepository.selectedModel.first() ?: "local-model"
+            val key = settingsRepository.localApiKey.first()
+            emitAll(streamOpenAiTurn(prompt, history, address, model, key, tools))
         }
     }
 

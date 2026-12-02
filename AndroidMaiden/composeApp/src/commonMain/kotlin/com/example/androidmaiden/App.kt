@@ -3,7 +3,9 @@ package com.example.androidmaiden
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import coil3.compose.setSingletonImageLoaderFactory
 import com.example.androidmaiden.domain.model.*
 import com.example.androidmaiden.presentation.ui.components.NavigationViewModel
@@ -78,43 +80,73 @@ fun App(taskToOpen: Long? = null, canChangeAppIcon: Boolean = false, onTaskOpene
                 useDynamicColor = useDynamicColor,
                 buttonDisplayStyle = buttonDisplayStyle
             ) {
-                val showNavigationRail = effectiveWindowSizeClass.widthCategory != WindowSizeCategory.Compact
-                
-                Row(modifier = Modifier.fillMaxSize()) {
-                    if (showNavigationRail && isNavigationBarVisible) {
-                        AppNavigationRail(
-                            currentScreen = currentScreen,
-                            onScreenSelected = { screen -> navViewModel.navigateTo(screen) },
-                            windowSizeClass = effectiveWindowSizeClass,
-                            onToggleLayout = {
-                                manualWidthCategory = if (effectiveWindowSizeClass.widthCategory == WindowSizeCategory.Expanded) {
-                                    WindowSizeCategory.Medium
-                                } else {
-                                    WindowSizeCategory.Expanded
+                val resolvedScreen = navViewModel.capabilities.resolve(currentScreen)
+                val chatViewModel = if (resolvedScreen is Screen.CharacterInteraction) {
+                    koinViewModel<CharacterInteractionViewModel>()
+                } else null
+                val defaultChatStyle = chatViewModel?.defaultAvatarArtStyle?.collectAsState()?.value
+                    ?: AvatarArtStyle.PIXEL_ART
+                val portraitBackdrop = chatViewModel?.viewMode == ChatViewMode.VIRTUAL &&
+                    (chatViewModel.avatarArtStyleOverride ?: defaultChatStyle).usesIllustrationRig
+                val railLayout = effectiveWindowSizeClass.widthCategory != WindowSizeCategory.Compact
+                val showRail = railLayout && isNavigationBarVisible
+                val rail: @Composable (Modifier) -> Unit = { modifier ->
+                    AppNavigationRail(
+                        currentScreen = currentScreen,
+                        onScreenSelected = { screen -> navViewModel.navigateTo(screen) },
+                        windowSizeClass = effectiveWindowSizeClass,
+                        modifier = modifier,
+                        overAvatar = portraitBackdrop,
+                        onToggleLayout = {
+                            manualWidthCategory = if (effectiveWindowSizeClass.widthCategory == WindowSizeCategory.Expanded) {
+                                WindowSizeCategory.Medium
+                            } else {
+                                WindowSizeCategory.Expanded
+                            }
+                        }
+                    )
+                }
+
+                Box(Modifier.fillMaxSize()) {
+                    Row(Modifier.fillMaxSize()) {
+                        if (showRail && !portraitBackdrop) rail(Modifier)
+
+                        Scaffold(
+                            bottomBar = {
+                                if (!railLayout && isNavigationBarVisible) {
+                                    AppNavigationBar(
+                                        currentScreen = currentScreen,
+                                        onScreenSelected = navViewModel::navigateTo,
+                                        overAvatar = portraitBackdrop
+                                    )
                                 }
                             }
-                        )
-                    }
-                    
-                    Scaffold(
-                        bottomBar = {
-                            if (!showNavigationRail && isNavigationBarVisible) {
-                                AppNavigationBar(
-                                    currentScreen = currentScreen,
-                                    onScreenSelected = { screen -> navViewModel.navigateTo(screen) }
+                        ) { innerPadding ->
+                            val direction = LocalLayoutDirection.current
+                            val controlsPadding = if (showRail && portraitBackdrop) {
+                                PaddingValues(
+                                    start = innerPadding.calculateStartPadding(direction) +
+                                        appNavigationRailWidth(effectiveWindowSizeClass),
+                                    top = innerPadding.calculateTopPadding(),
+                                    end = innerPadding.calculateEndPadding(direction),
+                                    bottom = innerPadding.calculateBottomPadding()
+                                )
+                            } else innerPadding
+                            val body = if (portraitBackdrop) Modifier else Modifier.padding(innerPadding)
+                            Box(Modifier.fillMaxSize().then(body)) {
+                                AppScreenContent(
+                                    currentScreen = resolvedScreen,
+                                    navViewModel = navViewModel,
+                                    appContentPadding = controlsPadding,
+                                    chatViewModel = chatViewModel,
+                                    defaultChatStyle = defaultChatStyle,
+                                    taskToOpen = taskToOpen,
+                                    onTaskOpened = onTaskOpened
                                 )
                             }
                         }
-                    ) { innerPadding ->
-                        Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-                            AppScreenContent(
-                                currentScreen = currentScreen,
-                                navViewModel = navViewModel,
-                                taskToOpen = taskToOpen,
-                                onTaskOpened = onTaskOpened
-                            )
-                        }
                     }
+                    if (showRail && portraitBackdrop) rail(Modifier.align(Alignment.TopStart))
                 }
             }
         }
@@ -127,10 +159,13 @@ fun App(taskToOpen: Long? = null, canChangeAppIcon: Boolean = false, onTaskOpene
 private fun AppScreenContent(
     currentScreen: Screen,
     navViewModel: NavigationViewModel,
+    appContentPadding: PaddingValues,
+    chatViewModel: CharacterInteractionViewModel?,
+    defaultChatStyle: AvatarArtStyle,
     taskToOpen: Long?,
     onTaskOpened: () -> Unit
 ) {
-    when (navViewModel.capabilities.resolve(currentScreen)) {
+    when (currentScreen) {
         is Screen.Home -> HomeScreen()
         is Screen.Settings -> SettingsScreen(
             onNavigateToAdvancedLlmSettings = {
@@ -183,6 +218,9 @@ private fun AppScreenContent(
         }
 
         is Screen.CharacterInteraction -> CharacterInteractionScreen(
+            appContentPadding = appContentPadding,
+            viewModel = requireNotNull(chatViewModel),
+            defaultAvatarArtStyle = defaultChatStyle,
             onFullScreenChange = { isFullScreen: Boolean ->
                 navViewModel.setNavigationBarVisible(!isFullScreen)
             }

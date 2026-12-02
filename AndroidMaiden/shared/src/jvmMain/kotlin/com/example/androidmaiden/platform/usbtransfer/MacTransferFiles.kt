@@ -10,10 +10,9 @@ import kotlin.io.path.*
 
 /** File operations shared by both Android USB transports. */
 internal class MacTransferFiles(private val helper: MtpHelperClient) {
-    /** Starts at Downloads when it exists and otherwise uses the Mac home directory. */
+    /** Starts at home so macOS requests protected-folder access only when the user opens one. */
     suspend fun localRoot(): UsbItem = withContext(Dispatchers.IO) {
-        val home = Path(System.getProperty("user.home"))
-        macFolder(home.resolve("Downloads").takeIf { Files.isDirectory(it) } ?: home)
+        macFolder(Path(System.getProperty("user.home")))
     }
 
     /** Opens a directory-only picker on the Swing event thread. */

@@ -6,6 +6,7 @@ import com.example.androidmaiden.core.experimental.time.TimeProvider
 import com.example.androidmaiden.domain.model.ChatViewMode
 import com.example.androidmaiden.domain.model.Sender
 import com.example.androidmaiden.data.network.*
+import com.example.androidmaiden.domain.character.*
 import com.example.androidmaiden.data.repository.*
 import com.example.androidmaiden.data.local.ChatSession
 import com.example.androidmaiden.domain.model.*
@@ -27,11 +28,33 @@ class CharacterInteractionViewModel(
     private val llmService: LlmService? = null,
     private val localModelRepository: LocalModelRepository? = null,
     private val localInference: LocalInferenceControls? = null,
-    profiles: LocalModelProfiles? = null
+    profiles: LocalModelProfiles? = null,
+    catalog: CharacterActionCatalog = CharacterActionCatalog { null }
 ) : BaseViewModel() {
     
+    val animation = AnimationDirector(viewModelScope)
+    val modelDrivenAvatarActions = settingsRepository.modelDrivenAvatarActions
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    init {
+        viewModelScope.launch { animation.submit(CharacterInput.SetRegistry(catalog.load())) }
+    }
+
     var currentSessionId by mutableStateOf("default-session")
         private set
+
+    val defaultAvatarArtStyle = settingsRepository.avatarArtStyle.distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AvatarArtStyle.PIXEL_ART)
+    private val avatarArtStyleOverrides = mutableStateMapOf<String, AvatarArtStyle>()
+    val avatarArtStyleOverride: AvatarArtStyle? get() = avatarArtStyleOverrides[currentSessionId]
+
+    fun setAvatarArtStyleOverride(style: AvatarArtStyle?) {
+        if (style == null) {
+            avatarArtStyleOverrides.remove(currentSessionId)
+        } else {
+            avatarArtStyleOverrides[currentSessionId] = style
+        }
+    }
     
     private val _allSessions = mutableStateListOf<ChatSession>()
     val allSessions: List<ChatSession> get() = _allSessions
@@ -60,6 +83,9 @@ class CharacterInteractionViewModel(
     private var streamingReply by mutableStateOf<String?>(null)
     private var generationJob: Job? = null
     private var replyCount = 0L
+    private var generation = 0L
+    private var avatarScene = 0L
+    private var virtualSceneAttached = false
     var generationError by mutableStateOf<String?>(null)
         private set
 
@@ -220,13 +246,17 @@ class CharacterInteractionViewModel(
         generationError = null
         val newId = "session_${timeProvider.nowMillis()}"
         currentSessionId = newId
+        postAnimation(CharacterInput.Reset)
     }
 
     /**
      * Selects an existing chat session.
      */
     fun onSessionSelect(session: ChatSession) {
-        if (currentSessionId != session.id) stopMessage()
+        if (currentSessionId != session.id) {
+            stopMessage()
+            postAnimation(CharacterInput.Reset)
+        }
         generationError = null
         currentSessionId = session.id
     }
@@ -235,9 +265,13 @@ class CharacterInteractionViewModel(
      * Deletes a chat session.
      */
     fun deleteSession(session: ChatSession) {
-        if (currentSessionId == session.id) stopMessage()
+        if (currentSessionId == session.id) {
+            stopMessage()
+            postAnimation(CharacterInput.Reset)
+        }
         viewModelScope.launch {
             chatRepository.deleteSession(session.id)
+            avatarArtStyleOverrides.remove(session.id)
             if (currentSessionId == session.id) {
                 currentSessionId = _allSessions.firstOrNull()?.id ?: "default-session"
             }
@@ -277,7 +311,40 @@ class CharacterInteractionViewModel(
      * Changes the current chat view mode.
      */
     fun onViewModeChange(newMode: ChatViewMode) {
+        if (newMode == viewMode) return
+        if (newMode != ChatViewMode.VIRTUAL) closeVirtualScene()
         viewMode = newMode
+    }
+
+    fun openVirtualScene() {
+        if (virtualSceneAttached) return
+        virtualSceneAttached = true
+        postAnimation(CharacterInput.Chat(avatarState.copy(replyId = null)))
+    }
+
+    fun closeVirtualScene() {
+        if (!virtualSceneAttached) return
+        virtualSceneAttached = false
+        ++avatarScene
+        postAnimation(CharacterInput.Reset)
+    }
+
+    fun setModelDrivenAvatarActions(enabled: Boolean) {
+        viewModelScope.launch { settingsRepository.saveModelDrivenAvatarActions(enabled) }
+    }
+
+    private fun postAnimation(input: CharacterInput) {
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) { animation.submit(input) }
+    }
+
+    private fun updateAvatarState(state: AvatarChatState) {
+        val newCue = avatarState.replyId != state.replyId
+        avatarState = state
+        if (viewMode == ChatViewMode.VIRTUAL && virtualSceneAttached) {
+            // Phase updates keep the director's cue, including when Virtual view was opened mid-turn.
+            if (newCue) postAnimation(CharacterInput.Chat(state))
+            else postAnimation(CharacterInput.Phase(state.phase))
+        }
     }
 
     /**
@@ -301,54 +368,87 @@ class CharacterInteractionViewModel(
         val service = llmService ?: return
         val userText = text
         val sessionId = currentSessionId
+        val turn = ++generation
+        val tools = visualToolsForTurn(turn, sessionId)
         text = ""
         generationError = null
         isSending = true
-        avatarState = AvatarChatState(phase = AvatarPhase.Thinking)
+        updateAvatarState(AvatarChatState(phase = AvatarPhase.Thinking))
 
-        // Enter the cleanup block before Stop or a session change can cancel this job.
         generationJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             val fullResponse = StringBuilder()
+            var visualActionAccepted = false
             try {
-                // Prepare history for LLM before saving the new user message.
                 val history = chatRepository.getMessagesForSession(sessionId).first()
-                // Save user message.
                 chatRepository.saveMessage(sessionId, userText, Sender.USER)
-                service.generateContentStream(userText, history).collect { chunk ->
+                val events = if (tools == null) {
+                    service.generateContentStream(userText, history).map { LlmTurnEvent.TextDelta(it) }
+                } else service.generateTurn(userText, history, tools)
+                events.collect { event ->
                     ensureActive()
-                    // Update UI in real time without modifying messages emitted by Room.
-                    fullResponse.append(chunk)
-                    streamingReply = fullResponse.toString()
-                    if (avatarState.phase == AvatarPhase.Thinking && chunk.isNotBlank()) {
-                        avatarState = AvatarChatState(AvatarPhase.Responding, ++replyCount)
+                    if (generation != turn || currentSessionId != sessionId) return@collect
+                    when (event) {
+                        is LlmTurnEvent.TextDelta -> {
+                            fullResponse.append(event.text)
+                            streamingReply = fullResponse.toString()
+                            if (avatarState.phase == AvatarPhase.Thinking && event.text.isNotBlank()) {
+                                updateAvatarState(AvatarChatState(AvatarPhase.Responding, ++replyCount))
+                            }
+                        }
+                        is LlmTurnEvent.ToolFinished -> {
+                            visualActionAccepted = visualActionAccepted ||
+                                event.result.status == CharacterToolStatus.ACCEPTED
+                        }
                     }
                 }
-                // Save the completed character response.
                 ensureActive()
-                check(fullResponse.isNotBlank()) { "The model returned an empty reply." }
-                chatRepository.saveMessage(sessionId, fullResponse.toString(), Sender.CHARACTER)
-                if (currentSessionId == sessionId) {
-                    updateChatHistory(chatRepository.getMessagesForSession(sessionId).first())
+                if (generation != turn || currentSessionId != sessionId) return@launch
+                check(fullResponse.isNotBlank() || visualActionAccepted) { "The model returned an empty reply." }
+                if (fullResponse.isNotBlank()) {
+                    chatRepository.saveMessage(sessionId, fullResponse.toString(), Sender.CHARACTER)
+                    if (currentSessionId == sessionId) {
+                        updateChatHistory(chatRepository.getMessagesForSession(sessionId).first())
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                if (currentSessionId == sessionId) {
+                if (generation == turn && currentSessionId == sessionId) {
                     generationError = error.message ?: "Could not generate a reply."
                 }
             } finally {
-                streamingReply = null
-                avatarState = avatarState.copy(phase = AvatarPhase.Idle)
-                isSending = false
+                if (generation == turn) {
+                    streamingReply = null
+                    updateAvatarState(avatarState.copy(phase = AvatarPhase.Idle))
+                    isSending = false
+                }
             }
         }
     }
 
+    private fun visualToolsForTurn(turn: Long, sessionId: String): CharacterToolSession? {
+        val scene = avatarScene
+        fun backend(): CharacterBackend? {
+            if (generation != turn || currentSessionId != sessionId || avatarScene != scene ||
+                viewMode != ChatViewMode.VIRTUAL || !virtualSceneAttached || !modelDrivenAvatarActions.value ||
+                selectedProvider?.type != LlmProviderType.LOCAL_LM_STUDIO) return null
+            return (avatarArtStyleOverride ?: defaultAvatarArtStyle.value).characterBackend
+        }
+        val registry = animation.registry.value ?: return null
+        val intents = CharacterAgentTools.supportedIntents(registry.actions(backend() ?: return null))
+        if (intents.isEmpty()) return null
+        return CharacterToolSession(intents, animation, ::backend)
+    }
+
     /** Cancels the live reply and leaves the saved user prompt in history. */
     fun stopMessage() {
-        streamingReply = null
-        avatarState = AvatarChatState()
+        ++generation
         generationJob?.cancel()
+        generationJob = null
+        isSending = false
+        streamingReply = null
+        updateAvatarState(AvatarChatState())
+        postAnimation(CharacterInput.StopReply)
     }
 
     /** Replaces the persisted message snapshot for the visible session. */

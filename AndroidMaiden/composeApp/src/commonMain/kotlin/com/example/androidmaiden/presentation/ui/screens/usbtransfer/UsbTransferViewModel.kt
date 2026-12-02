@@ -5,11 +5,24 @@ import com.example.androidmaiden.domain.usbtransfer.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
+/** The two layouts available independently in either file pane. */
+enum class UsbPaneLayout { LIST, GRID }
+
+/** Identifies items captured at the start of one in-window drag. */
+internal data class UsbDragCopy(
+    val side: UsbSide,
+    val folderId: String,
+    val deviceId: String,
+    val mode: UsbTransferMode,
+    val itemIds: Set<String>
+)
+
 /** A pane's open folders and selections, independent of the other side. */
 data class UsbPane(
     val path: List<UsbItem> = emptyList(),
     val files: List<UsbItem> = emptyList(),
-    val selected: Set<String> = emptySet()
+    val selected: Set<String> = emptySet(),
+    val layout: UsbPaneLayout = UsbPaneLayout.LIST
 ) {
     val folder: UsbItem? get() = path.lastOrNull()
 }
@@ -36,9 +49,21 @@ data class UsbTransferState(
     /** Reads a pane without exposing platform storage APIs. */
     fun pane(side: UsbSide): UsbPane = if (side == UsbSide.MAC) mac else android
 
-    /** Checks that the selected source and target are ready for a user-requested copy. */
-    fun canCopy(side: UsbSide): Boolean =
-        !busy && device != null && pane(side).selected.isNotEmpty() && pane(side.opposite()).folder != null
+    /** Checks that both panes are available for a copy operation. */
+    internal fun canTransfer(): Boolean = !busy && device != null && mac.folder != null && android.folder != null
+
+    /** Checks whether the copy button has a selection it can submit. */
+    fun canCopy(side: UsbSide): Boolean = canTransfer() && pane(side).selected.isNotEmpty()
+
+    /** Captures the selection if the drag starts on it, or just the dragged item otherwise. */
+    internal fun dragCopy(side: UsbSide, item: UsbItem): UsbDragCopy? {
+        if (!canTransfer()) return null
+        val pane = pane(side)
+        if (item !in pane.files) return null
+        val ids = if (item.id in pane.selected) pane.selected.toSet() else setOf(item.id)
+        return UsbDragCopy(side, checkNotNull(pane.folder).id, checkNotNull(device).id, mode, ids)
+    }
+
 }
 
 /** Coordinates browsing, USB sessions, and a single cancellable batch using the shared transfer port. */
@@ -165,16 +190,42 @@ class UsbTransferViewModel(private val gateway: UsbTransferGateway) : ViewModel(
         }
     }
 
+    /** Changes only the requested pane's layout and keeps its folder and selection. */
+    fun setLayout(side: UsbSide, layout: UsbPaneLayout) {
+        updatePane(side) { it.copy(layout = layout) }
+    }
+
     /** Copies the selected items into the folder currently open in the opposite pane. */
     fun copy(side: UsbSide) {
         val snapshot = state.value
         if (!snapshot.canCopy(side)) return
         val source = snapshot.pane(side)
         val destination = checkNotNull(snapshot.pane(side.opposite()).folder)
+        copyItems(side, source.files.filter { it.id in source.selected }, destination)
+    }
+
+    /** Accepts only a current, opposite-pane drop and optionally targets a visible child folder. */
+    internal fun copyDropped(drag: UsbDragCopy, targetSide: UsbSide, targetFolderId: String?) {
+        val snapshot = state.value
+        if (!snapshot.canTransfer() || targetSide != drag.side.opposite() ||
+            snapshot.device?.id != drag.deviceId || snapshot.mode != drag.mode) return
+        val source = snapshot.pane(drag.side)
+        if (source.folder?.id != drag.folderId) return
+        val items = source.files.filter { it.id in drag.itemIds }
+        if (items.isEmpty() || items.size != drag.itemIds.size) return
+        val target = snapshot.pane(targetSide)
+        val destination = if (targetFolderId == null) target.folder else {
+            target.files.firstOrNull { it.id == targetFolderId && it.isFolder }
+        }
+        destination?.let { copyItems(drag.side, items, it) }
+    }
+
+    /** Runs the same conflict review and batch reporting for buttons and drag-and-drop. */
+    private fun copyItems(side: UsbSide, items: List<UsbItem>, destination: UsbItem) {
         work(copying = true) {
             mutable.update { it.copy(report = null) }
             batch.copy(
-                side, source.files.filter { it.id in source.selected }, destination,
+                side, items, destination,
                 onConflict = ::review,
                 onProgress = { progress -> mutable.update { it.copy(progress = progress) } },
                 onReport = { report -> mutable.update { it.copy(report = report) } }
@@ -256,14 +307,19 @@ class UsbTransferViewModel(private val gateway: UsbTransferGateway) : ViewModel(
 
     /** Clears stale Android paths without losing the Mac folder or the batch report. */
     private fun clearPhone() {
-        mutable.update { it.copy(device = null, storages = emptyList(), android = UsbPane()) }
+        mutable.update { it.copy(device = null, storages = emptyList(), android = UsbPane(layout = it.android.layout)) }
     }
 
     /** Reads a folder before replacing the visible path. */
     private suspend fun browse(side: UsbSide, path: List<UsbItem>) {
         val files = gateway.children(side, path.last())
-        updatePane(side) { UsbPane(path, files.sortedWith(compareByDescending<UsbItem> { it.isFolder }
-            .thenBy { it.name.lowercase() })) }
+        val ordered = files.sortedWith(compareByDescending<UsbItem> { it.isFolder }.thenBy { it.name.lowercase() })
+        updatePane(side) { pane ->
+            val selected = if (pane.folder?.id == path.last().id) {
+                files.mapNotNullTo(mutableSetOf()) { it.id.takeIf(pane.selected::contains) }
+            } else emptySet()
+            pane.copy(path = path, files = ordered, selected = selected)
+        }
     }
 
     /** Refreshes the currently selected directory on one side. */
