@@ -79,8 +79,9 @@ private fun String.sha256(): String =
 private class NativeLiteRtRuntime(private val engine: Engine) : LiteRtRuntime {
     /** Uses the model's prompt template and supplies prior turns with their original roles. */
     override fun conversation(history: List<ChatMessage>, benchmark: Boolean, profile: LocalRequestProfile): LiteRtTurn {
-        val messages = history.map {
+        val messages = history.mapNotNull {
             when (it.sender) {
+                Sender.CONTEXT_BOUNDARY -> null
                 Sender.USER -> Message.user(it.message)
                 Sender.CHARACTER -> Message.model(it.message)
             }

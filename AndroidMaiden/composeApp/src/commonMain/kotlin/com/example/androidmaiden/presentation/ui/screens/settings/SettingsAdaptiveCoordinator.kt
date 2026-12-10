@@ -4,6 +4,8 @@ import androidx.compose.runtime.Composable
 import com.example.androidmaiden.presentation.ui.adaptive.*
 import com.example.androidmaiden.domain.model.AppThemeType
 import com.example.androidmaiden.domain.model.ButtonDisplayStyle
+import com.example.androidmaiden.presentation.ui.screens.settings.appearance.ChatDeveloperSettingsGroup
+import com.example.androidmaiden.presentation.ui.screens.settings.appearance.ChatPersonalizationSettingsGroup
 import com.example.androidmaiden.domain.model.ThemeMode
 import com.example.androidmaiden.presentation.ui.screens.settings.llm.AdvancedLlmSettingsUiState
 import com.example.androidmaiden.presentation.ui.theme.AppTheme
@@ -36,7 +38,9 @@ fun SettingsAdaptiveCoordinator(
     checkOnlineConnection: () -> Unit,
     checkLocalLlmConnection: () -> Unit,
     onNavigateToAdvancedLlmSettings: () -> Unit,
-    onNavigateToControlAppearance: () -> Unit = {}
+    onNavigateToControlAppearance: () -> Unit = {},
+    chatDisplayContent: @Composable () -> Unit = { ChatPersonalizationSettingsGroup() },
+    developerContent: @Composable () -> Unit = { ChatDeveloperSettingsGroup() }
 ) {
     val isWide = windowSizeClass.widthCategory != WindowSizeCategory.Compact
     
@@ -63,7 +67,9 @@ fun SettingsAdaptiveCoordinator(
         checkOnlineConnection = checkOnlineConnection,
         checkLocalLlmConnection = checkLocalLlmConnection,
         onNavigateToAdvancedLlmSettings = onNavigateToAdvancedLlmSettings,
-        onNavigateToControlAppearance = onNavigateToControlAppearance
+        onNavigateToControlAppearance = onNavigateToControlAppearance,
+        chatDisplayContent = chatDisplayContent,
+        developerContent = developerContent
     )
 }
 

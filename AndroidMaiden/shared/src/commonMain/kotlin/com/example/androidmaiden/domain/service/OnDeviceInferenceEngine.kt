@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.*
  * Abstracts low-level runtime engines (e.g., MediaPipe LLM Inference, TFLite) in platform-neutral domain code.
  */
 interface OnDeviceInferenceEngine {
+    val providesModelResponses: Boolean get() = true
+
 
     /**
      * Initializes the engine with the specified local model.

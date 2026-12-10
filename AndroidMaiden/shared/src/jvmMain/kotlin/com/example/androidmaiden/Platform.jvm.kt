@@ -1,6 +1,7 @@
 package com.example.androidmaiden
 
-class JVMPlatform: Platform {
+class JVMPlatform : Platform {
+    override val isDesktop = true
     override val name: String = "Java ${System.getProperty("java.version")}"
 }
 

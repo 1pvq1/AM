@@ -158,6 +158,7 @@ class AnimationDirector(
     private var nextIdleMs = idleDelay()
     private val cooldowns = mutableMapOf<ActionId, Double>()
     private var lastAutomatic: ActionId? = null
+    private var lastLayeredWave: ActionId? = null
     private var chat = AvatarChatState()
     private var pendingNod = false
     private var nodMs = NOD_MS
@@ -213,12 +214,14 @@ class AnimationDirector(
         when (input) {
             is CharacterInput.SetRegistry -> {
                 mutableRegistry.value = input.registry
+                lastLayeredWave = null
                 previewSelection = null
                 active = null
                 pending = null
                 restartIdleTimer()
             }
             is CharacterInput.UseBackend -> {
+                if (backend == input.backend) return CharacterInputResult.ACCEPTED
                 val previous = previewSelection
                 backend = input.backend
                 active = null
@@ -261,9 +264,9 @@ class AnimationDirector(
                 if (input.action == ActionId.Idle) {
                     if (preview && input.loop) {
                         previewSelection = null
-                        active = null
                         pending = null
                         idleMotionMs = 0.0
+                        if (playing && activeLayeredWave()) beginExit() else active = null
                     } else stopAction()
                 } else {
                     val action = find(input.action) ?: return CharacterInputResult.UNSUPPORTED
@@ -271,7 +274,7 @@ class AnimationDirector(
                         pending = null
                         val selection = Selection(action, ActionSource.PREVIEW, loop = true)
                         previewSelection = selection
-                        start(selection)
+                        if (playing && activeLayeredWave()) beginExit() else start(selection)
                     } else {
                         return request(Selection(action, ActionSource.MANUAL))
                     }
@@ -295,7 +298,7 @@ class AnimationDirector(
                     current.timing.stageAt(current.playhead.positionMs) == MotionStage.LOOP) {
                     find(ActionId.ShyTap)
                 } else null
-                val action = reaction ?: find(ActionId.Wave) ?: return CharacterInputResult.UNSUPPORTED
+                val action = reaction ?: tapWave() ?: return CharacterInputResult.UNSUPPORTED
                 return request(Selection(action, ActionSource.MANUAL))
             }
             CharacterInput.StopAction -> stopAction()
@@ -317,6 +320,7 @@ class AnimationDirector(
                 roll = 0f
                 cooldowns.clear()
                 lastAutomatic = null
+                lastLayeredWave = null
                 restartIdleTimer()
             }
         }
@@ -341,6 +345,7 @@ class AnimationDirector(
 
     private fun start(selection: Selection) {
         active = Playback(selection, ++nextInstance)
+        if (activeLayeredWave()) lastLayeredWave = selection.action.id
         restartIdleTimer()
         if (selection.source == ActionSource.AMBIENT || selection.source == ActionSource.AGENT) {
             lastAutomatic = selection.action.id
@@ -460,6 +465,18 @@ class AnimationDirector(
 
     private fun available() = mutableRegistry.value?.actions(backend).orEmpty()
     private fun find(id: ActionId) = mutableRegistry.value?.get(backend, id)
+
+    private fun activeLayeredWave(): Boolean =
+        (active?.selection?.action?.binding as? RendererBinding.Layered)?.pose?.isWave == true
+
+    private fun tapWave(): BoundAction? {
+        if (backend != CharacterBackend.LAYERED) return find(ActionId.Wave)
+        val waves = available().filter {
+            (it.binding as? RendererBinding.Layered)?.pose?.isWave == true && ActionTag.WAVE in it.variant.tags
+        }
+        val alternatives = waves.filter { it.id != lastLayeredWave }
+        return alternatives.ifEmpty { waves }.randomOrNull(random) ?: find(ActionId.Wave)
+    }
 
     private fun weighted(actions: List<BoundAction>, emotion: EmotionTag? = null): BoundAction? {
         cooldowns.entries.removeAll { (_, until) -> elapsedMs >= until }

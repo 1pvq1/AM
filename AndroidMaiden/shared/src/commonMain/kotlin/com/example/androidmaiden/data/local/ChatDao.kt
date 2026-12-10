@@ -1,15 +1,33 @@
 package com.example.androidmaiden.data.local
 
-import androidx.room.*
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.Query
+import androidx.room.Transaction
+import androidx.room.Upsert
+import com.example.androidmaiden.domain.model.ReplyStatus
+import com.example.androidmaiden.domain.model.Sender
 import kotlinx.coroutines.flow.Flow
 
-/**
- * DAO for managing chat sessions and messages.
- */
+private const val ACTIVE_PATH = """
+    WITH RECURSIVE path(id, parentId, sender, depth) AS (
+        SELECT id, parentMessageId, sender, 0 FROM ChatMessageEntity
+        WHERE sessionId = :sessionId AND id = COALESCE(
+            :fromId, (SELECT activeMessageId FROM ChatSession WHERE id = :sessionId)
+        )
+        UNION ALL
+        SELECT m.id, m.parentMessageId, m.sender, path.depth + 1 FROM ChatMessageEntity m JOIN path ON m.id = path.parentId
+        WHERE m.sessionId = :sessionId AND (:stopAtBoundary = 0 OR path.sender <> 'CONTEXT_BOUNDARY')
+        LIMIT :limit
+    )
+    SELECT m.* FROM path JOIN ChatMessageEntity m USING(id) ORDER BY path.depth
+"""
+
+data class ChatAttempt(val prompt: ChatMessageEntity, val replyId: Long)
+
 @Dao
 interface ChatDao {
-
-    @Query("SELECT * FROM ChatSession ORDER BY isPinned DESC, lastMessageAt DESC")
+    @Query("SELECT * FROM ChatSession ORDER BY isPinned DESC, lastMessageAt DESC, id")
     fun getAllSessions(): Flow<List<ChatSession>>
 
     @Query("SELECT * FROM ChatSession WHERE id = :sessionId")
@@ -21,24 +39,166 @@ interface ChatDao {
     @Query("DELETE FROM ChatSession WHERE id = :sessionId")
     suspend fun deleteSession(sessionId: String)
 
-    @Query("SELECT * FROM ChatMessageEntity WHERE sessionId = :sessionId ORDER BY timestamp ASC")
-    fun getMessagesForSession(sessionId: String): Flow<List<ChatMessageEntity>>
+    @Query(ACTIVE_PATH)
+    fun observePath(sessionId: String, fromId: Long?, limit: Int, stopAtBoundary: Boolean = false): Flow<List<ChatMessageEntity>>
+
+    @Query(ACTIVE_PATH)
+    suspend fun readPath(sessionId: String, fromId: Long?, limit: Int, stopAtBoundary: Boolean = false): List<ChatMessageEntity>
+
+    @Query("SELECT * FROM ChatMessageEntity WHERE sessionId = :sessionId AND id = :id")
+    suspend fun getMessage(sessionId: String, id: Long): ChatMessageEntity?
 
     @Insert
-    suspend fun insertMessage(message: ChatMessageEntity)
-    
-    @Query("DELETE FROM ChatMessageEntity WHERE sessionId = :sessionId")
-    suspend fun deleteMessagesForSession(sessionId: String)
+    suspend fun insertMessage(message: ChatMessageEntity): Long
+
+    @Query("""
+        UPDATE ChatMessageEntity SET message = :text, status = :status
+        WHERE sessionId = :sessionId AND id = :id AND status = 'GENERATING'
+    """)
+    suspend fun finishAttempt(sessionId: String, id: Long, text: String, status: String): Int
+
+    @Query("UPDATE ChatMessageEntity SET status = 'INTERRUPTED' WHERE status = 'GENERATING'")
+    suspend fun interruptUnfinishedAttempts()
+
+    @Query("SELECT * FROM ChatDraft WHERE sessionId = :sessionId")
+    suspend fun getDraft(sessionId: String): ChatDraft?
+
+    @Upsert
+    suspend fun upsertDraft(draft: ChatDraft)
+
+    @Query("DELETE FROM ChatDraft WHERE sessionId = :sessionId AND revision = :revision")
+    suspend fun clearDraft(sessionId: String, revision: String)
+
+    @Insert
+    suspend fun insertAttachment(attachment: ChatAttachment): Long
+
+    @Query("SELECT * FROM ChatAttachment WHERE sessionId = :sessionId AND id = :id")
+    suspend fun getAttachment(sessionId: String, id: Long): ChatAttachment?
+
+    @Query("""
+        DELETE FROM ChatAttachment WHERE sessionId = :sessionId
+        AND NOT EXISTS (SELECT 1 FROM ChatDraft WHERE attachmentId = ChatAttachment.id)
+        AND NOT EXISTS (SELECT 1 FROM ChatMessageEntity WHERE attachmentId = ChatAttachment.id)
+    """)
+    suspend fun discardUnreferencedAttachments(sessionId: String)
+
+    @Query("SELECT * FROM ChatFolder ORDER BY name COLLATE NOCASE, id")
+    fun observeFolders(): Flow<List<ChatFolder>>
+
+    @Upsert
+    suspend fun saveFolder(folder: ChatFolder)
+
+    @Query("DELETE FROM ChatFolder WHERE id = :id")
+    suspend fun deleteFolder(id: String)
+
+    @Query("UPDATE ChatSession SET folderId = :folderId WHERE id IN (:ids)")
+    suspend fun moveChats(ids: List<String>, folderId: String?)
+
+    @Query("UPDATE ChatSession SET archived = :archived WHERE id IN (:ids)")
+    suspend fun archiveChats(ids: List<String>, archived: Boolean)
+
+    @Query("UPDATE ChatSession SET isPinned = NOT isPinned WHERE id = :sessionId")
+    suspend fun togglePin(sessionId: String)
+
+    @Query("""
+        UPDATE ChatSession SET title = :title, titleLocked = 1, titleRevision = titleRevision + 1
+        WHERE id = :sessionId
+    """)
+    suspend fun renameChat(sessionId: String, title: String)
+
+    @Query("""
+        UPDATE ChatSession SET title = :title, titleRevision = titleRevision + 1
+        WHERE id = :sessionId AND titleRevision = :revision AND activeMessageId = :leaf
+    """)
+    suspend fun applySummary(sessionId: String, title: String, revision: Long, leaf: Long)
+
+    @Query("""
+        SELECT * FROM ChatMessageEntity
+        WHERE sessionId = :sessionId AND parentMessageId IS :parent AND sender = :sender ORDER BY id
+    """)
+    suspend fun getVersions(sessionId: String, parent: Long?, sender: String): List<ChatMessageEntity>
+
+    @Query("""
+        WITH RECURSIVE branch(id) AS (
+            SELECT :messageId
+            UNION ALL
+            SELECT m.id FROM branch JOIN ChatMessageEntity m ON m.parentMessageId = branch.id
+            WHERE m.sessionId = :sessionId
+        )
+        SELECT max(branch.id) FROM branch
+        WHERE NOT EXISTS (
+            SELECT 1 FROM ChatMessageEntity m WHERE m.sessionId = :sessionId AND m.parentMessageId = branch.id
+        )
+    """)
+    suspend fun newestDescendant(sessionId: String, messageId: Long): Long?
+
+    @Query("UPDATE ChatSession SET activeMessageId = :messageId WHERE id = :sessionId")
+    suspend fun setActiveMessage(sessionId: String, messageId: Long)
 
     @Transaction
-    suspend fun saveMessageAndRefreshSession(message: ChatMessageEntity, title: String? = null) {
-        val existingSession = getSessionById(message.sessionId)
-        val session = existingSession ?: ChatSession(
-            id = message.sessionId,
-            title = title ?: message.message.take(20),
-            lastMessageAt = message.timestamp,
-        )
-        upsertSession(session.copy(lastMessageAt = message.timestamp))
-        insertMessage(message)
+    suspend fun saveDraft(draft: ChatDraft, time: Long, attachment: ChatAttachment? = null): ChatDraft {
+        if (getSessionById(draft.sessionId) == null) {
+            upsertSession(ChatSession(draft.sessionId, "", time))
+        }
+        val savedDraft = if (attachment == null) draft else draft.copy(attachmentId = insertAttachment(attachment))
+        upsertDraft(savedDraft)
+        discardUnreferencedAttachments(draft.sessionId)
+        return savedDraft
+    }
+
+    @Transaction
+    suspend fun startAttempt(
+        sessionId: String,
+        text: String,
+        title: String,
+        time: Long,
+        draftRevision: String?,
+        editId: Long?,
+        replyTo: Long?,
+        attachmentId: Long?
+    ): ChatAttempt {
+        val session = getSessionById(sessionId) ?: ChatSession(sessionId, "", time).also { upsertSession(it) }
+        val prompt = if (replyTo != null) {
+            requireNotNull(getMessage(sessionId, replyTo)).also { check(it.sender == Sender.USER.name) }
+        } else {
+            val parent = if (editId == null) session.activeMessageId else {
+                requireNotNull(getMessage(sessionId, editId)).also { check(it.sender == Sender.USER.name) }.parentMessageId
+            }
+            val original = editId?.let { getMessage(sessionId, it) }
+            val message = ChatMessageEntity(
+                sessionId = sessionId, message = text, sender = Sender.USER.name, timestamp = time,
+                parentMessageId = parent, attachmentId = original?.attachmentId ?: attachmentId
+            )
+            message.copy(id = insertMessage(message))
+        }
+        val replyId = insertMessage(ChatMessageEntity(
+            sessionId = sessionId, message = "", sender = Sender.CHARACTER.name, timestamp = time,
+            parentMessageId = prompt.id, status = ReplyStatus.GENERATING.name
+        ))
+        upsertSession(session.copy(
+            activeMessageId = replyId,
+            title = if (session.titleLocked) session.title else session.title.ifBlank { title },
+            lastMessageAt = time
+        ))
+        if (draftRevision != null) clearDraft(sessionId, draftRevision)
+        discardUnreferencedAttachments(sessionId)
+        return ChatAttempt(prompt, replyId)
+    }
+
+    @Transaction
+    suspend fun startContext(sessionId: String, time: Long) {
+        val leaf = getSessionById(sessionId)?.activeMessageId ?: return
+        if (getMessage(sessionId, leaf)?.sender == Sender.CONTEXT_BOUNDARY.name) return
+        val marker = insertMessage(ChatMessageEntity(
+            sessionId = sessionId, message = "", sender = Sender.CONTEXT_BOUNDARY.name,
+            timestamp = time, parentMessageId = leaf
+        ))
+        setActiveMessage(sessionId, marker)
+    }
+
+    @Transaction
+    suspend fun chooseVersion(sessionId: String, messageId: Long) {
+        if (getMessage(sessionId, messageId) == null) return
+        newestDescendant(sessionId, messageId)?.let { setActiveMessage(sessionId, it) }
     }
 }

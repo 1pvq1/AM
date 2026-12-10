@@ -1,0 +1,175 @@
+package com.example.androidmaiden.data.local
+
+import androidx.room.Room
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
+import com.example.androidmaiden.core.experimental.time.SystemTimeProvider
+import com.example.androidmaiden.data.repository.ChatRepository
+import com.example.androidmaiden.domain.model.ChatImage
+import com.example.androidmaiden.domain.model.ReplyStatus
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.*
+import java.io.File
+import kotlin.io.path.createTempDirectory
+import kotlin.test.*
+
+class ChatPersistenceTest {
+    @Test
+    fun migratedHistoryPreservesOrderWhenTimestampsMatchAndFolderRemovalKeepsMessages() = runBlocking {
+        withDatabase(migrate = true) { dao ->
+            val settings = assertNotNull(dao.getSessionById("legacy"))
+            assertEquals("Existing chat", settings.title)
+            assertTrue(settings.isPinned)
+            assertEquals(listOf("Follow-up", "Reply", "Opening"), dao.readPath("legacy", null, 50).map { it.message })
+            dao.saveFolder(ChatFolder("folder", "Ideas"))
+            dao.moveChats(listOf("legacy"), "folder")
+            dao.deleteFolder("folder")
+            assertNull(dao.getSessionById("legacy")?.folderId)
+            assertEquals(3, dao.readPath("legacy", null, 50).size)
+        }
+    }
+
+    @Test
+    fun draftsAndImageBytesSurviveReopenAndSendDoesNotClearNewerDraft() = runBlocking {
+        val dir = createTempDirectory("chat-draft").toFile()
+        val file = dir.resolve("chat.db")
+        try {
+            val bytes = byteArrayOf(1, 2, 3)
+            val draft = ChatDraft("new", "hello", 1, 3, "first")
+            withOpenDatabase(file) { db ->
+                ChatRepository(db.chatDao(), SystemTimeProvider()).saveDraft(draft, ChatImage("test.png", "image/png", bytes))
+            }
+            withOpenDatabase(file) { db ->
+                val dao = db.chatDao()
+                val store = ChatRepository(dao, SystemTimeProvider())
+                val restored = assertNotNull(dao.getDraft("new"))
+                assertEquals(draft, restored.copy(attachmentId = null))
+                assertContentEquals(bytes, store.attachment("new", assertNotNull(restored.attachmentId))?.bytes)
+                store.saveDraft(restored.copy(text = "new draft", revision = "next"))
+                val attempt = store.startAttempt(restored)
+                assertEquals("hello", attempt.prompt.message)
+                assertEquals("new draft", dao.getDraft("new")?.text)
+                store.recover()
+                assertEquals(ReplyStatus.INTERRUPTED.name, dao.getMessage("new", attempt.replyId)?.status)
+                val retry = store.startAttempt(restored, replyTo = attempt.prompt.id)
+                assertEquals(attempt.prompt.id, retry.prompt.id)
+                assertEquals(1, dao.readPath("new", null, 50).count { it.sender == "USER" })
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun failedSendTransactionLeavesTheDraftAndRollsBackThePrompt() = runBlocking {
+        val dir = createTempDirectory("chat-failed-send").toFile()
+        val file = dir.resolve("chat.db")
+        val draft = ChatDraft("chat", "Keep these words", 4, 8, "saved")
+        try {
+            withOpenDatabase(file) { db -> ChatRepository(db.chatDao(), SystemTimeProvider()).saveDraft(draft) }
+            val connection = BundledSQLiteDriver().open(file.path)
+            try {
+                connection.execSQL("""
+                    CREATE TRIGGER block_reply BEFORE INSERT ON ChatMessageEntity
+                    WHEN NEW.status = 'GENERATING'
+                    BEGIN SELECT RAISE(ABORT, 'Cannot store the attempt'); END
+                """.trimIndent())
+            } finally {
+                connection.close()
+            }
+            withOpenDatabase(file) { db ->
+                val dao = db.chatDao()
+                val store = ChatRepository(dao, SystemTimeProvider())
+                assertFailsWith<androidx.sqlite.SQLiteException> { store.startAttempt(draft) }
+                assertEquals(draft, dao.getDraft("chat"))
+                assertTrue(dao.readPath("chat", null, 50).isEmpty())
+            }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun editedPathKeepsOriginalContinuationAndContextResetFollowsTheSelectedPath() = runBlocking {
+        withDatabase { dao ->
+            val store = ChatRepository(dao, SystemTimeProvider())
+            val original = store.startAttempt(ChatDraft("chat", "Original", 0, 0, "a"))
+            store.finish("chat", original.replyId, "Original answer", ReplyStatus.COMPLETE)
+            store.startContext("chat")
+            val next = store.startAttempt(ChatDraft("chat", "New context prompt", 0, 0, "b"))
+            store.finish("chat", next.replyId, "New context response", ReplyStatus.COMPLETE)
+            assertTrue(store.contextBefore(next.prompt).isEmpty())
+
+            val edit = store.startAttempt(ChatDraft("chat", "Edited", 0, 0, "c"), editId = original.prompt.id)
+            assertTrue(store.contextBefore(edit.prompt).isEmpty())
+            store.finish("chat", edit.replyId, "Edited answer", ReplyStatus.COMPLETE)
+            assertEquals(listOf("Edited", "Edited answer"), store.observeMessages("chat", 50).first().map { it.message })
+            store.chooseVersion("chat", original.prompt.id)
+            assertEquals(next.replyId, dao.getSessionById("chat")?.activeMessageId)
+            assertEquals(2, store.versions("chat", original.prompt.toDomain()).size)
+        }
+    }
+
+    @Test
+    fun lateFinalizationCannotOverwriteAClosedAttemptOrRecreateADeletedChat() = runBlocking {
+        withDatabase { dao ->
+            val store = ChatRepository(dao, SystemTimeProvider())
+            val attempt = store.startAttempt(ChatDraft("chat", "Hello", 0, 0, "first"))
+            assertEquals(1, store.finish("chat", attempt.replyId, "Partial", ReplyStatus.INTERRUPTED))
+            assertEquals(0, store.finish("chat", attempt.replyId, "Late", ReplyStatus.COMPLETE))
+            assertEquals("Partial", dao.getMessage("chat", attempt.replyId)?.message)
+            store.deleteSession("chat")
+            assertEquals(0, store.finish("chat", attempt.replyId, "Very late", ReplyStatus.COMPLETE))
+            assertNull(dao.getSessionById("chat"))
+        }
+    }
+
+    private suspend fun withOpenDatabase(file: File, block: suspend (AppDatabase) -> Unit) {
+        val db = open(file)
+        try {
+            block(db)
+        } finally {
+            db.close()
+        }
+    }
+
+    private fun open(file: File) = Room.databaseBuilder<AppDatabase>(file.path, factory = ::AppDatabase_Impl)
+        .setDriver(BundledSQLiteDriver()).addMigrations(chatMigration8To9).build()
+
+    private suspend fun withDatabase(migrate: Boolean = false, block: suspend (ChatDao) -> Unit) {
+        val dir = createTempDirectory("chat-persistence").toFile()
+        val file = dir.resolve("chat.db")
+        try {
+            if (migrate) createV8(file)
+            withOpenDatabase(file) { block(it.chatDao()) }
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    private fun createV8(file: File) {
+        val schema = File("schemas/com.example.androidmaiden.data.local.AppDatabase/8.json")
+        val database = Json.parseToJsonElement(schema.readText()).jsonObject.getValue("database").jsonObject
+        val connection = BundledSQLiteDriver().open(file.path)
+        try {
+            database.getValue("entities").jsonArray.forEach { entity ->
+                val row = entity.jsonObject
+                val name = row.getValue("tableName").jsonPrimitive.content
+                val sql = row.getValue("createSql").jsonPrimitive.content
+                connection.execSQL(sql.replace("\${TABLE_NAME}", name))
+                row["indices"]?.jsonArray.orEmpty().forEach {
+                    connection.execSQL(it.jsonObject.getValue("createSql").jsonPrimitive.content.replace("\${TABLE_NAME}", name))
+                }
+            }
+            connection.execSQL("INSERT INTO ChatSession VALUES ('legacy', 'Existing chat', 12, NULL, 1)")
+            connection.execSQL("""
+                INSERT INTO ChatMessageEntity(id,sessionId,message,sender,timestamp) VALUES
+                (1,'legacy','Opening','USER',11),(2,'legacy','Reply','CHARACTER',11),(3,'legacy','Follow-up','USER',12)
+            """.trimIndent())
+            connection.execSQL("PRAGMA user_version = 8")
+        } finally {
+            connection.close()
+        }
+    }
+}

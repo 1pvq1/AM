@@ -4,6 +4,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
 import com.example.androidmaiden.domain.model.*
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 /**
@@ -13,6 +14,11 @@ import kotlinx.coroutines.flow.map
 class SettingsRepository(private val dataStore: DataStore<Preferences>) {
 
     private object Keys {
+        val LAST_CHAT_SESSION = stringPreferencesKey("last_chat_session")
+        val CHAT_DEVELOPER_MODE = booleanPreferencesKey("chat_developer_mode")
+        val ANCHORED_CHAT = booleanPreferencesKey("anchored_chat")
+        val CHAT_VIEW_MODE = stringPreferencesKey("chat_view_mode")
+        val CHAT_BACKGROUND = stringPreferencesKey("chat_background")
         val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
         val OPENAI_API_KEY = stringPreferencesKey("openai_api_key")
         val CUSTOM_PROVIDER_URL = stringPreferencesKey("custom_provider_url")
@@ -49,6 +55,25 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val FILE_ITEM_SHOW_DETAILS = booleanPreferencesKey("file_item_show_details")
         val HIDDEN_FILTER_MODE = stringPreferencesKey("hidden_filter_mode")
     }
+
+    val lastChatSession = dataStore.data.map { it[Keys.LAST_CHAT_SESSION] }
+    val chatDeveloperMode = dataStore.data.map { it[Keys.CHAT_DEVELOPER_MODE] ?: false }
+    val chatDisplaySettings: Flow<ChatDisplaySettings> = dataStore.data.map { preferences ->
+        ChatDisplaySettings(
+            viewMode = ChatViewMode.entries.firstOrNull { it.name == preferences[Keys.CHAT_VIEW_MODE] }
+                ?: ChatViewMode.REGULAR,
+            anchoredParagraphs = preferences[Keys.ANCHORED_CHAT] ?: false,
+            richMarkdown = preferences[Keys.USE_MATURE_MARKDOWN] ?: false,
+            background = ChatBackground.entries.firstOrNull { it.name == preferences[Keys.CHAT_BACKGROUND] }
+                ?: ChatBackground.DEFAULT
+        )
+    }.distinctUntilChanged()
+
+    suspend fun saveLastChatSession(id: String) = dataStore.edit { it[Keys.LAST_CHAT_SESSION] = id }
+    suspend fun saveChatDeveloperMode(enabled: Boolean) = dataStore.edit { it[Keys.CHAT_DEVELOPER_MODE] = enabled }
+    suspend fun saveAnchoredChat(enabled: Boolean) = dataStore.edit { it[Keys.ANCHORED_CHAT] = enabled }
+    suspend fun saveChatViewMode(mode: ChatViewMode) = dataStore.edit { it[Keys.CHAT_VIEW_MODE] = mode.name }
+    suspend fun saveChatBackground(background: ChatBackground) = dataStore.edit { it[Keys.CHAT_BACKGROUND] = background.name }
 
     // LLM Settings
     val geminiApiKey: Flow<String> = dataStore.data.map { it[Keys.GEMINI_API_KEY] ?: "" }

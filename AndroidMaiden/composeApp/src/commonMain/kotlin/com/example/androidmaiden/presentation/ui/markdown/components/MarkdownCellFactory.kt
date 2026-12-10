@@ -1,10 +1,23 @@
 package com.example.androidmaiden.presentation.ui.markdown.components
 
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import com.example.androidmaiden.platform.stringResource
+import com.example.androidmaiden.presentation.ui.components.AdaptiveActionButton
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.platform.LocalClipboardManager
+import com.mikepenz.markdown.compose.components.markdownComponents
+import com.mikepenz.markdown.compose.elements.MarkdownCodeFence
+import com.mikepenz.markdown.compose.elements.MarkdownCodeBlock
+import com.mikepenz.markdown.m3.elements.MarkdownCheckBox
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.AnnotatedString
@@ -29,7 +42,20 @@ fun MarkdownCell(node: MarkdownNode, isMature: Boolean = false) {
                 Box(modifier = Modifier.fillMaxWidth()) {
                     com.mikepenz.markdown.m3.Markdown(
                         content = node.content,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
+                        components = markdownComponents(
+                            checkbox = { MarkdownCheckBox(it.content, it.node, it.typography.text) },
+                            codeFence = {
+                                MarkdownCodeFence(it.content, it.node, it.typography.code) { code, language, _ ->
+                                    CodeBlockCell(code, language, true)
+                                }
+                            },
+                            codeBlock = {
+                                MarkdownCodeBlock(it.content, it.node, it.typography.code) { code, language, _ ->
+                                    CodeBlockCell(code, language, true)
+                                }
+                            }
+                        )
                     )
                 }
             } else {
@@ -73,29 +99,32 @@ private fun HeadingCell(content: AnnotatedString, level: Int) {
 
 @Composable
 private fun CodeBlockCell(code: String, language: String?, isComplete: Boolean) {
+    var expanded by remember { mutableStateOf(true) }
+    val clipboard = LocalClipboardManager.current
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-            .padding(12.dp)
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)).padding(horizontal = 12.dp)
     ) {
-        if (!language.isNullOrBlank()) {
-            Text(
-                text = language.uppercase(),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.secondary,
-                modifier = Modifier.padding(bottom = 4.dp)
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text(language?.uppercase().orEmpty().ifBlank { "Code" }, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall)
+            AdaptiveActionButton(
+                Icons.Default.ContentCopy, stringResource(id = "chat_action_copy"),
+                tooltip = stringResource(id = "chat_copy_code"), onClick = { clipboard.setText(AnnotatedString(code)) }
+            )
+            AdaptiveActionButton(
+                if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                stringResource(id = if (expanded) "chat_action_collapse" else "chat_action_expand"),
+                tooltip = stringResource(id = if (expanded) "chat_collapse_code" else "chat_expand_code"),
+                onClick = { expanded = !expanded }
             )
         }
-        Text(
-            text = if (isComplete) code else "$code ▌",
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontFamily = FontFamily.Monospace,
-                fontSize = 13.sp
-            ),
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        if (expanded) {
+            Text(
+                text = if (isComplete) code else "$code ▌",
+                modifier = Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 12.dp),
+                style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace, fontSize = 13.sp)
+            )
+        }
     }
 }
 

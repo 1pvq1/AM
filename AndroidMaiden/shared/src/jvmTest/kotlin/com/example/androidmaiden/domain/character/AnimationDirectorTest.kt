@@ -10,6 +10,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.test.runTest
@@ -35,6 +36,77 @@ class AnimationDirectorTest {
         assertFailsWith<IllegalArgumentException> {
             ActionRegistry(testManifest.copy(actions = listOf(wave)))
         }
+    }
+
+    @Test
+    fun plannedTargetsRoundTripAndCannotOverlapBindings() {
+        val planned = plannedBow.copy(plannedFor = setOf(CharacterBackend.PIXEL_ATLAS, CharacterBackend.LAYERED))
+        val manifest = testManifest.copy(actions = testManifest.actions + planned)
+        val registry = ActionRegistry.decode(Json.encodeToString(manifest))
+        for (backend in planned.plannedFor) {
+            assertEquals(listOf(planned), registry.plannedActions(backend))
+            assertNull(registry[backend, planned.id])
+        }
+        assertTrue(registry.plannedActions(CharacterBackend.RIVE).isEmpty())
+
+        val wave = testManifest.actions[1]
+        val conflict = wave.copy(plannedFor = setOf(CharacterBackend.LAYERED))
+        assertFailsWith<IllegalArgumentException> {
+            ActionRegistry(manifest.copy(actions = manifest.actions - wave + conflict))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            ActionRegistry(manifest.copy(actions = manifest.actions - planned + planned.copy(plannedFor = emptySet())))
+        }
+    }
+
+    @Test
+    fun plannedActionsCannotBeSelectedByInputsOrByTheIdleScheduler() = runTest {
+        val scene = Scene(backgroundScope)
+        val actions = testManifest.actions.filterNot { ActionTag.AMBIENT in it.tags } + plannedBow
+        scene.start(ActionRegistry(testManifest.copy(actions = actions)))
+        assertEquals(CharacterInputResult.UNSUPPORTED, scene.director.submit(CharacterInput.Select(plannedBow.id)))
+        assertEquals(CharacterInputResult.UNSUPPORTED, scene.director.submit(
+            CharacterInput.Agent(CharacterBackend.LAYERED, ActionTag.BOW, EmotionTag.WARM, 1f)
+        ))
+        scene.advance(13_000)
+        assertEquals(ActionId.Idle, scene.body.action)
+    }
+
+    @Test
+    fun layeredTapsAndGreetingsUseTheWaveVariants() = runTest {
+        val scene = Scene(backgroundScope)
+        val standard = testManifest.actions[1]
+        val extraWaves = listOf("RightHand" to LayeredPose.WAVE_RIGHT, "BothHands" to LayeredPose.WAVE_BOTH)
+            .map { (variant, pose) ->
+                standard.copy(id = standard.id.copy(variant = variant), bindings = listOf(layered(pose, MotionTiming(300, 640, 300))))
+            }
+        val waves = (extraWaves.map { it.id } + ActionId.Wave).toSet()
+        scene.start(ActionRegistry(testManifest.copy(actions = testManifest.actions + extraWaves)))
+        var previous: ActionId? = null
+        val tapped = mutableSetOf<ActionId>()
+        repeat(12) {
+            assertEquals(CharacterInputResult.ACCEPTED, scene.director.submit(CharacterInput.Tap))
+            assertTrue(scene.body.action in waves)
+            assertNotEquals(previous, scene.body.action)
+            tapped += scene.body.action
+            previous = scene.body.action
+            scene.advance(1240)
+        }
+        assertEquals(waves, tapped)
+
+        val greeted = mutableSetOf<ActionId>()
+        repeat(12) {
+            assertEquals(CharacterInputResult.ACCEPTED, scene.director.submit(
+                CharacterInput.Agent(CharacterBackend.LAYERED, ActionTag.GREETING, EmotionTag.WARM, 1f)
+            ))
+            greeted += scene.body.action
+            scene.advance(1240)
+        }
+        assertEquals(waves, greeted)
+
+        scene.director.submit(CharacterInput.UseBackend(CharacterBackend.PIXEL_ATLAS))
+        assertEquals(CharacterInputResult.ACCEPTED, scene.director.submit(CharacterInput.Tap))
+        assertEquals(ActionId.Wave, scene.body.action)
     }
 
     @Test
@@ -176,8 +248,8 @@ class AnimationDirectorTest {
         val state get() = director.state.value
         val body get() = state.body
 
-        suspend fun start() {
-            director.submit(CharacterInput.SetRegistry(ActionRegistry(testManifest)))
+        suspend fun start(registry: ActionRegistry = ActionRegistry(testManifest)) {
+            director.submit(CharacterInput.SetRegistry(registry))
             director.submit(CharacterInput.UseBackend(CharacterBackend.LAYERED))
             director.submit(CharacterInput.Visibility(true))
             director.frame()
@@ -196,16 +268,24 @@ private val shiftRight = ActionId(ActionCategory.IDLE_ACTIVITY, "ShiftWeight", "
 
 private fun layered(pose: LayeredPose, timing: MotionTiming) = RendererBinding.Layered(pose, timing, neutral, neutral)
 private fun pixel(atlas: CharacterAction, timing: MotionTiming) = RendererBinding.PixelAtlas(atlas, timing, neutral, neutral)
-private val testManifest = ActionManifest(1, neutral, listOf(
+private val plannedBow = ActionVariant(
+    ActionId(ActionCategory.ETIQUETTE, "Bow", "Formal"),
+    "Formal bow", "Bend and straighten", emptyList(),
+    tags = setOf(ActionTag.AMBIENT, ActionTag.BOW),
+    plannedFor = setOf(CharacterBackend.LAYERED)
+)
+
+// The two ambient bindings exercise the scheduler independently of the bundled rig.
+private val testManifest = ActionManifest(2, neutral, listOf(
     ActionVariant(ActionId.Idle, "Idle", "Breathe", listOf(
         pixel(CharacterAction.IDLE, MotionTiming(0, 2440, 0)), layered(LayeredPose.NEUTRAL, MotionTiming(0, 2440, 0))
     )),
     ActionVariant(ActionId.Wave, "Wave", "Greet", listOf(
         pixel(CharacterAction.WAVING, MotionTiming(190, 420, 200)), layered(LayeredPose.WAVE, MotionTiming(210, 390, 210))
     ), tags = setOf(ActionTag.WAVE, ActionTag.GREETING)),
-    ActionVariant(shiftLeft, "Left", "Shift", listOf(layered(LayeredPose.SHIFT_LEFT, MotionTiming(360, 1350, 360))),
+    ActionVariant(shiftLeft, "Left", "Shift", listOf(layered(LayeredPose.NEUTRAL, MotionTiming(360, 1350, 360))),
         tags = setOf(ActionTag.AMBIENT), cooldownMs = 12_000),
-    ActionVariant(shiftRight, "Right", "Shift", listOf(layered(LayeredPose.SHIFT_RIGHT, MotionTiming(360, 1350, 360))),
+    ActionVariant(shiftRight, "Right", "Shift", listOf(layered(LayeredPose.NEUTRAL, MotionTiming(360, 1350, 360))),
         tags = setOf(ActionTag.AMBIENT), cooldownMs = 12_000),
     ActionVariant(ActionId.ShyTap, "Shy", "React", listOf(layered(LayeredPose.SHY, MotionTiming(180, 440, 280))),
         expression = EmotionTag.SHY)

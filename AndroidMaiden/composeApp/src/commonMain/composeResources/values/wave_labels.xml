@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="avatar_wave_left_hand">Left-hand wave</string>
+    <string name="avatar_wave_right_hand">Right-hand wave</string>
+    <string name="avatar_wave_both_hands">Two-handed wave</string>
+</resources>

@@ -27,7 +27,13 @@ internal const val AvatarSvgResource = "files/detailed-avatar.svg"
 
 @OptIn(ExperimentalResourceApi::class)
 @Composable
-internal fun SvgAvatar(action: BoundAction?, readFrame: () -> CharacterRenderState, zoom: Float, modifier: Modifier) {
+internal fun SvgAvatar(
+    action: BoundAction?,
+    readFrame: () -> CharacterRenderState,
+    zoom: Float,
+    modifier: Modifier,
+    expressionPreview: ExpressionPreviewLayers? = null
+) {
     val asset by produceState<Result<Map<IllustrationLayer, ImageVector>>?>(null) {
         value = try {
             val bytes = Res.readBytes(AvatarSvgResource)
@@ -46,7 +52,7 @@ internal fun SvgAvatar(action: BoundAction?, readFrame: () -> CharacterRenderSta
         return
     }
     val painters = IllustrationLayer.entries.associateWith { rememberVectorPainter(vectors.getValue(it)) }
-    IllustratedAvatarCanvas(action, readFrame, zoom, modifier, painters)
+    IllustratedAvatarCanvas(action, readFrame, zoom, modifier, painters, expressionPreview)
 }
 
 private val groups = Regex("""<g\b([^>]*)>(.*?)</g\s*>""", RegexOption.DOT_MATCHES_ALL)

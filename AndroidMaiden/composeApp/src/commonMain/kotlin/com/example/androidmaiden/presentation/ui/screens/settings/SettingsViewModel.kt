@@ -54,6 +54,28 @@ class SettingsViewModel(private val repository: SettingsRepository) : BaseViewMo
     val useMatureMarkdown: StateFlow<Boolean> = repository.useMatureMarkdown
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
+    val chatDisplaySettings: StateFlow<ChatDisplaySettings> = repository.chatDisplaySettings
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ChatDisplaySettings())
+
+    val chatDeveloperMode: StateFlow<Boolean> = repository.chatDeveloperMode
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    fun setChatDeveloperMode(enabled: Boolean) {
+        viewModelScope.launch { repository.saveChatDeveloperMode(enabled) }
+    }
+
+    fun setChatViewMode(mode: ChatViewMode) {
+        viewModelScope.launch { repository.saveChatViewMode(mode) }
+    }
+
+    fun setChatReadingStyle(anchored: Boolean) {
+        viewModelScope.launch { repository.saveAnchoredChat(anchored) }
+    }
+
+    fun setChatBackground(background: ChatBackground) {
+        viewModelScope.launch { repository.saveChatBackground(background) }
+    }
+
     /**
      * Observable configuration state for UI controls appearance customization.
      */

@@ -77,20 +77,28 @@ internal fun CharacterCanvas(
     modifier: Modifier = Modifier,
     zoom: Float = 0f,
     playing: Boolean = true,
+    staticPose: Boolean = false,
     requestedBackend: CharacterBackend = artStyle.characterBackend,
+    expressionPreview: ExpressionPreviewLayers? = null,
     renderOverride: (@Composable (readFrame: () -> CharacterRenderState, modifier: Modifier) -> Unit)? = null
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val catalog = director?.registry?.collectAsState()?.value
-    val frame = director?.state?.collectAsState()
+    val frame = if (staticPose) null else director?.state?.collectAsState()
     val neutral = remember { CharacterRenderState() }
     val readFrame = remember(frame) { { frame?.value ?: neutral } }
     val currentZoom by rememberUpdatedState(zoom)
-    val currentPlaying by rememberUpdatedState(playing)
     val factory = remember { platformCharacterRenderers() }
     val target = remember(artStyle, requestedBackend, catalog) {
         resolveCharacterRenderer(artStyle.characterBackend, requestedBackend, catalog, factory)
     }
+    val action by remember(readFrame) { derivedStateOf(structuralEqualityPolicy()) { readFrame().body.action } }
+    val bound = catalog?.get(target.backend, action)
+    val illustrationBinding = (bound?.binding as? RendererBinding.IllustrationFrames).takeUnless { staticPose }
+    val illustration = if (target.backend == CharacterBackend.ILLUSTRATION_FRAMES && renderOverride == null) {
+        rememberIllustrationImages(illustrationBinding)
+    } else null
+    val currentPlaying by rememberUpdatedState(playing && !staticPose && illustration?.loading != true)
 
     LaunchedEffect(director, artStyle, target.backend) {
         director?.submit(CharacterInput.UseBackend(target.backend))
@@ -114,8 +122,11 @@ internal fun CharacterCanvas(
 
     val diagnostics = renderOverride != null
     val illustrated = target.backend == CharacterBackend.LAYERED && !diagnostics
-    val surface = modifier.pointerInput(director, illustrated, diagnostics, target.backend) {
-        if (director == null || (target.backend == CharacterBackend.PIXEL_ATLAS && !diagnostics)) return@pointerInput
+    val surface = modifier.pointerInput(director, illustrated, diagnostics, target.backend, staticPose) {
+        val flatArtwork = target.backend == CharacterBackend.PIXEL_ATLAS || target.backend == CharacterBackend.ILLUSTRATION_FRAMES
+        if (staticPose || director == null || (flatArtwork && !diagnostics)) {
+            return@pointerInput
+        }
         try {
             awaitPointerEventScope {
                 while (true) {
@@ -142,13 +153,12 @@ internal fun CharacterCanvas(
         }
     }
 
-    val action by remember(readFrame) { derivedStateOf(structuralEqualityPolicy()) { readFrame().body.action } }
-    val bound = catalog?.get(target.backend, action)
     when {
         renderOverride != null -> renderOverride(readFrame, surface)
         target.native != null -> target.native.Render(readFrame, { catalog?.get(target.backend, it)?.binding }, zoom, surface)
-        artStyle == AvatarArtStyle.DETAILED_SVG -> SvgAvatar(bound, readFrame, zoom, surface)
-        artStyle == AvatarArtStyle.DETAILED_25D -> DetailedAvatar(bound, readFrame, zoom, surface)
+        artStyle == AvatarArtStyle.DETAILED_SVG -> SvgAvatar(bound, readFrame, zoom, surface, expressionPreview)
+        artStyle == AvatarArtStyle.DETAILED_25D -> DetailedAvatar(bound, readFrame, zoom, surface, expressionPreview)
+        illustration != null -> IllustrationAvatar(illustration, illustrationBinding, readFrame, surface)
         else -> CharacterSprite(bound, readFrame, surface)
     }
 }

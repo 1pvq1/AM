@@ -55,7 +55,6 @@ fun CharacterInteractionAdaptiveCoordinator(
     generationError: String? = null,
     modelLabels: Map<String, String> = emptyMap(),
     composerPresets: List<PromptPreset> = emptyList(),
-    tokenUsage: Float,
     animation: AnimationDirector? = null,
     modelDrivenActions: ModelDrivenAvatarActions? = null,
     defaultAvatarArtStyle: AvatarArtStyle = AvatarArtStyle.PIXEL_ART,
@@ -106,8 +105,7 @@ fun CharacterInteractionAdaptiveCoordinator(
         onStopMessage = onStopMessage,
         generationError = generationError,
         modelLabels = modelLabels,
-        composerPresets = composerPresets,
-        tokenUsage = tokenUsage
+        composerPresets = composerPresets
     )
 }
 
@@ -198,8 +196,7 @@ private fun CharacterInteractionAdaptiveCoordinatorPreviewHelper(widthCategory: 
         onModelSelect = { },
         showModelPicker = false,
         onModelClick = { },
-        onDismissModelPicker = { },
-        tokenUsage = 0.5f
+        onDismissModelPicker = { }
     )
 }
 

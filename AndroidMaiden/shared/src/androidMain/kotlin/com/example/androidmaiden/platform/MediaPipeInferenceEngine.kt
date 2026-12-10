@@ -17,6 +17,8 @@ class MediaPipeInferenceEngine(
     private val context: Context
 ) : OnDeviceInferenceEngine {
 
+    override val providesModelResponses = false
+
     private var activeModel: LocalAiModel? = null
     private var readyState = false
 

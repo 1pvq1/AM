@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="expression_preview_picker">Expression</string>
+    <string name="expression_preview_original">Original</string>
+    <string name="expression_preview_gentle_smile">Gentle Smile</string>
+    <string name="expression_preview_curiosity">Curiosity</string>
+    <string name="expression_preview_sleepy">Sleepy</string>
+    <string name="expression_preview_pout">Pout</string>
+    <string name="expression_preview_sparkle">Sparkle</string>
+    <string name="expression_preview_surprise">Surprise</string>
+    <string name="expression_preview_unavailable">Expression artwork unavailable</string>
+</resources>

@@ -38,7 +38,7 @@
     <string name="message_input_label">Сообщение...</string>
     <string name="send_message">Отправить сообщение</string>
     <string name="user_avatar_name">Я</string>
-    <string name="character_avatar_name">AM</string>
+    <string name="character_avatar_name">Компаньон</string>
 
     <!-- Character Interaction - Greeting Messages (for initial chat history) -->
     <string name="chat_greeting_1">Привет!</string>

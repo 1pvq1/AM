@@ -7,57 +7,66 @@ import androidmaiden.composeapp.generated.resources.am_detailed_body
 import androidmaiden.composeapp.generated.resources.am_detailed_fringe
 import androidmaiden.composeapp.generated.resources.am_detailed_head
 import androidmaiden.composeapp.generated.resources.am_detailed_irises
-import androidmaiden.composeapp.generated.resources.am_detailed_wave_body
-import androidmaiden.composeapp.generated.resources.am_detailed_wave_hand
-import androidmaiden.composeapp.generated.resources.am_detailed_wave_sleeve
+import androidmaiden.composeapp.generated.resources.am_detailed_wave_v2_base
+import androidmaiden.composeapp.generated.resources.am_detailed_wave_v2_right_upper
+import androidmaiden.composeapp.generated.resources.am_detailed_wave_v2_right_forearm_rest
+import androidmaiden.composeapp.generated.resources.am_detailed_wave_v2_right_forearm_raised
+import androidmaiden.composeapp.generated.resources.am_detailed_wave_v2_right_hand_rest
+import androidmaiden.composeapp.generated.resources.am_detailed_wave_v2_right_hand_turn
+import androidmaiden.composeapp.generated.resources.am_detailed_wave_v2_right_hand_open
+import androidmaiden.composeapp.generated.resources.am_detailed_wave_v2_left_upper
+import androidmaiden.composeapp.generated.resources.am_detailed_wave_v2_left_forearm_rest
+import androidmaiden.composeapp.generated.resources.am_detailed_wave_v2_left_forearm_raised
+import androidmaiden.composeapp.generated.resources.am_detailed_wave_v2_left_hand_rest
+import androidmaiden.composeapp.generated.resources.am_detailed_wave_v2_left_hand_turn
+import androidmaiden.composeapp.generated.resources.am_detailed_wave_v2_left_hand_open
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.vector.VectorPainter
-import com.example.androidmaiden.domain.character.BodyTrack
 import com.example.androidmaiden.domain.character.BoundAction
 import com.example.androidmaiden.domain.character.CharacterRenderState
 import com.example.androidmaiden.domain.character.EmotionTag
-import com.example.androidmaiden.domain.character.LayeredPose
-import com.example.androidmaiden.domain.character.MotionStage
-import com.example.androidmaiden.domain.character.RendererBinding
-import com.example.androidmaiden.domain.character.smoothStep
 import com.example.androidmaiden.domain.model.AvatarGaze
-import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
-import kotlin.math.sin
 import org.jetbrains.compose.resources.imageResource
 import org.jetbrains.compose.resources.DrawableResource
 
 internal const val RigWidth = 512
 internal const val RigHeight = 1024
 private val rigSize = Size(RigWidth.toFloat(), RigHeight.toFloat())
-private val rigBounds = Rect(0f, 0f, rigSize.width.toFloat(), rigSize.height.toFloat())
 private val neck = Offset(275f, 215f)
 private val feet = Offset(263f, 993f)
-private val elbow = Offset(357f, 342f)
-private val wrist = Offset(383f, 238f)
 
 internal enum class IllustrationLayer(val svgId: String) {
     BACK_HAIR("back-hair"), BODY("body"), HEAD("head"), FRINGE("fringe"), IRISES("irises"),
-    BLINK("blink"), WAVE_BODY("wave-body"), WAVE_SLEEVE("wave-sleeve"), WAVE_HAND("wave-hand")
+    BLINK("blink"),
+    WAVE_BASE("wave-v2-base"),
+    WAVE_RIGHT_UPPER("wave-v2-right-upper"),
+    WAVE_RIGHT_FOREARM_REST("wave-v2-right-forearm-rest"),
+    WAVE_RIGHT_FOREARM_RAISED("wave-v2-right-forearm-raised"),
+    WAVE_RIGHT_HAND_REST("wave-v2-right-hand-rest"),
+    WAVE_RIGHT_HAND_TURN("wave-v2-right-hand-turn"),
+    WAVE_RIGHT_HAND_OPEN("wave-v2-right-hand-open"),
+    WAVE_LEFT_UPPER("wave-v2-left-upper"),
+    WAVE_LEFT_FOREARM_REST("wave-v2-left-forearm-rest"),
+    WAVE_LEFT_FOREARM_RAISED("wave-v2-left-forearm-raised"),
+    WAVE_LEFT_HAND_REST("wave-v2-left-hand-rest"),
+    WAVE_LEFT_HAND_TURN("wave-v2-left-hand-turn"),
+    WAVE_LEFT_HAND_OPEN("wave-v2-left-hand-open")
 }
 
 @Composable
@@ -65,7 +74,8 @@ internal fun DetailedAvatar(
     action: BoundAction?,
     readFrame: () -> CharacterRenderState,
     zoom: Float,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    expressionPreview: ExpressionPreviewLayers? = null
 ) {
     IllustratedAvatarCanvas(
         action, readFrame, zoom, modifier, mapOf(
@@ -75,10 +85,20 @@ internal fun DetailedAvatar(
             IllustrationLayer.FRINGE to rigBitmap(Res.drawable.am_detailed_fringe),
             IllustrationLayer.IRISES to rigBitmap(Res.drawable.am_detailed_irises),
             IllustrationLayer.BLINK to rigBitmap(Res.drawable.am_detailed_blink),
-            IllustrationLayer.WAVE_BODY to rigBitmap(Res.drawable.am_detailed_wave_body),
-            IllustrationLayer.WAVE_SLEEVE to rigBitmap(Res.drawable.am_detailed_wave_sleeve),
-            IllustrationLayer.WAVE_HAND to rigBitmap(Res.drawable.am_detailed_wave_hand)
-        )
+            IllustrationLayer.WAVE_BASE to rigBitmap(Res.drawable.am_detailed_wave_v2_base),
+            IllustrationLayer.WAVE_RIGHT_UPPER to rigBitmap(Res.drawable.am_detailed_wave_v2_right_upper),
+            IllustrationLayer.WAVE_RIGHT_FOREARM_REST to rigBitmap(Res.drawable.am_detailed_wave_v2_right_forearm_rest),
+            IllustrationLayer.WAVE_RIGHT_FOREARM_RAISED to rigBitmap(Res.drawable.am_detailed_wave_v2_right_forearm_raised),
+            IllustrationLayer.WAVE_RIGHT_HAND_REST to rigBitmap(Res.drawable.am_detailed_wave_v2_right_hand_rest),
+            IllustrationLayer.WAVE_RIGHT_HAND_TURN to rigBitmap(Res.drawable.am_detailed_wave_v2_right_hand_turn),
+            IllustrationLayer.WAVE_RIGHT_HAND_OPEN to rigBitmap(Res.drawable.am_detailed_wave_v2_right_hand_open),
+            IllustrationLayer.WAVE_LEFT_UPPER to rigBitmap(Res.drawable.am_detailed_wave_v2_left_upper),
+            IllustrationLayer.WAVE_LEFT_FOREARM_REST to rigBitmap(Res.drawable.am_detailed_wave_v2_left_forearm_rest),
+            IllustrationLayer.WAVE_LEFT_FOREARM_RAISED to rigBitmap(Res.drawable.am_detailed_wave_v2_left_forearm_raised),
+            IllustrationLayer.WAVE_LEFT_HAND_REST to rigBitmap(Res.drawable.am_detailed_wave_v2_left_hand_rest),
+            IllustrationLayer.WAVE_LEFT_HAND_TURN to rigBitmap(Res.drawable.am_detailed_wave_v2_left_hand_turn),
+            IllustrationLayer.WAVE_LEFT_HAND_OPEN to rigBitmap(Res.drawable.am_detailed_wave_v2_left_hand_open)
+        ), expressionPreview
     )
 }
 
@@ -94,7 +114,8 @@ internal fun IllustratedAvatarCanvas(
     readFrame: () -> CharacterRenderState,
     zoom: Float,
     modifier: Modifier,
-    layers: Map<IllustrationLayer, Painter>
+    layers: Map<IllustrationLayer, Painter>,
+    expressionPreview: ExpressionPreviewLayers? = null
 ) {
     val backHair = layers.getValue(IllustrationLayer.BACK_HAIR)
     val torso = layers.getValue(IllustrationLayer.BODY)
@@ -102,20 +123,16 @@ internal fun IllustratedAvatarCanvas(
     val fringe = layers.getValue(IllustrationLayer.FRINGE)
     val irises = layers.getValue(IllustrationLayer.IRISES)
     val blink = layers.getValue(IllustrationLayer.BLINK)
-    val waveTorso = layers.getValue(IllustrationLayer.WAVE_BODY)
-    val waveSleeve = layers.getValue(IllustrationLayer.WAVE_SLEEVE)
-    val waveHand = layers.getValue(IllustrationLayer.WAVE_HAND)
     val eyeOpenings = remember { eyeOpenings() }
-    val blendPaint = remember { Paint() }
-    val addPaint = remember { Paint().apply { blendMode = BlendMode.Plus } }
     Canvas(modifier) {
         if (size.width < 1f || size.height < 1f) return@Canvas
         val camera = detailedAvatarCamera(size, zoom, DetailedAvatarMargin.toPx())
         val view = camera.viewport
         // Cache SVG layers in quarter-scale steps so zoom can resolve more vector detail.
-        val layerScale = if (torso is VectorPainter) (ceil(camera.scale * 4f) / 4f).coerceIn(0.25f, 2f) else 1f
+        val vectorScale = (ceil(camera.scale * 4f) / 4f).coerceIn(0.25f, 2f)
         fun DrawScope.drawRigLayer(painter: Painter, alpha: Float = 1f) {
             if (alpha <= 0f) return
+            val layerScale = if (painter is VectorPainter) vectorScale else 1f
             scale(1f / layerScale, pivot = Offset.Zero) {
                 with(painter) { draw(rigSize * layerScale, alpha = alpha) }
             }
@@ -131,15 +148,13 @@ internal fun IllustratedAvatarCanvas(
         val bodyStretch = 1f + breath * 0.0035f
         val headLift = (neck.y - feet.y) * (bodyStretch - 1f)
         val nod = frame.body.replyNod * ReplyNodScale * 165f
-        val pose = sampleLayeredPose(action, frame.body)
-        val arm = pose.wave
+        val wave = sampleLayeredWave(action, frame.body)?.takeIf { it.lift > 0f }
 
         clipRect(view.left, view.top, view.right, view.bottom) {
             withTransform({
                 translate(camera.origin.x, camera.origin.y)
                 scale(camera.scale, camera.scale, pivot = Offset.Zero)
-                rotate(pose.rollDegrees + frame.base.microSway * 0.22f, pivot = feet)
-                scale(1f, pose.verticalScale, pivot = feet)
+                rotate(frame.base.microSway * 0.22f, pivot = feet)
             }) {
                 withTransform({
                     translate(look.x * 2.2f, look.y * 1.3f + headLift * 0.4f)
@@ -148,18 +163,43 @@ internal fun IllustratedAvatarCanvas(
                     drawRigLayer(backHair)
                 }
                 withTransform({ scale(1f, bodyStretch, pivot = feet) }) {
-                    when (val mix = arm?.blend ?: 0f) {
-                        0f -> drawRigLayer(torso)
-                        1f -> drawRigLayer(waveTorso)
-                        else -> drawIntoCanvas { canvas ->
-                            // Blend the poses in isolation so their shared silhouette stays opaque.
-                            canvas.saveLayer(rigBounds, blendPaint)
-                            drawRigLayer(torso, 1f - mix)
-                            addPaint.alpha = mix
-                            canvas.saveLayer(rigBounds, addPaint)
-                            drawRigLayer(waveTorso)
-                            canvas.restore()
-                            canvas.restore()
+                    if (wave == null) {
+                        drawRigLayer(torso)
+                    } else {
+                        drawRigLayer(layers.getValue(IllustrationLayer.WAVE_BASE))
+                        for (side in WaveArm.entries) {
+                            val art = waveArt.getValue(side)
+                            val pose = wave.armPose(side)
+                            withTransform({ rotate(pose.shoulderAngle, pivot = side.shoulder) }) {
+                                drawRigLayer(layers.getValue(art.upper))
+                            }
+                        }
+                        // A resting hand goes behind the other hand where they meet at the apron.
+                        for (side in WaveArm.entries) {
+                            val art = waveArt.getValue(side)
+                            val pose = wave.armPose(side)
+                            withTransform({
+                                translate(pose.elbow.x - waveArtElbow.x, pose.elbow.y - waveArtElbow.y)
+                                rotate(pose.forearmAngle, pivot = waveArtElbow)
+                            }) {
+                                withTransform({
+                                    translate(0f, WaveArtForearmLength - pose.forearmLength)
+                                    rotate(pose.wristAngle, pivot = waveArtWrist)
+                                }) {
+                                    val hand = when {
+                                        pose.lift < 0.23f -> art.handRest
+                                        pose.lift < 0.64f -> art.handTurn
+                                        else -> art.handOpen
+                                    }
+                                    drawRigLayer(layers.getValue(hand))
+                                }
+                                withTransform({
+                                    scale(1f, pose.forearmLength / WaveArtForearmLength, pivot = waveArtElbow)
+                                }) {
+                                    val sleeve = if (pose.lift < 0.48f) art.forearmRest else art.forearmRaised
+                                    drawRigLayer(layers.getValue(sleeve))
+                                }
+                            }
                         }
                     }
                 }
@@ -169,29 +209,22 @@ internal fun IllustratedAvatarCanvas(
                     scale(1f - abs(look.x) * 0.018f, 1f - abs(look.y) * 0.012f, pivot = neck)
                 }) {
                     drawRigLayer(head)
-                    clipPath(eyeOpenings) {
-                        withTransform({ translate(look.x * 2.35f, look.y * 1.2f) }) {
-                            drawRigLayer(irises)
+                    if (expressionPreview != null) {
+                        drawRigLayer(expressionPreview.skin)
+                        drawRigLayer(expressionPreview.features)
+                    } else {
+                        clipPath(eyeOpenings) {
+                            withTransform({ translate(look.x * 2.35f, look.y * 1.2f) }) {
+                                drawRigLayer(irises)
+                            }
                         }
+                        drawRigLayer(blink, frame.face.blink)
                     }
-                    drawRigLayer(blink, frame.face.blink)
                     withTransform({ translate(look.x * 2f, look.y * 0.7f) }) {
                         drawRigLayer(fringe)
                     }
                 }
-                if (arm != null && arm.blend > 0f) {
-                    withTransform({ rotate(arm.elbowAngle, pivot = elbow) }) {
-                        withTransform({ scale(1f, arm.forearmLength, pivot = elbow) }) {
-                            drawRigLayer(waveSleeve, arm.blend)
-                        }
-                        withTransform({
-                            translate(0f, (elbow.y - wrist.y) * (1f - arm.forearmLength))
-                            rotate(arm.wristAngle, pivot = wrist)
-                        }) {
-                            drawRigLayer(waveHand, arm.blend)
-                        }
-                    }
-                }
+
             }
         }
     }
@@ -210,51 +243,25 @@ private fun eyeOpenings(): Path = Path().apply {
     close()
 }
 
-internal data class DetailedWavePose(
-    val blend: Float,
-    val elbowAngle: Float,
-    val forearmLength: Float,
-    val wristAngle: Float
+
+private data class WaveArmArt(
+    val upper: IllustrationLayer,
+    val forearmRest: IllustrationLayer,
+    val forearmRaised: IllustrationLayer,
+    val handRest: IllustrationLayer,
+    val handTurn: IllustrationLayer,
+    val handOpen: IllustrationLayer
 )
 
-internal fun detailedWavePose(progress: Float): DetailedWavePose {
-    val rise = smoothStep(minOf(progress, 1f - progress) / 0.26f)
-    val sweep = sin((progress - 0.26f) * 8f * PI).toFloat() * rise
-    return DetailedWavePose(
-        blend = smoothStep(rise / 0.48f),
-        elbowAngle = -22f * (1f - rise) + 5f * sweep,
-        forearmLength = 0.35f + 0.65f * rise,
-        wristAngle = 13f * sweep
+private val waveArt = mapOf(
+    WaveArm.RIGHT to WaveArmArt(
+        IllustrationLayer.WAVE_RIGHT_UPPER, IllustrationLayer.WAVE_RIGHT_FOREARM_REST,
+        IllustrationLayer.WAVE_RIGHT_FOREARM_RAISED, IllustrationLayer.WAVE_RIGHT_HAND_REST,
+        IllustrationLayer.WAVE_RIGHT_HAND_TURN, IllustrationLayer.WAVE_RIGHT_HAND_OPEN
+    ),
+    WaveArm.LEFT to WaveArmArt(
+        IllustrationLayer.WAVE_LEFT_UPPER, IllustrationLayer.WAVE_LEFT_FOREARM_REST,
+        IllustrationLayer.WAVE_LEFT_FOREARM_RAISED, IllustrationLayer.WAVE_LEFT_HAND_REST,
+        IllustrationLayer.WAVE_LEFT_HAND_TURN, IllustrationLayer.WAVE_LEFT_HAND_OPEN
     )
-}
-
-internal data class LayeredPoseSample(
-    val rollDegrees: Float = 0f,
-    val verticalScale: Float = 1f,
-    val wave: DetailedWavePose? = null
 )
-
-internal fun sampleLayeredPose(action: BoundAction?, frame: BodyTrack): LayeredPoseSample {
-    val binding = action?.binding as? RendererBinding.Layered ?: return LayeredPoseSample()
-    if (action.id != frame.action) return LayeredPoseSample()
-    val timing = binding.timing
-    val stage = timing.stageAt(frame.positionMs)
-    val progress = timing.stageProgress(frame.positionMs, stage)
-    val envelope = when (stage) {
-        MotionStage.ENTER -> smoothStep(progress)
-        MotionStage.LOOP -> 1f
-        MotionStage.EXIT -> 1f - smoothStep(progress)
-    }
-    val mix = frame.poseWeight * frame.intensity
-    val weight = envelope * mix
-    return when (binding.pose) {
-        LayeredPose.NEUTRAL -> LayeredPoseSample()
-        LayeredPose.WAVE -> LayeredPoseSample(wave = detailedWavePose(frame.progress).let { pose ->
-            pose.copy(blend = pose.blend * mix, wristAngle = pose.wristAngle * frame.intensity)
-        })
-        LayeredPose.SHIFT_LEFT -> LayeredPoseSample(rollDegrees = -1.6f * weight)
-        LayeredPose.SHIFT_RIGHT -> LayeredPoseSample(rollDegrees = 1.6f * weight)
-        LayeredPose.HALF_BOW -> LayeredPoseSample(verticalScale = 1f - 0.0341f * weight)
-        LayeredPose.SHY -> LayeredPoseSample(rollDegrees = -0.55f * weight)
-    }
-}

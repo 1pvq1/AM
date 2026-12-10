@@ -68,6 +68,51 @@ class LlmServiceImpl(
         }
     }
 
+    override fun supportsChatProvider(providerId: String): Boolean = when (providerId) {
+        "local" -> true
+        "on_device", "local_file" -> onDeviceInferenceEngine?.providesModelResponses == true
+        else -> false
+    }
+
+    override fun streamTurn(request: LlmTurnRequest): Flow<LlmTurnEvent> = flow {
+        val provider = request.providerId ?: settingsRepository.selectedProviderId.first()
+        val modelId = request.modelId ?: settingsRepository.selectedModel.first() ?: "local-model"
+        when (provider) {
+            "local" -> {
+                val address = hostResolver.resolve(settingsRepository.localLlmAddress.first())
+                val key = settingsRepository.localApiKey.first()
+                if (request.image != null || request.historyImages.isNotEmpty()) {
+                    check(getLmStudioCapabilities(address, key, modelId).supportsImages) {
+                        "Select a model that supports images or start a new context."
+                    }
+                }
+                emitAll(streamOpenAiTurn(
+                    request.prompt, request.history, address, modelId, key, request.tools,
+                    strict = true, usage = request.reportUsage, image = request.image, historyImages = request.historyImages,
+                    maxReplyTokens = request.maxReplyTokens
+                ))
+            }
+            "on_device", "local_file" -> {
+                check(request.image == null && request.historyImages.isEmpty()) { "The on-device text engine cannot read images." }
+                val engine = checkNotNull(onDeviceInferenceEngine) { "On-device inference is unavailable." }
+                check(engine.providesModelResponses) { "This platform does not have an on-device chat engine." }
+                val repository = checkNotNull(localModelRepository) { "Local model storage is unavailable." }
+                val model = repository.availableModels.first().find { it.id == request.modelId }
+                    ?: checkNotNull(repository.activeModel.first()) { "Select an available on-device model." }
+                emitAll(engine.generateResponseStream(model, request.prompt, request.history).map { LlmTurnEvent.TextDelta(it) })
+                emit(LlmTurnEvent.Finished())
+            }
+            else -> error("This provider is unavailable. Select LM Studio or a supported on-device model.")
+        }
+    }
+
+    override suspend fun modelCapabilities(modelId: String?): LlmModelCapabilities {
+        if (settingsRepository.selectedProviderId.first() != "local" || modelId == null) return LlmModelCapabilities()
+        return getLmStudioCapabilities(
+            hostResolver.resolve(settingsRepository.localLlmAddress.first()), settingsRepository.localApiKey.first(), modelId
+        )
+    }
+
     override suspend fun validate(): Boolean {
         val providerId = settingsRepository.selectedProviderId.first()
         val address = settingsRepository.localLlmAddress.first()

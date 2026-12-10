@@ -14,7 +14,15 @@ object PixelArtClips {
     operator fun get(action: CharacterAction): PixelArtClip = clips.getValue(action)
 }
 
-class PixelArtClip internal constructor(frameDurationsMs: List<Int>) {
+typealias PixelArtClip = FrameTimeline
+
+/** Shared sampling for frame-based animation, including sprite sheets and full illustrations. */
+class FrameTimeline internal constructor(frameDurationsMs: List<Int>) {
+    init {
+        require(frameDurationsMs.isNotEmpty() && frameDurationsMs.all { it in 1..60_000 })
+        require(frameDurationsMs.sumOf(Int::toLong) <= Int.MAX_VALUE)
+    }
+
     private val frameEndsMs = frameDurationsMs.runningFold(0, Int::plus).drop(1)
     val durationMs: Int get() = frameEndsMs.last()
     val frameCount: Int get() = frameEndsMs.size

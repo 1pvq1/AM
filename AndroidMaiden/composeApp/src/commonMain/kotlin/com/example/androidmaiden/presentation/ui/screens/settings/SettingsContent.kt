@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.presentation.ui.screens.settings.appearance.AppearanceSettingsGroup
+import com.example.androidmaiden.presentation.ui.screens.settings.appearance.ChatDeveloperSettingsGroup
 import com.example.androidmaiden.presentation.ui.screens.settings.appearance.ChatPersonalizationSettingsGroup
 import com.example.androidmaiden.presentation.ui.screens.settings.general.LanguageSettingsGroup
 import com.example.androidmaiden.presentation.ui.screens.settings.general.NetworkSettingsContent
@@ -54,7 +55,9 @@ fun SettingsContent(
     checkOnlineConnection: () -> Unit,
     checkLocalLlmConnection: () -> Unit,
     onNavigateToAdvancedLlmSettings: () -> Unit,
-    onNavigateToControlAppearance: () -> Unit = {}
+    onNavigateToControlAppearance: () -> Unit = {},
+    chatDisplayContent: @Composable () -> Unit = { ChatPersonalizationSettingsGroup() },
+    developerContent: @Composable () -> Unit = { ChatDeveloperSettingsGroup() }
 ) {
     if (isWide) {
         ListDetailSettings(
@@ -79,7 +82,9 @@ fun SettingsContent(
             checkOnlineConnection = checkOnlineConnection,
             checkLocalLlmConnection = checkLocalLlmConnection,
             onNavigateToAdvancedLlmSettings = onNavigateToAdvancedLlmSettings,
-            onNavigateToControlAppearance = onNavigateToControlAppearance
+            onNavigateToControlAppearance = onNavigateToControlAppearance,
+            chatDisplayContent = chatDisplayContent,
+            developerContent = developerContent
         )
     } else {
         CompactSettings(
@@ -102,7 +107,9 @@ fun SettingsContent(
             checkOnlineConnection = checkOnlineConnection,
             checkLocalLlmConnection = checkLocalLlmConnection,
             onNavigateToAdvancedLlmSettings = onNavigateToAdvancedLlmSettings,
-            onNavigateToControlAppearance = onNavigateToControlAppearance
+            onNavigateToControlAppearance = onNavigateToControlAppearance,
+            chatDisplayContent = chatDisplayContent,
+            developerContent = developerContent
         )
     }
 }
@@ -131,7 +138,9 @@ private fun ListDetailSettings(
     checkOnlineConnection: () -> Unit,
     checkLocalLlmConnection: () -> Unit,
     onNavigateToAdvancedLlmSettings: () -> Unit,
-    onNavigateToControlAppearance: () -> Unit
+    onNavigateToControlAppearance: () -> Unit,
+    chatDisplayContent: @Composable () -> Unit,
+    developerContent: @Composable () -> Unit
 ) {
     Row(modifier = Modifier.fillMaxSize()) {
         // Navigation Pane
@@ -139,9 +148,9 @@ private fun ListDetailSettings(
             modifier = Modifier.width(280.dp).fillMaxHeight(),
             tonalElevation = 1.dp
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
                 Text(
-                    text = stringResource(id = "settings_title"),
+                    text = stringResource(id = "nav_settings"),
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.padding(bottom = 24.dp, start = 12.dp)
                 )
@@ -195,9 +204,8 @@ private fun ListDetailSettings(
                             onLanguageChange = { }
                         )
                     }
-                    SettingsSection.CHAT -> {
-                        ChatPersonalizationSettingsGroup()
-                    }
+                    SettingsSection.CHAT -> chatDisplayContent()
+                    SettingsSection.DEVELOPER -> developerContent()
                     SettingsSection.NETWORK -> {
                         NetworkSettingsContent(
                             uiState = networkUiState,
@@ -251,7 +259,9 @@ private fun CompactSettings(
     checkOnlineConnection: () -> Unit,
     checkLocalLlmConnection: () -> Unit,
     onNavigateToAdvancedLlmSettings: () -> Unit,
-    onNavigateToControlAppearance: () -> Unit
+    onNavigateToControlAppearance: () -> Unit,
+    chatDisplayContent: @Composable () -> Unit,
+    developerContent: @Composable () -> Unit
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var isSearchActive by remember { mutableStateOf(false) }
@@ -308,7 +318,9 @@ private fun CompactSettings(
                 )
             }
             item { Spacer(modifier = Modifier.height(16.dp)) }
-            item { ChatPersonalizationSettingsGroup() }
+            item { chatDisplayContent() }
+            item { Spacer(modifier = Modifier.height(16.dp)) }
+            item { developerContent() }
             item { Spacer(modifier = Modifier.height(16.dp)) }
             item {
                 NetworkSettingsContent(

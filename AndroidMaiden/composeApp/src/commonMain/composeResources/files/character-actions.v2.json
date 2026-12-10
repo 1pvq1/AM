@@ -1,0 +1,1270 @@
+{
+  "version": 2,
+  "neutralPose": {
+    "name": "neutral"
+  },
+  "actions": [
+    {
+      "id": {
+        "category": "Idle",
+        "action": "Breathe",
+        "variant": "Neutral"
+      },
+      "label": "Idle",
+      "description": "Breathe and blink",
+      "bindings": [
+        {
+          "type": "pixel_atlas",
+          "atlas": "IDLE",
+          "timing": {
+            "enterMs": 0,
+            "loopMs": 2440,
+            "exitMs": 0
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        },
+        {
+          "type": "layered",
+          "pose": "NEUTRAL",
+          "timing": {
+            "enterMs": 0,
+            "loopMs": 2440,
+            "exitMs": 0
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        },
+        {
+          "type": "illustration_frames",
+          "directory": "files/illustration-motion-v001/idle-breathe-neutral",
+          "frameDurationsMs": [
+            920,
+            720,
+            690,
+            110
+          ],
+          "timing": {
+            "enterMs": 0,
+            "loopMs": 2440,
+            "exitMs": 0
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ]
+    },
+    {
+      "id": {
+        "category": "Locomotion",
+        "action": "Walk",
+        "variant": "Standard"
+      },
+      "label": "Walking",
+      "description": "Alternating steps",
+      "labelResource": "avatar_walk",
+      "bindings": [
+        {
+          "type": "pixel_atlas",
+          "atlas": "WALKING",
+          "timing": {
+            "enterMs": 200,
+            "loopMs": 400,
+            "exitMs": 200
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ],
+      "plannedFor": [
+        "LAYERED",
+        "ILLUSTRATION_FRAMES"
+      ]
+    },
+    {
+      "id": {
+        "category": "Locomotion",
+        "action": "Run",
+        "variant": "Standard"
+      },
+      "label": "Running",
+      "description": "Airborne strides",
+      "labelResource": "avatar_run",
+      "bindings": [
+        {
+          "type": "pixel_atlas",
+          "atlas": "RUNNING",
+          "timing": {
+            "enterMs": 140,
+            "loopMs": 250,
+            "exitMs": 110
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ],
+      "plannedFor": [
+        "LAYERED",
+        "ILLUSTRATION_FRAMES"
+      ]
+    },
+    {
+      "id": {
+        "category": "Etiquette",
+        "action": "Wave",
+        "variant": "Standard"
+      },
+      "label": "Waving",
+      "description": "Hand wave",
+      "tags": [
+        "GREETING",
+        "WAVE"
+      ],
+      "expression": "warm",
+      "weight": 3,
+      "cooldownMs": 3500,
+      "labelResource": "avatar_wave",
+      "bindings": [
+        {
+          "type": "pixel_atlas",
+          "atlas": "WAVING",
+          "timing": {
+            "enterMs": 190,
+            "loopMs": 420,
+            "exitMs": 200
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        },
+        {
+          "type": "layered",
+          "pose": "WAVE",
+          "timing": {
+            "enterMs": 300,
+            "loopMs": 640,
+            "exitMs": 300
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        },
+        {
+          "type": "illustration_frames",
+          "directory": "files/illustration-motion-v001/etiquette-wave-standard",
+          "frameDurationsMs": [
+            180,
+            120,
+            110,
+            110,
+            110,
+            220
+          ],
+          "timing": {
+            "enterMs": 180,
+            "loopMs": 450,
+            "exitMs": 220
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ]
+    },
+    {
+      "id": {
+        "category": "Etiquette",
+        "action": "Wave",
+        "variant": "RightHand"
+      },
+      "label": "Right-hand wave",
+      "description": "Raise the Companion’s right hand",
+      "tags": [
+        "GREETING",
+        "WAVE"
+      ],
+      "expression": "warm",
+      "weight": 3,
+      "cooldownMs": 3500,
+      "bindings": [
+        {
+          "type": "layered",
+          "pose": "WAVE_RIGHT",
+          "timing": {
+            "enterMs": 300,
+            "loopMs": 640,
+            "exitMs": 300
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ]
+    },
+    {
+      "id": {
+        "category": "Etiquette",
+        "action": "Wave",
+        "variant": "BothHands"
+      },
+      "label": "Two-handed wave",
+      "description": "Wave with both hands together",
+      "tags": [
+        "GREETING",
+        "WAVE"
+      ],
+      "expression": "warm",
+      "weight": 3,
+      "cooldownMs": 3500,
+      "bindings": [
+        {
+          "type": "layered",
+          "pose": "WAVE_BOTH",
+          "timing": {
+            "enterMs": 300,
+            "loopMs": 640,
+            "exitMs": 300
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ]
+    },
+    {
+      "id": {
+        "category": "Locomotion",
+        "action": "Jump",
+        "variant": "Standard"
+      },
+      "label": "Jumping",
+      "description": "Crouch and leap",
+      "labelResource": "avatar_jump",
+      "bindings": [
+        {
+          "type": "pixel_atlas",
+          "atlas": "JUMPING",
+          "timing": {
+            "enterMs": 250,
+            "loopMs": 370,
+            "exitMs": 270
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        },
+        {
+          "type": "illustration_frames",
+          "directory": "files/illustration-motion-v001/locomotion-jump-standard",
+          "frameDurationsMs": [
+            180,
+            200,
+            230,
+            180,
+            220
+          ],
+          "timing": {
+            "enterMs": 180,
+            "loopMs": 610,
+            "exitMs": 220
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ],
+      "plannedFor": [
+        "LAYERED"
+      ]
+    },
+    {
+      "id": {
+        "category": "Idle_Activity",
+        "action": "Sleep",
+        "variant": "Seated"
+      },
+      "label": "Sleeping",
+      "description": "Seated doze",
+      "labelResource": "avatar_sleep",
+      "bindings": [
+        {
+          "type": "pixel_atlas",
+          "atlas": "SLEEPING",
+          "timing": {
+            "enterMs": 420,
+            "loopMs": 2440,
+            "exitMs": 360
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        },
+        {
+          "type": "illustration_frames",
+          "directory": "files/illustration-motion-v001/idle-activity-sleep-seated",
+          "frameDurationsMs": [
+            360,
+            850,
+            920,
+            510
+          ],
+          "timing": {
+            "enterMs": 360,
+            "loopMs": 1770,
+            "exitMs": 510
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ],
+      "plannedFor": [
+        "LAYERED"
+      ]
+    },
+    {
+      "id": {
+        "category": "Idle_Activity",
+        "action": "ShiftWeight",
+        "variant": "Left"
+      },
+      "label": "Shift left",
+      "description": "Settle onto the left leg while keeping that foot planted.",
+      "tags": [
+        "AMBIENT"
+      ],
+      "cooldownMs": 12000,
+      "bindings": [
+        {
+          "type": "illustration_frames",
+          "directory": "files/illustration-motion-v001/idle-activity-shiftweight-left",
+          "frameDurationsMs": [
+            180,
+            610,
+            260
+          ],
+          "timing": {
+            "enterMs": 180,
+            "loopMs": 610,
+            "exitMs": 260
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ],
+      "plannedFor": [
+        "PIXEL_ATLAS",
+        "LAYERED"
+      ]
+    },
+    {
+      "id": {
+        "category": "Idle_Activity",
+        "action": "ShiftWeight",
+        "variant": "Right"
+      },
+      "label": "Shift right",
+      "description": "Settle onto the right leg while keeping that foot planted.",
+      "tags": [
+        "AMBIENT"
+      ],
+      "cooldownMs": 12000,
+      "bindings": [
+        {
+          "type": "illustration_frames",
+          "directory": "files/illustration-motion-v001/idle-activity-shiftweight-right",
+          "frameDurationsMs": [
+            180,
+            610,
+            260
+          ],
+          "timing": {
+            "enterMs": 180,
+            "loopMs": 610,
+            "exitMs": 260
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ],
+      "plannedFor": [
+        "PIXEL_ATLAS",
+        "LAYERED"
+      ]
+    },
+    {
+      "id": {
+        "category": "Etiquette",
+        "action": "Bow",
+        "variant": "HalfBow_15deg"
+      },
+      "label": "Half bow",
+      "description": "Bend slightly at the waist, pause, then straighten.",
+      "tags": [
+        "GREETING",
+        "BOW"
+      ],
+      "expression": "warm",
+      "cooldownMs": 3500,
+      "bindings": [
+        {
+          "type": "illustration_frames",
+          "directory": "files/illustration-motion-v001/etiquette-bow-halfbow-15deg",
+          "frameDurationsMs": [
+            180,
+            620,
+            260
+          ],
+          "timing": {
+            "enterMs": 180,
+            "loopMs": 620,
+            "exitMs": 260
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ],
+      "plannedFor": [
+        "PIXEL_ATLAS",
+        "LAYERED"
+      ]
+    },
+    {
+      "id": {
+        "category": "Reaction",
+        "action": "Tap",
+        "variant": "Shy"
+      },
+      "label": "Shy reaction",
+      "description": "Look aside and lower the head",
+      "tags": [
+        "REACTION"
+      ],
+      "expression": "shy",
+      "cooldownMs": 3000,
+      "bindings": [
+        {
+          "type": "layered",
+          "pose": "SHY",
+          "timing": {
+            "enterMs": 180,
+            "loopMs": 440,
+            "exitMs": 280
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        },
+        {
+          "type": "illustration_frames",
+          "directory": "files/illustration-motion-v001/reaction-tap-shy",
+          "frameDurationsMs": [
+            180,
+            590,
+            230,
+            260
+          ],
+          "timing": {
+            "enterMs": 180,
+            "loopMs": 820,
+            "exitMs": 260
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ],
+      "plannedFor": [
+        "PIXEL_ATLAS"
+      ]
+    },
+    {
+      "id": {
+        "category": "Idle_Activity",
+        "action": "DrinkTea",
+        "variant": "SingleHandElegant"
+      },
+      "label": "One-handed sip",
+      "description": "Lift the teacup in one hand, take a small sip, and lower it.",
+      "bindings": [],
+      "plannedFor": [
+        "PIXEL_ATLAS",
+        "LAYERED",
+        "ILLUSTRATION_FRAMES"
+      ],
+      "tags": [
+        "AMBIENT"
+      ]
+    },
+    {
+      "id": {
+        "category": "Idle_Activity",
+        "action": "DrinkTea",
+        "variant": "DoubleHandWarm"
+      },
+      "label": "Warm the cup",
+      "description": "Cup the tea with both hands and blow gently across it.",
+      "bindings": [],
+      "plannedFor": [
+        "PIXEL_ATLAS",
+        "LAYERED",
+        "ILLUSTRATION_FRAMES"
+      ],
+      "tags": [
+        "AMBIENT"
+      ]
+    },
+    {
+      "id": {
+        "category": "Idle_Activity",
+        "action": "DrinkTea",
+        "variant": "InspectTeaCup"
+      },
+      "label": "Inspect the tea",
+      "description": "Raise the cup and look down to take in its aroma.",
+      "bindings": [],
+      "plannedFor": [
+        "PIXEL_ATLAS",
+        "LAYERED",
+        "ILLUSTRATION_FRAMES"
+      ],
+      "tags": [
+        "AMBIENT"
+      ]
+    },
+    {
+      "id": {
+        "category": "Idle_Activity",
+        "action": "ReadBook",
+        "variant": "StandingSingleHandTurnPage"
+      },
+      "label": "Turn a page",
+      "description": "Hold an open book and turn one page while standing.",
+      "bindings": [],
+      "plannedFor": [
+        "PIXEL_ATLAS",
+        "LAYERED",
+        "ILLUSTRATION_FRAMES"
+      ],
+      "tags": [
+        "AMBIENT"
+      ]
+    },
+    {
+      "id": {
+        "category": "Idle_Activity",
+        "action": "ReadBook",
+        "variant": "FocusedLeanIn"
+      },
+      "label": "Read closely",
+      "description": "Lean in over the book to read a detail.",
+      "bindings": [],
+      "plannedFor": [
+        "PIXEL_ATLAS",
+        "LAYERED",
+        "ILLUSTRATION_FRAMES"
+      ],
+      "tags": [
+        "AMBIENT"
+      ]
+    },
+    {
+      "id": {
+        "category": "Idle_Activity",
+        "action": "ReadBook",
+        "variant": "CloseBookAndSigh"
+      },
+      "label": "Close the book",
+      "description": "Close the book, look up, and let out a small sigh.",
+      "bindings": [],
+      "plannedFor": [
+        "PIXEL_ATLAS",
+        "LAYERED",
+        "ILLUSTRATION_FRAMES"
+      ],
+      "tags": [
+        "AMBIENT"
+      ]
+    },
+    {
+      "id": {
+        "category": "Idle_Activity",
+        "action": "Ponder",
+        "variant": "HandOnChinTilt"
+      },
+      "label": "Hand on chin",
+      "description": "Rest a hand on the chin and tilt the head in thought.",
+      "bindings": [
+        {
+          "type": "illustration_frames",
+          "directory": "files/illustration-motion-v001/idle-activity-ponder-handonchintilt",
+          "frameDurationsMs": [
+            180,
+            1150,
+            260
+          ],
+          "timing": {
+            "enterMs": 180,
+            "loopMs": 1150,
+            "exitMs": 260
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ],
+      "plannedFor": [
+        "PIXEL_ATLAS",
+        "LAYERED"
+      ],
+      "tags": [
+        "AMBIENT"
+      ]
+    },
+    {
+      "id": {
+        "category": "Idle_Activity",
+        "action": "Ponder",
+        "variant": "FingerOnLipsCurious"
+      },
+      "label": "Curious thought",
+      "description": "Raise a finger to the lips and look up curiously.",
+      "bindings": [
+        {
+          "type": "illustration_frames",
+          "directory": "files/illustration-motion-v001/idle-activity-ponder-fingeronlipscurious",
+          "frameDurationsMs": [
+            180,
+            980,
+            260
+          ],
+          "timing": {
+            "enterMs": 180,
+            "loopMs": 980,
+            "exitMs": 260
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ],
+      "plannedFor": [
+        "PIXEL_ATLAS",
+        "LAYERED"
+      ],
+      "tags": [
+        "AMBIENT"
+      ]
+    },
+    {
+      "id": {
+        "category": "Idle_Activity",
+        "action": "Ponder",
+        "variant": "LookAwayDaydream"
+      },
+      "label": "Daydream",
+      "description": "Let the eyes drift to the side before returning attention.",
+      "bindings": [
+        {
+          "type": "illustration_frames",
+          "directory": "files/illustration-motion-v001/idle-activity-ponder-lookawaydaydream",
+          "frameDurationsMs": [
+            180,
+            870,
+            120,
+            720,
+            260
+          ],
+          "timing": {
+            "enterMs": 180,
+            "loopMs": 1710,
+            "exitMs": 260
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ],
+      "plannedFor": [
+        "PIXEL_ATLAS",
+        "LAYERED"
+      ],
+      "tags": [
+        "AMBIENT"
+      ]
+    },
+    {
+      "id": {
+        "category": "Idle_Activity",
+        "action": "Tidy",
+        "variant": "Hair"
+      },
+      "label": "Tidy hair",
+      "description": "Sweep a loose lock of hair back into place.",
+      "bindings": [
+        {
+          "type": "illustration_frames",
+          "directory": "files/illustration-motion-v001/idle-activity-tidy-hair",
+          "frameDurationsMs": [
+            180,
+            410,
+            610,
+            260
+          ],
+          "timing": {
+            "enterMs": 180,
+            "loopMs": 1020,
+            "exitMs": 260
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ],
+      "plannedFor": [
+        "PIXEL_ATLAS",
+        "LAYERED"
+      ],
+      "tags": [
+        "AMBIENT"
+      ]
+    },
+    {
+      "id": {
+        "category": "Idle_Activity",
+        "action": "Tidy",
+        "variant": "Apron"
+      },
+      "label": "Tidy apron",
+      "description": "Smooth the front of the apron with both hands.",
+      "bindings": [
+        {
+          "type": "illustration_frames",
+          "directory": "files/illustration-motion-v001/idle-activity-tidy-apron",
+          "frameDurationsMs": [
+            180,
+            380,
+            710,
+            260
+          ],
+          "timing": {
+            "enterMs": 180,
+            "loopMs": 1090,
+            "exitMs": 260
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ],
+      "plannedFor": [
+        "PIXEL_ATLAS",
+        "LAYERED"
+      ],
+      "tags": [
+        "AMBIENT"
+      ]
+    },
+    {
+      "id": {
+        "category": "Etiquette",
+        "action": "Bow",
+        "variant": "FormalDeepBow45Deg"
+      },
+      "label": "Deep bow",
+      "description": "Bend forward formally, hold the bow, and straighten.",
+      "bindings": [
+        {
+          "type": "illustration_frames",
+          "directory": "files/illustration-motion-v001/etiquette-bow-formaldeepbow45deg",
+          "frameDurationsMs": [
+            180,
+            270,
+            660,
+            340,
+            260
+          ],
+          "timing": {
+            "enterMs": 180,
+            "loopMs": 1270,
+            "exitMs": 260
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ],
+      "plannedFor": [
+        "PIXEL_ATLAS",
+        "LAYERED"
+      ],
+      "tags": [
+        "GREETING",
+        "BOW"
+      ]
+    },
+    {
+      "id": {
+        "category": "Etiquette",
+        "action": "Curtsy",
+        "variant": "RoyalSkirtHold"
+      },
+      "label": "Royal curtsy",
+      "description": "Hold the skirt edges, lower into a curtsy, and rise.",
+      "bindings": [
+        {
+          "type": "illustration_frames",
+          "directory": "files/illustration-motion-v001/etiquette-curtsy-royalskirthold",
+          "frameDurationsMs": [
+            180,
+            790,
+            260
+          ],
+          "timing": {
+            "enterMs": 180,
+            "loopMs": 790,
+            "exitMs": 260
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ],
+      "plannedFor": [
+        "PIXEL_ATLAS",
+        "LAYERED"
+      ],
+      "tags": [
+        "GREETING"
+      ]
+    },
+    {
+      "id": {
+        "category": "Etiquette",
+        "action": "Curtsy",
+        "variant": "PlayfulOneFoot"
+      },
+      "label": "Playful curtsy",
+      "description": "Step one foot back and dip briefly with a playful glance.",
+      "bindings": [
+        {
+          "type": "illustration_frames",
+          "directory": "files/illustration-motion-v001/etiquette-curtsy-playfulonefoot",
+          "frameDurationsMs": [
+            180,
+            590,
+            260
+          ],
+          "timing": {
+            "enterMs": 180,
+            "loopMs": 590,
+            "exitMs": 260
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ],
+      "plannedFor": [
+        "PIXEL_ATLAS",
+        "LAYERED"
+      ],
+      "tags": [
+        "GREETING"
+      ]
+    },
+    {
+      "id": {
+        "category": "Etiquette",
+        "action": "Clasp",
+        "variant": "Apologetic"
+      },
+      "label": "Apologetic clasp",
+      "description": "Clasp the hands and lower the eyes in apology.",
+      "bindings": [
+        {
+          "type": "illustration_frames",
+          "directory": "files/illustration-motion-v001/etiquette-clasp-apologetic",
+          "frameDurationsMs": [
+            180,
+            720,
+            260
+          ],
+          "timing": {
+            "enterMs": 180,
+            "loopMs": 720,
+            "exitMs": 260
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ],
+      "plannedFor": [
+        "PIXEL_ATLAS",
+        "LAYERED"
+      ]
+    },
+    {
+      "id": {
+        "category": "Reaction",
+        "action": "HeadPat",
+        "variant": "Enjoy"
+      },
+      "label": "Enjoy a head pat",
+      "description": "Close the eyes and lean gently into the touch.",
+      "bindings": [
+        {
+          "type": "illustration_frames",
+          "directory": "files/illustration-motion-v001/reaction-headpat-enjoy",
+          "frameDurationsMs": [
+            180,
+            750,
+            260
+          ],
+          "timing": {
+            "enterMs": 180,
+            "loopMs": 750,
+            "exitMs": 260
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ],
+      "plannedFor": [
+        "PIXEL_ATLAS",
+        "LAYERED"
+      ],
+      "tags": [
+        "REACTION"
+      ]
+    },
+    {
+      "id": {
+        "category": "Reaction",
+        "action": "HeadPat",
+        "variant": "ShyDodge"
+      },
+      "label": "Dodge a head pat",
+      "description": "Duck slightly and glance away after the touch.",
+      "bindings": [
+        {
+          "type": "illustration_frames",
+          "directory": "files/illustration-motion-v001/reaction-headpat-shydodge",
+          "frameDurationsMs": [
+            180,
+            750,
+            260
+          ],
+          "timing": {
+            "enterMs": 180,
+            "loopMs": 750,
+            "exitMs": 260
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ],
+      "plannedFor": [
+        "PIXEL_ATLAS",
+        "LAYERED"
+      ],
+      "tags": [
+        "REACTION"
+      ]
+    },
+    {
+      "id": {
+        "category": "Reaction",
+        "action": "CheekPoke",
+        "variant": "Puff"
+      },
+      "label": "Cheek poke",
+      "description": "Puff the cheek briefly and look toward the touch.",
+      "bindings": [
+        {
+          "type": "illustration_frames",
+          "directory": "files/illustration-motion-v001/reaction-cheekpoke-puff",
+          "frameDurationsMs": [
+            180,
+            750,
+            260
+          ],
+          "timing": {
+            "enterMs": 180,
+            "loopMs": 750,
+            "exitMs": 260
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ],
+      "plannedFor": [
+        "PIXEL_ATLAS",
+        "LAYERED"
+      ],
+      "tags": [
+        "REACTION"
+      ]
+    },
+    {
+      "id": {
+        "category": "Reaction",
+        "action": "ShoulderTap",
+        "variant": "Startle"
+      },
+      "label": "Shoulder startle",
+      "description": "Lift the touched shoulder and turn toward it.",
+      "bindings": [
+        {
+          "type": "illustration_frames",
+          "directory": "files/illustration-motion-v001/reaction-shouldertap-startle",
+          "frameDurationsMs": [
+            180,
+            750,
+            260
+          ],
+          "timing": {
+            "enterMs": 180,
+            "loopMs": 750,
+            "exitMs": 260
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ],
+      "plannedFor": [
+        "PIXEL_ATLAS",
+        "LAYERED"
+      ],
+      "tags": [
+        "REACTION"
+      ]
+    },
+    {
+      "id": {
+        "category": "Expressions",
+        "action": "Smile",
+        "variant": "Gentle"
+      },
+      "label": "Gentle smile",
+      "description": "Soften the eyes while forming a small smile.",
+      "bindings": [],
+      "plannedFor": [
+        "PIXEL_ATLAS",
+        "LAYERED",
+        "ILLUSTRATION_FRAMES"
+      ]
+    },
+    {
+      "id": {
+        "category": "Expressions",
+        "action": "Curiosity",
+        "variant": "HeadTilt"
+      },
+      "label": "Curious tilt",
+      "description": "Tilt the head and raise an eyebrow.",
+      "bindings": [],
+      "plannedFor": [
+        "PIXEL_ATLAS",
+        "LAYERED",
+        "ILLUSTRATION_FRAMES"
+      ]
+    },
+    {
+      "id": {
+        "category": "Expressions",
+        "action": "Sleepy",
+        "variant": "Droop"
+      },
+      "label": "Sleepy eyes",
+      "description": "Let the eyelids droop into a slow blink.",
+      "bindings": [
+        {
+          "type": "illustration_frames",
+          "directory": "files/illustration-motion-v001/expressions-sleepy-droop",
+          "frameDurationsMs": [
+            170,
+            510,
+            150,
+            300,
+            240
+          ],
+          "timing": {
+            "enterMs": 170,
+            "loopMs": 960,
+            "exitMs": 240
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ],
+      "plannedFor": [
+        "PIXEL_ATLAS",
+        "LAYERED"
+      ]
+    },
+    {
+      "id": {
+        "category": "Expressions",
+        "action": "Pout",
+        "variant": "Soft"
+      },
+      "label": "Soft pout",
+      "description": "Press the lips into a small pout and lower the gaze.",
+      "bindings": [
+        {
+          "type": "illustration_frames",
+          "directory": "files/illustration-motion-v001/expressions-pout-soft",
+          "frameDurationsMs": [
+            180,
+            780,
+            260
+          ],
+          "timing": {
+            "enterMs": 180,
+            "loopMs": 780,
+            "exitMs": 260
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          }
+        }
+      ],
+      "plannedFor": [
+        "PIXEL_ATLAS",
+        "LAYERED"
+      ]
+    },
+    {
+      "id": {
+        "category": "Expressions",
+        "action": "Sparkle",
+        "variant": "Eyes"
+      },
+      "label": "Eye sparkle",
+      "description": "Brighten the eyes briefly with a lively highlight.",
+      "bindings": [],
+      "plannedFor": [
+        "PIXEL_ATLAS",
+        "LAYERED",
+        "ILLUSTRATION_FRAMES"
+      ]
+    }
+  ]
+}

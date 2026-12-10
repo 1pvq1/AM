@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="avatar_wave_left_hand">左手挥手</string>
+    <string name="avatar_wave_right_hand">右手挥手</string>
+    <string name="avatar_wave_both_hands">双手挥手</string>
+</resources>

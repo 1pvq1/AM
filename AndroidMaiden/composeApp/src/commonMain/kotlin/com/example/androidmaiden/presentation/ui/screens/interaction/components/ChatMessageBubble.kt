@@ -1,101 +1,103 @@
 package com.example.androidmaiden.presentation.ui.screens.interaction.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.PersonOutline
+import androidx.compose.material.icons.filled.SmartToy
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.domain.model.ChatMessage
 import com.example.androidmaiden.domain.model.Sender
 import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.presentation.ui.markdown.MarkdownRenderer
+import com.example.androidmaiden.presentation.ui.theme.core.*
 import org.jetbrains.compose.ui.tooling.preview.Preview
 
-/**
- * Composable for a single message bubble in the chat list.
- */
 @Composable
-fun ChatMessageBubble(chatMessage: ChatMessage, isStreaming: Boolean = false) {
-    val isUserMessage = chatMessage.sender == Sender.USER
-    val bubbleColor =
-        if (isUserMessage) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer
-    val avatarName = if (isUserMessage) stringResource(id = "user_avatar_name") else stringResource(id = "character_avatar_name")
-    val avatarBackgroundColor =
-        if (isUserMessage) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
-
+fun ChatMessageBubble(chatMessage: ChatMessage, isStreaming: Boolean = false, richMarkdown: Boolean = false) {
+    val outgoing = chatMessage.sender == Sender.USER
+    val colors = MaterialTheme.colorScheme
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        horizontalArrangement = if (isUserMessage) Arrangement.End else Arrangement.Start,
-        verticalAlignment = Alignment.CenterVertically
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(ChatSpacing.small, if (outgoing) Alignment.End else Alignment.Start),
+        verticalAlignment = Alignment.Top
     ) {
-        if (!isUserMessage) {
-            AvatarWithName(name = avatarName, avatarColor = avatarBackgroundColor)
-            Spacer(modifier = Modifier.width(8.dp))
-        }
-
-        Surface(
-            modifier = Modifier.weight(1f, fill = false),
-            shape = MaterialTheme.shapes.medium,
-            color = bubbleColor,
-            tonalElevation = 1.dp
+        if (!outgoing) ChatAvatarBadge(companion = true)
+        Column(
+            modifier = Modifier.widthIn(max = if (outgoing) ChatLayout.promptBubbleWidth else ChatLayout.bubbleWidth)
+                .weight(1f, fill = false),
+            horizontalAlignment = if (outgoing) Alignment.End else Alignment.Start
         ) {
-            Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                MarkdownRenderer(
-                    content = chatMessage.message,
-                    isStreaming = isStreaming && !isUserMessage
-                )
+            ChatAuthorLabel(companion = !outgoing)
+            Surface(
+                shape = MaterialTheme.shapes.large,
+                color = if (outgoing) colors.chatOutgoing else colors.chatIncoming,
+                contentColor = colors.onSurface,
+                border = BorderStroke(ChatSpacing.hairline, colors.chatOutline)
+            ) {
+                Column(
+                    Modifier.padding(horizontal = ChatSpacing.large, vertical = ChatSpacing.medium),
+                    verticalArrangement = Arrangement.spacedBy(ChatSpacing.small)
+                ) {
+                    if (chatMessage.hasImage) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(ChatSpacing.small),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(ChatLayout.iconSize),
+                                tint = colors.onSurfaceVariant)
+                            Text(stringResource("chat_attachment_added"), style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                    if (chatMessage.message.isNotBlank()) {
+                        MarkdownRenderer(chatMessage.message, isStreaming && !outgoing, richMarkdown = richMarkdown)
+                    }
+                }
             }
         }
-
-        if (isUserMessage) {
-            Spacer(modifier = Modifier.width(8.dp))
-            AvatarWithName(name = avatarName, avatarColor = avatarBackgroundColor)
-        }
+        if (outgoing) ChatAvatarBadge(companion = false)
     }
 }
 
-/**
- * Composable for displaying an avatar with a name label.
- */
 @Composable
-fun AvatarWithName(name: String, avatarColor: Color) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Surface(
-            modifier = Modifier.size(40.dp),
-            shape = CircleShape,
-            color = avatarColor
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    text = name.take(2),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onPrimary
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(text = name, style = MaterialTheme.typography.labelSmall)
-    }
-}
-
-@Preview
-@Composable
-fun ChatMessageBubblePreview() {
-    val previewMessage = ChatMessage(
-        message = "Hello! How can I help you today?",
-        sender = Sender.CHARACTER
+internal fun ChatAuthorLabel(companion: Boolean) {
+    Text(
+        stringResource(if (companion) "character_avatar_name" else "user_avatar_name"),
+        modifier = Modifier.padding(start = ChatSpacing.tiny, end = ChatSpacing.tiny, bottom = ChatSpacing.tiny),
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
     )
-    ChatMessageBubble(chatMessage = previewMessage)
+}
 
+@Composable
+internal fun ChatAvatarBadge(companion: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.size(ChatLayout.avatarSize),
+        shape = CircleShape,
+        color = if (companion) colors.chatPanel else colors.chatOutgoing,
+        contentColor = colors.onSurfaceVariant
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                if (companion) Icons.Default.SmartToy else Icons.Default.PersonOutline,
+                contentDescription = null,
+                modifier = Modifier.size(ChatLayout.iconSize)
+            )
+        }
+    }
 }
 
 @Preview
 @Composable
-fun AvatarWithNamePreview() {
-    AvatarWithName(name = "John Doe", avatarColor = Color.Unspecified)
+private fun ChatMessageBubblePreview() {
+    ChatMessageBubble(ChatMessage("Hello! How can I help you today?", Sender.CHARACTER))
 }

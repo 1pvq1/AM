@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="expression_preview_picker">表情</string>
+    <string name="expression_preview_original">原始表情</string>
+    <string name="expression_preview_gentle_smile">浅笑</string>
+    <string name="expression_preview_curiosity">好奇</string>
+    <string name="expression_preview_sleepy">困倦</string>
+    <string name="expression_preview_pout">噘嘴</string>
+    <string name="expression_preview_sparkle">星星眼</string>
+    <string name="expression_preview_surprise">惊讶</string>
+    <string name="expression_preview_unavailable">无法加载表情素材</string>
+</resources>

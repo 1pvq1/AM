@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="expression_preview_picker">Выражение</string>
+    <string name="expression_preview_original">Исходное</string>
+    <string name="expression_preview_gentle_smile">Лёгкая улыбка</string>
+    <string name="expression_preview_curiosity">Любопытство</string>
+    <string name="expression_preview_sleepy">Сонливость</string>
+    <string name="expression_preview_pout">Надутые губы</string>
+    <string name="expression_preview_sparkle">Искрящиеся глаза</string>
+    <string name="expression_preview_surprise">Удивление</string>
+    <string name="expression_preview_unavailable">Не удалось загрузить выражение</string>
+</resources>

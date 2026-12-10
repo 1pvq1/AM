@@ -38,7 +38,7 @@
     <string name="message_input_label">رسالة...</string>
     <string name="send_message">إرسال الرسالة</string>
     <string name="user_avatar_name">أنا</string>
-    <string name="character_avatar_name">AM</string>
+    <string name="character_avatar_name">الرفيق</string>
 
     <!-- Character Interaction - Greeting Messages (for initial chat history) -->
     <string name="chat_greeting_1">مرحباً!</string>

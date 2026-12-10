@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="avatar_wave_left_hand">تلويح باليد اليسرى</string>
+    <string name="avatar_wave_right_hand">تلويح باليد اليمنى</string>
+    <string name="avatar_wave_both_hands">تلويح بكلتا اليدين</string>
+</resources>

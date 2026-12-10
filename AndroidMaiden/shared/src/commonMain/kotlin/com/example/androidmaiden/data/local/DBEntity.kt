@@ -129,16 +129,27 @@ data class FileTagXRef(
 /**
  * Entity representing a chat session.
  */
-@Entity
+@Entity(
+    foreignKeys = [ForeignKey(
+        entity = ChatFolder::class,
+        parentColumns = ["id"],
+        childColumns = ["folderId"],
+        onDelete = ForeignKey.SET_NULL
+    )],
+    indices = [Index("folderId")]
+)
 data class ChatSession(
     @PrimaryKey val id: String,
     val title: String,
     val lastMessageAt: Long,
     val providerId: String? = null,
-    val isPinned: Boolean = false
-) {
-    // Session mapping is handled manually in ViewModel or UseCase for now
-}
+    val isPinned: Boolean = false,
+    val folderId: String? = null,
+    val activeMessageId: Long? = null,
+    @ColumnInfo(defaultValue = "0") val archived: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val titleLocked: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val titleRevision: Long = 0
+)
 
 /**
  * Entity representing a single message in a chat session.
@@ -152,18 +163,30 @@ data class ChatSession(
             onDelete = ForeignKey.CASCADE
         )
     ],
-    indices = [Index("sessionId")]
+    indices = [Index("sessionId"), Index(value = ["sessionId", "parentMessageId"])]
 )
 data class ChatMessageEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val sessionId: String,
     val message: String,
-    val sender: String, // USER or CHARACTER
-    val timestamp: Long
+    val sender: String,
+    val timestamp: Long,
+    val parentMessageId: Long? = null,
+    @ColumnInfo(defaultValue = "'COMPLETE'") val status: String = "COMPLETE",
+    val attachmentId: Long? = null
 ) {
     fun toDomain(): ChatMessage = ChatMessage(
         message = message,
-        sender = if (sender == "USER") Sender.USER else Sender.CHARACTER
+        sender = when (sender) {
+            Sender.USER.name -> Sender.USER
+            Sender.CONTEXT_BOUNDARY.name -> Sender.CONTEXT_BOUNDARY
+            else -> Sender.CHARACTER
+        },
+        timestamp = timestamp,
+        id = id,
+        parentId = parentMessageId,
+        status = ReplyStatus.valueOf(status),
+        hasImage = attachmentId != null
     )
 }
 

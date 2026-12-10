@@ -2,9 +2,11 @@ package com.example.androidmaiden.domain.character
 
 import com.example.androidmaiden.domain.model.AvatarArtStyle
 import com.example.androidmaiden.domain.model.CharacterAction
+import com.example.androidmaiden.domain.model.FrameTimeline
 import com.example.androidmaiden.domain.model.PixelArtClips
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
 
 @Serializable
@@ -13,7 +15,8 @@ enum class ActionCategory {
     @SerialName("Idle_Activity") IDLE_ACTIVITY,
     @SerialName("Etiquette") ETIQUETTE,
     @SerialName("Reaction") REACTION,
-    @SerialName("Locomotion") LOCOMOTION;
+    @SerialName("Locomotion") LOCOMOTION,
+    @SerialName("Expressions") EXPRESSIONS;
 
     val path: String get() = when (this) {
         IDLE -> "Idle"
@@ -21,6 +24,7 @@ enum class ActionCategory {
         ETIQUETTE -> "Etiquette"
         REACTION -> "Reaction"
         LOCOMOTION -> "Locomotion"
+        EXPRESSIONS -> "Expressions"
     }
 }
 
@@ -83,10 +87,15 @@ data class MotionTiming(val enterMs: Int, val loopMs: Int, val exitMs: Int) {
     }
 }
 
-enum class CharacterBackend { PIXEL_ATLAS, LAYERED, RIVE, CUBISM }
+@Serializable
+enum class CharacterBackend { PIXEL_ATLAS, ILLUSTRATION_FRAMES, LAYERED, RIVE, CUBISM }
 
 @Serializable
-enum class LayeredPose { NEUTRAL, WAVE, SHIFT_LEFT, SHIFT_RIGHT, HALF_BOW, SHY }
+enum class LayeredPose {
+    NEUTRAL, WAVE, SHY, WAVE_RIGHT, WAVE_BOTH;
+
+    val isWave: Boolean get() = this == WAVE || this == WAVE_RIGHT || this == WAVE_BOTH
+}
 
 @Serializable
 data class RiveInputs(
@@ -121,6 +130,23 @@ sealed interface RendererBinding {
         override val exitPose: PoseId
     ) : RendererBinding {
         override val backend get() = CharacterBackend.PIXEL_ATLAS
+    }
+
+    @Serializable
+    @SerialName("illustration_frames")
+    data class IllustrationFrames(
+        val directory: String,
+        val frameDurationsMs: List<Int>,
+        override val timing: MotionTiming,
+        override val entryPose: PoseId,
+        override val exitPose: PoseId
+    ) : RendererBinding {
+        override val backend get() = CharacterBackend.ILLUSTRATION_FRAMES
+
+        @Transient
+        val timeline = FrameTimeline(frameDurationsMs)
+
+        fun framePath(index: Int): String = "$directory/$index.png"
     }
 
     @Serializable
@@ -174,7 +200,8 @@ data class ActionVariant(
     val weight: Int = 1,
     val cooldownMs: Int = 0,
     val interruptible: Boolean = true,
-    val labelResource: String? = null
+    val labelResource: String? = null,
+    val plannedFor: Set<CharacterBackend> = emptySet()
 )
 
 @Serializable
@@ -192,21 +219,28 @@ data class BoundAction(val variant: ActionVariant, val binding: RendererBinding)
     val id get() = variant.id
 }
 
-/** Validates authored data before it can be exposed to a director or an action menu. */
+/** Validates the catalog and exposes only authored bindings to playback callers. */
 class ActionRegistry(manifest: ActionManifest) {
     private val byBackend: Map<CharacterBackend, Map<ActionId, BoundAction>>
+    private val planned = manifest.actions.filter { it.plannedFor.isNotEmpty() }
 
     init {
-        require(manifest.version == 1) { "Unsupported character manifest version ${manifest.version}" }
+        require(manifest.version == 2) { "Unsupported character manifest version ${manifest.version}" }
         require(manifest.actions.map { it.id }.distinct().size == manifest.actions.size) { "Duplicate action IDs" }
 
         val actions = manifest.actions.flatMap { variant ->
             require(variant.label.isNotBlank() && variant.description.isNotBlank())
             require(variant.weight in 1..1_000 && variant.cooldownMs in 0..600_000)
-            require(variant.bindings.isNotEmpty() && variant.bindings.distinctBy { it.backend }.size == variant.bindings.size) {
-                "Missing or duplicate renderer bindings for ${variant.id}"
+            require(variant.bindings.isNotEmpty() || variant.plannedFor.isNotEmpty()) {
+                "Missing playable or planned renderer for ${variant.id}"
+            }
+            require(variant.bindings.distinctBy { it.backend }.size == variant.bindings.size) {
+                "Duplicate renderer bindings for ${variant.id}"
             }
             variant.bindings.map { binding ->
+                require(binding.backend !in variant.plannedFor) {
+                    "${variant.id} is both playable and planned for ${binding.backend}"
+                }
                 require(binding.entryPose == manifest.neutralPose && binding.exitPose == manifest.neutralPose) {
                     "${variant.id} must enter and exit through the registered neutral pose"
                 }
@@ -232,6 +266,8 @@ class ActionRegistry(manifest: ActionManifest) {
 
     fun actions(backend: CharacterBackend): List<BoundAction> = byBackend[backend]?.values.orEmpty().toList()
 
+    fun plannedActions(backend: CharacterBackend): List<ActionVariant> = planned.filter { backend in it.plannedFor }
+
     operator fun get(backend: CharacterBackend, id: ActionId): BoundAction? = byBackend[backend]?.get(id)
 
     private fun validateBinding(binding: RendererBinding) {
@@ -242,6 +278,14 @@ class ActionRegistry(manifest: ActionManifest) {
                 require(clip.isFrameBoundary(binding.timing.enterMs) &&
                     clip.isFrameBoundary(binding.timing.enterMs + binding.timing.loopMs)) {
                     "${binding.atlas} stages must align to sprite cell boundaries"
+                }
+            }
+            is RendererBinding.IllustrationFrames -> {
+                requireResource(binding.framePath(0), ".png")
+                require(binding.timing.durationMs == binding.timeline.durationMs) { "Illustration duration mismatch" }
+                require(binding.timeline.isFrameBoundary(binding.timing.enterMs) &&
+                    binding.timeline.isFrameBoundary(binding.timing.enterMs + binding.timing.loopMs)) {
+                    "Illustration stages must align to frame boundaries"
                 }
             }
             is RendererBinding.Layered -> Unit
@@ -274,4 +318,8 @@ class ActionRegistry(manifest: ActionManifest) {
 }
 
 val AvatarArtStyle.characterBackend: CharacterBackend
-    get() = if (usesIllustrationRig) CharacterBackend.LAYERED else CharacterBackend.PIXEL_ATLAS
+    get() = when (this) {
+        AvatarArtStyle.PIXEL_ART -> CharacterBackend.PIXEL_ATLAS
+        AvatarArtStyle.ILLUSTRATION -> CharacterBackend.ILLUSTRATION_FRAMES
+        AvatarArtStyle.DETAILED_25D, AvatarArtStyle.DETAILED_SVG -> CharacterBackend.LAYERED
+    }

@@ -5,8 +5,12 @@ import com.example.androidmaiden.domain.character.CharacterToolCall
 import com.example.androidmaiden.domain.character.CharacterToolSession
 import com.example.androidmaiden.domain.character.MAX_CHARACTER_ARGUMENT_LENGTH
 import com.example.androidmaiden.domain.model.ChatMessage
+import com.example.androidmaiden.domain.model.ChatImage
 import com.example.androidmaiden.domain.model.Sender
 import com.example.androidmaiden.domain.service.LlmTurnEvent
+import com.example.androidmaiden.domain.service.LlmUsage
+import com.example.androidmaiden.domain.service.LlmModelCapabilities
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
@@ -18,9 +22,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.mapNotNull
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.*
+import kotlin.io.encoding.Base64
 
 private val json = Json { ignoreUnknownKeys = true }
 private const val MAX_TOOL_CALLS = 8
@@ -49,47 +52,98 @@ internal fun LlmServiceImpl.streamOpenAiTurn(
     baseUrl: String,
     modelId: String,
     apiKey: String?,
-    tools: CharacterToolSession? = null
+    tools: CharacterToolSession? = null,
+    strict: Boolean = false,
+    usage: Boolean = false,
+    image: ChatImage? = null,
+    historyImages: Map<Long, ChatImage> = emptyMap(),
+    maxReplyTokens: Int? = null
 ): Flow<LlmTurnEvent> = channelFlow {
-    val url = "${baseUrl.trimEnd('/')}/chat/completions"
-    val messages = history.map { message ->
-        OpenAiMessage(if (message.sender == Sender.USER) "user" else "assistant", message.message)
-    } + OpenAiMessage("user", prompt)
-    val definitions = tools?.let { listOf(CharacterAgentTools.definition(it.offeredIntents)) }
+    try {
+        val url = "${baseUrl.trimEnd('/')}/chat/completions"
+        val messages = history.filter { it.sender != Sender.CONTEXT_BOUNDARY }.map { message ->
+            openAiMessage(if (message.sender == Sender.USER) "user" else "assistant", message.message, historyImages[message.id])
+        } + openAiMessage("user", prompt, image)
+        val definitions = tools?.let { listOf(CharacterAgentTools.definition(it.offeredIntents)) }
 
-    suspend fun round(request: OpenAiChatRequest) = client.preparePost(url) {
-        contentType(ContentType.Application.Json)
-        if (!apiKey.isNullOrBlank()) bearerAuth(apiKey)
-        setBody(json.encodeToString(OpenAiChatRequest.serializer(), request))
-    }.execute { response ->
-        if (!response.status.isSuccess()) {
-            val details = if (request.tools != null && response.status.value in listOf(400, 422, 501)) {
-                response.bodyAsText().take(8192)
-            } else ""
-            throw OpenAiHttpFailure(response.status, rejectsTools(details))
+        suspend fun round(request: OpenAiChatRequest) = client.preparePost(url) {
+            contentType(ContentType.Application.Json)
+            if (!apiKey.isNullOrBlank()) bearerAuth(apiKey)
+            setBody(json.encodeToString(OpenAiChatRequest.serializer(), request))
+        }.execute { response ->
+            if (!response.status.isSuccess()) {
+                val compatibilityFailure = response.status.value in listOf(400, 422, 501)
+                val details = if (request.tools != null && compatibilityFailure) {
+                    response.bodyAsText().take(8192)
+                } else ""
+                throw OpenAiHttpFailure(response.status, rejectsTools(details), compatibilityFailure && request.streamOptions != null)
+            }
+            response.bodyAsChannel().readRound(collectTools = request.tools != null) { send(LlmTurnEvent.TextDelta(it)) }
         }
-        response.bodyAsChannel().readRound(collectTools = request.tools != null) { send(LlmTurnEvent.TextDelta(it)) }
-    }
 
-    val first = try {
-        round(OpenAiChatRequest(modelId, messages, stream = true, tools = definitions))
-    } catch (failure: OpenAiHttpFailure) {
-        if (!failure.toolsRejected || definitions == null) throw failure
-        round(OpenAiChatRequest(modelId, messages, stream = true))
-    }
-    if (tools == null || first.calls.isEmpty()) return@channelFlow
+        suspend fun compatibleRound(messages: List<OpenAiMessage>, allowTools: Boolean): OpenAiRound {
+            var request = OpenAiChatRequest(
+                modelId, messages, stream = true, tools = definitions.takeIf { allowTools },
+                streamOptions = OpenAiStreamOptions(includeUsage = true).takeIf { usage },
+                maxTokens = maxReplyTokens
+            )
+            while (true) {
+                try {
+                    return round(request).also {
+                        check(!strict || it.complete) { "The model connection closed before the reply finished." }
+                    }
+                } catch (failure: OpenAiHttpFailure) {
+                    request = when {
+                        failure.toolsRejected && request.tools != null -> request.copy(tools = null)
+                        failure.canRetryWithoutUsage && request.streamOptions != null -> request.copy(streamOptions = null)
+                        else -> throw failure
+                    }
+                }
+            }
+        }
 
-    val results = first.calls.map { call ->
-        currentCoroutineContext().ensureActive()
-        val result = tools.dispatch(CharacterToolCall(call.id, call.function.name, call.function.arguments))
-        send(LlmTurnEvent.ToolFinished(call.id, result))
-        OpenAiMessage("tool", json.encodeToString(result), toolCallId = call.id)
+        val first = compatibleRound(messages, allowTools = true)
+        if (tools == null || first.calls.isEmpty()) {
+            if (strict) send(LlmTurnEvent.Finished(first.usage, first.outputLimitReached))
+            return@channelFlow
+        }
+
+        val results = first.calls.map { call ->
+            currentCoroutineContext().ensureActive()
+            val result = tools.dispatch(CharacterToolCall(call.id, call.function.name, call.function.arguments))
+            send(LlmTurnEvent.ToolFinished(call.id, result))
+            OpenAiMessage("tool", JsonPrimitive(json.encodeToString(result)), toolCallId = call.id)
+        }
+        val assistant = OpenAiMessage("assistant", first.text.takeIf(String::isNotEmpty)?.let(::JsonPrimitive), toolCalls = first.calls)
+        val last = compatibleRound(messages + assistant + results, allowTools = false)
+        if (strict) send(LlmTurnEvent.Finished(last.usage, last.outputLimitReached))
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        if (!strict) throw error
+        send(LlmTurnEvent.Failed(error.message ?: "The connection to the model failed."))
     }
-    val assistant = OpenAiMessage("assistant", first.text.takeIf(String::isNotEmpty), toolCalls = first.calls)
-    round(OpenAiChatRequest(modelId, messages + assistant + results, stream = true))
 }
 
-private class OpenAiHttpFailure(val status: HttpStatusCode, val toolsRejected: Boolean) : Exception(status.toString())
+private class OpenAiHttpFailure(
+    val status: HttpStatusCode, val toolsRejected: Boolean, val canRetryWithoutUsage: Boolean
+) : Exception("Model request failed (HTTP ${status.value}).")
+
+private fun openAiMessage(role: String, text: String, image: ChatImage?): OpenAiMessage {
+    if (image == null) return OpenAiMessage(role, JsonPrimitive(text))
+    return OpenAiMessage(role, buildJsonArray {
+        if (text.isNotBlank()) add(buildJsonObject {
+            put("type", "text")
+            put("text", text)
+        })
+        add(buildJsonObject {
+            put("type", "image_url")
+            putJsonObject("image_url") {
+                put("url", "data:${image.mimeType};base64,${Base64.encode(image.bytes)}")
+            }
+        })
+    })
+}
 
 private fun rejectsTools(details: String): Boolean {
     val error = runCatching { json.parseToJsonElement(details).jsonObject["error"]?.jsonObject }.getOrNull()
@@ -101,7 +155,10 @@ private fun rejectsTools(details: String): Boolean {
             .any(text::contains)
 }
 
-private data class OpenAiRound(val text: String, val calls: List<OpenAiToolCall>)
+private data class OpenAiRound(
+    val text: String, val calls: List<OpenAiToolCall>, val complete: Boolean,
+    val usage: LlmUsage?, val outputLimitReached: Boolean
+)
 
 private suspend fun ByteReadChannel.readRound(collectTools: Boolean, emitText: suspend (String) -> Unit): OpenAiRound {
     val text = StringBuilder()
@@ -109,6 +166,9 @@ private suspend fun ByteReadChannel.readRound(collectTools: Boolean, emitText: s
     val fragments = mutableMapOf<Int, ToolFragments>()
     var responseCalls: List<OpenAiToolCall>? = null
     var complete = false
+    var usage: OpenAiUsage? = null
+    var stats: OpenAiStats? = null
+    var outputLimitReached = false
 
     suspend fun readEvent(payload: String) {
         if (payload == "[DONE]") {
@@ -116,8 +176,13 @@ private suspend fun ByteReadChannel.readRound(collectTools: Boolean, emitText: s
             return
         }
         val parsed = runCatching { json.decodeFromString<OpenAiResponse>(payload) }.getOrNull() ?: return
+        check(parsed.error == null || parsed.error == JsonNull) { "The model reported an error while streaming." }
+        usage = parsed.usage ?: usage
+        stats = parsed.stats ?: stats
         val choice = parsed.choices.firstOrNull { it.index == 0 } ?: return
-        val delta = choice.delta?.content ?: choice.message?.content
+        val delta = choice.delta?.content ?: (choice.message?.content as? JsonPrimitive)?.contentOrNull
+        if (choice.finishReason != null || choice.message != null) complete = true
+        if (choice.finishReason == "length") outputLimitReached = true
         if (delta != null) {
             if (collectTools) text.append(delta)
             emitText(delta)
@@ -128,9 +193,6 @@ private suspend fun ByteReadChannel.readRound(collectTools: Boolean, emitText: s
                 if (call.index in 0 until MAX_TOOL_CALLS) {
                     fragments.getOrPut(call.index, ::ToolFragments).append(call)
                 }
-            }
-            if (choice.finishReason == "tool_calls" || choice.finishReason == "stop" || choice.message != null) {
-                complete = true
             }
         }
     }
@@ -176,7 +238,14 @@ private suspend fun ByteReadChannel.readRound(collectTools: Boolean, emitText: s
             .filter { it.id.isNotBlank() && it.type == "function" }
             .distinctBy { it.id }
     } else emptyList()
-    return OpenAiRound(text.toString(), calls)
+    val metrics = if (usage == null && stats == null) null else LlmUsage(
+        promptTokens = usage?.promptTokens,
+        completionTokens = usage?.completionTokens,
+        cachedTokens = usage?.promptDetails?.cachedTokens,
+        inferenceSeconds = stats?.generationSeconds,
+        tokensPerSecond = stats?.tokensPerSecond
+    )
+    return OpenAiRound(text.toString(), calls, complete, metrics, outputLimitReached)
 }
 
 private class ToolFragments {
@@ -242,4 +311,39 @@ internal suspend fun LlmServiceImpl.getOpenAiModels(baseUrl: String, apiKey: Str
     } catch (_: Exception) {
         emptyList()
     }
+}
+
+/** Use the native model list to verify capabilities of the exact selected model. */
+internal suspend fun LlmServiceImpl.getLmStudioCapabilities(
+    baseUrl: String, apiKey: String?, modelId: String
+): LlmModelCapabilities = try {
+    val endpoint = Url(baseUrl)
+    val url = URLBuilder(endpoint).apply {
+        encodedPath = encodedPath.trimEnd('/').removeSuffix("/v1") + "/api/v1/models"
+        parameters.clear()
+    }.build()
+    val response = client.get(url) {
+        if (!apiKey.isNullOrBlank()) bearerAuth(apiKey)
+        timeout { requestTimeoutMillis = 2_000 }
+    }
+    val model = if (!response.status.isSuccess()) null else {
+        json.parseToJsonElement(response.bodyAsText()).jsonObject["models"]?.jsonArray
+            ?.map { it.jsonObject }?.firstOrNull { metadata ->
+                metadata["key"]?.jsonPrimitive?.content == modelId ||
+                    metadata["variants"]?.jsonArray.orEmpty().any { it.jsonPrimitive.content == modelId } ||
+                    metadata["loaded_instances"]?.jsonArray.orEmpty().any {
+                        it.jsonObject["id"]?.jsonPrimitive?.content == modelId
+                    }
+            }
+    }
+    val instances = model?.get("loaded_instances")?.jsonArray.orEmpty()
+    val loaded = instances.firstOrNull { it.jsonObject["id"]?.jsonPrimitive?.content == modelId } ?: instances.singleOrNull()
+    LlmModelCapabilities(
+        supportsImages = model?.get("capabilities")?.jsonObject?.get("vision")?.jsonPrimitive?.booleanOrNull == true,
+        contextLimit = loaded?.jsonObject?.get("config")?.jsonObject?.get("context_length")?.jsonPrimitive?.intOrNull
+    )
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (_: Exception) {
+    LlmModelCapabilities()
 }

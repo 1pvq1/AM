@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.platform.stringResource
+import com.example.androidmaiden.presentation.ui.components.AdaptiveActionButton
 
 internal val AvatarZoomInset = 8.dp
 private val zoomSliderWidth = 132.dp
@@ -107,7 +108,12 @@ internal fun AvatarZoomControl(
     }
     if (showInMenu) {
         Box(modifier) {
-            button()
+            AdaptiveActionButton(
+                icon = Icons.Default.ZoomIn,
+                label = stringResource(id = "chat_action_zoom"),
+                tooltip = zoomLabel,
+                onClick = { expanded = !expanded }
+            )
             DropdownMenu(
                 expanded = expanded,
                 onDismissRequest = { expanded = false },

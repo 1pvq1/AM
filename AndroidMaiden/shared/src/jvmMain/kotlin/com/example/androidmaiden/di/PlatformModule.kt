@@ -36,7 +36,7 @@ val platformModule = module {
         val databasePath = Path(System.getProperty("user.home"), ".androidmaiden")
             .createDirectories().resolve("app_database.db")
         Room.databaseBuilder<AppDatabase>(name = databasePath.toString())
-            .addMigrations(AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_5_6, todoMigration6To7, todoMigration7To8)
+            .addMigrations(AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_5_6, todoMigration6To7, todoMigration7To8, chatMigration8To9)
             .setDriver(BundledSQLiteDriver())
             .setQueryCoroutineContext(Dispatchers.IO)
             .build()

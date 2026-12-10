@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="avatar_wave_left_hand">Salut de la main gauche</string>
+    <string name="avatar_wave_right_hand">Salut de la main droite</string>
+    <string name="avatar_wave_both_hands">Salut des deux mains</string>
+</resources>

@@ -1,11 +1,20 @@
 package com.example.androidmaiden.presentation.ui.screens.interaction
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.*
+import com.example.androidmaiden.presentation.ui.components.AdaptiveActionButton
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.data.local.ChatSession
 import com.example.androidmaiden.data.network.LlmProvider
@@ -14,11 +23,10 @@ import com.example.androidmaiden.domain.model.*
 import com.example.androidmaiden.presentation.ui.screens.interaction.components.ModelDrivenAvatarActions
 import com.example.androidmaiden.domain.model.ChatViewMode
 import com.example.androidmaiden.platform.stringResource
-import com.example.androidmaiden.presentation.ui.screens.pages.AppBarType
-import com.example.androidmaiden.presentation.ui.screens.pages.BasePage
 import com.example.androidmaiden.presentation.ui.screens.interaction.components.RegularChatView
 import com.example.androidmaiden.presentation.ui.screens.interaction.components.VirtualChatView
 import com.example.androidmaiden.presentation.ui.theme.AppTheme
+import com.example.androidmaiden.presentation.ui.theme.core.*
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.ui.tooling.preview.Preview
 
@@ -61,7 +69,6 @@ fun CharacterInteractionContent(
     generationError: String? = null,
     modelLabels: Map<String, String> = emptyMap(),
     composerPresets: List<PromptPreset> = emptyList(),
-    tokenUsage: Float,
     modifier: Modifier = Modifier,
     animation: AnimationDirector? = null,
     modelDrivenActions: ModelDrivenAvatarActions? = null,
@@ -76,28 +83,47 @@ fun CharacterInteractionContent(
     val virtual = viewMode == ChatViewMode.VIRTUAL
     val portraitBackdrop = virtual && (avatarArtStyleOverride ?: defaultAvatarArtStyle).usesIllustrationRig
     val showHistoryDrawer = useDrawer || virtual
+    val historyOpener = remember { FocusRequester() }
+    val historyCloser = remember { FocusRequester() }
+    val historyState = rememberSaveableStateHolder()
+    val historyDrawerModifier = Modifier.width(ChatLayout.historyDrawerWidth)
+    val showHistoryContent = drawerState.currentValue == DrawerValue.Open || drawerState.targetValue == DrawerValue.Open
+    val closeHistory: () -> Unit = { scope.launch { drawerState.close() } }
+    var restoreHistoryFocus by remember { mutableStateOf(false) }
+    LaunchedEffect(showHistoryDrawer, drawerState.isOpen) {
+        if (!showHistoryDrawer) {
+            restoreHistoryFocus = false
+            if (drawerState.isOpen) drawerState.close()
+        } else if (drawerState.isOpen) {
+            historyCloser.requestFocus()
+            restoreHistoryFocus = true
+        } else if (restoreHistoryFocus) {
+            restoreHistoryFocus = false
+            historyOpener.requestFocus()
+        }
+    }
     val toolbarActions = @Composable {
+        LocalChatWorkspace.current?.let { ChatOptionsMenu(it, regular = !virtual) }
         if (showHistoryDrawer) {
-            IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                Icon(imageVector = Icons.Default.History, contentDescription = "Chat History")
-            }
-        }
-        IconButton(onClick = onFullScreenToggle) {
-            Icon(
-                imageVector = if (isFullScreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
-                contentDescription = if (virtual && isFullScreen) {
-                    stringResource(id = "chat_exit_full_screen")
-                } else {
-                    "Full Screen"
-                }
+            AdaptiveActionButton(
+                Icons.Default.History, stringResource(id = "chat_action_history"),
+                tooltip = stringResource(id = "chat_open_history"),
+                modifier = Modifier.focusRequester(historyOpener),
+                onClick = { scope.launch { drawerState.open() } }
             )
         }
-        IconButton(onClick = { onViewModeChange(if (virtual) ChatViewMode.REGULAR else ChatViewMode.VIRTUAL) }) {
-            Icon(
-                imageVector = if (virtual) Icons.Default.Forum else Icons.Default.Person,
-                contentDescription = stringResource(id = "switch_view")
-            )
-        }
+        AdaptiveActionButton(
+            if (isFullScreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+            stringResource(id = if (isFullScreen) "chat_action_exit" else "chat_show_full_screen"),
+            tooltip = stringResource(id = if (isFullScreen) "chat_exit_full_screen" else "chat_show_full_screen"),
+            onClick = onFullScreenToggle
+        )
+        AdaptiveActionButton(
+            if (virtual) Icons.Default.Forum else Icons.Default.Person,
+            stringResource(id = if (virtual) "chat_regular_view" else "chat_virtual_view"),
+            tooltip = stringResource(id = if (virtual) "chat_switch_to_regular" else "chat_switch_to_virtual"),
+            onClick = { onViewModeChange(if (virtual) ChatViewMode.REGULAR else ChatViewMode.VIRTUAL) }
+        )
     }
 
     val content = @Composable {
@@ -132,19 +158,17 @@ fun CharacterInteractionContent(
                 onStopMessage = onStopMessage,
                 generationError = generationError,
                 modelLabels = modelLabels,
-                composerPresets = composerPresets,
-                tokenUsage = tokenUsage
+                composerPresets = composerPresets
             )
         } else {
-            BasePage(
-                title = stringResource(id = "character_interaction"),
-                appBarType = AppBarType.SMALL,
-                scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(),
-                actions = { toolbarActions() },
-                modifier = modifier
+            val title = allSessions.firstOrNull { it.id == selectedSessionId }?.title?.takeIf { it.isNotBlank() }
+                ?: stringResource("chat_regular_title")
+            Scaffold(
+                modifier = modifier.consumeWindowInsets(appContentPadding),
+                topBar = { ChatHeader(title) { toolbarActions() } }
             ) { paddingValues ->
                 RegularChatView(
-                    modifier = Modifier.fillMaxSize().padding(paddingValues),
+                    modifier = Modifier.fillMaxSize().padding(paddingValues).consumeWindowInsets(paddingValues).imePadding(),
                     chatHistory = chatHistory,
                     isSending = isSending,
                     text = text,
@@ -165,8 +189,7 @@ fun CharacterInteractionContent(
                     onStopMessage = onStopMessage,
                     generationError = generationError,
                     modelLabels = modelLabels,
-                    composerPresets = composerPresets,
-                    tokenUsage = tokenUsage
+                    composerPresets = composerPresets
                 )
             }
         }
@@ -175,27 +198,31 @@ fun CharacterInteractionContent(
     if (showHistoryDrawer) {
         ModalNavigationDrawer(
             drawerState = drawerState,
+            modifier = Modifier.onPreviewKeyEvent { event ->
+                val dismiss = showHistoryContent && event.type == KeyEventType.KeyDown && event.key == Key.Escape
+                if (dismiss) closeHistory()
+                dismiss
+            },
             gesturesEnabled = !virtual || drawerState.isOpen,
             drawerContent = {
                 ModalDrawerSheet(
-                    modifier = if (portraitBackdrop) Modifier.padding(appContentPadding) else Modifier,
+                    // Keep the swipe anchors stable when the drawer content enters composition.
+                    modifier = if (portraitBackdrop) historyDrawerModifier.padding(appContentPadding) else historyDrawerModifier,
                     windowInsets = if (portraitBackdrop) WindowInsets(0) else DrawerDefaults.windowInsets
                 ) {
-                    ChatHistoryDrawerContent(
-                        allSessions = allSessions,
-                        selectedSessionId = selectedSessionId,
-                        onSessionSelect = { 
-                            onSessionSelect(it)
-                            scope.launch { drawerState.close() }
-                        },
-                        onCreateNewSession = {
-                            onCreateNewSession()
-                            scope.launch { drawerState.close() }
-                        },
-                        onDeleteSession = onDeleteSession,
-                        onRenameSession = onRenameSession,
-                        onPinSession = onPinSession
-                    )
+                    if (showHistoryContent) historyState.SaveableStateProvider("chat-history-drawer") {
+                        ChatHistoryDrawerContent(
+                            allSessions = allSessions,
+                            selectedSessionId = selectedSessionId,
+                            onSessionSelect = { onSessionSelect(it); closeHistory() },
+                            onCreateNewSession = { onCreateNewSession(); closeHistory() },
+                            onDeleteSession = onDeleteSession,
+                            onRenameSession = onRenameSession,
+                            onPinSession = onPinSession,
+                            onClose = closeHistory,
+                            closeButtonModifier = Modifier.focusRequester(historyCloser)
+                        )
+                    }
                 }
             },
             content = content
@@ -203,8 +230,9 @@ fun CharacterInteractionContent(
     } else {
         Row(modifier = Modifier.fillMaxSize()) {
             Surface(
-                modifier = Modifier.width(300.dp).fillMaxHeight(),
-                tonalElevation = 1.dp
+                modifier = Modifier.width(ChatLayout.historyWidth).fillMaxHeight(),
+                color = MaterialTheme.colorScheme.chatIncoming,
+                contentColor = MaterialTheme.colorScheme.onSurface
             ) {
                 ChatHistoryDrawerContent(
                     allSessions = allSessions,
@@ -216,8 +244,51 @@ fun CharacterInteractionContent(
                     onPinSession = onPinSession
                 )
             }
+            VerticalDivider(color = MaterialTheme.colorScheme.chatOutline)
             Box(modifier = Modifier.weight(1f)) {
                 content()
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChatHeader(title: String, actions: @Composable RowScope.() -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val displayStyle = LocalButtonDisplayStyle.current
+    Surface(color = colors.chatIncoming, contentColor = colors.onSurface) {
+        BoxWithConstraints(Modifier.fillMaxWidth().windowInsetsPadding(TopAppBarDefaults.windowInsets)) {
+            val stackActions = displayStyle != ButtonDisplayStyle.ICON_ONLY && maxWidth < ChatLayout.labelledDockWidth
+            val titleLabel: @Composable (Modifier) -> Unit = { modifier ->
+                Text(
+                    title,
+                    modifier = modifier,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Column {
+                if (stackActions) {
+                    titleLabel(Modifier.padding(start = ChatSpacing.large, end = ChatSpacing.large, top = ChatSpacing.medium))
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = ChatSpacing.small),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                        content = actions
+                    )
+                } else {
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = ChatLayout.headerHeight)
+                            .padding(start = ChatSpacing.large, end = ChatSpacing.small),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        titleLabel(Modifier.weight(1f).padding(end = ChatSpacing.tiny))
+                        actions()
+                    }
+                }
+                HorizontalDivider(color = colors.chatOutline)
             }
         }
     }
@@ -248,8 +319,7 @@ fun CharacterInteractionPagePreview() {
             onModelSelect = {},
             showModelPicker = false,
             onModelClick = {},
-            onDismissModelPicker = {},
-            tokenUsage = 0.5f
+            onDismissModelPicker = {}
         )
     }
 }

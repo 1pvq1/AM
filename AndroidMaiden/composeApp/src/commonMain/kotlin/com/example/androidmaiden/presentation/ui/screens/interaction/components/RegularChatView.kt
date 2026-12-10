@@ -1,20 +1,20 @@
 package com.example.androidmaiden.presentation.ui.screens.interaction.components
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.data.network.LlmProvider
 import com.example.androidmaiden.data.network.LlmProviderType
 import com.example.androidmaiden.domain.model.*
-import com.example.androidmaiden.domain.model.Sender
 import com.example.androidmaiden.platform.stringResource
+import com.example.androidmaiden.presentation.ui.screens.interaction.LocalChatWorkspace
+import com.example.androidmaiden.presentation.ui.screens.interaction.surfaceColor
+import com.example.androidmaiden.presentation.ui.theme.core.ChatLayout
+import com.example.androidmaiden.presentation.ui.theme.core.ChatSpacing
 import org.jetbrains.compose.ui.tooling.preview.Preview
 
 /**
@@ -43,51 +43,37 @@ fun RegularChatView(
     onStopMessage: () -> Unit = {},
     generationError: String? = null,
     modelLabels: Map<String, String> = emptyMap(),
-    composerPresets: List<PromptPreset> = emptyList(),
-    tokenUsage: Float
+    composerPresets: List<PromptPreset> = emptyList()
 ) {
-    Column(modifier = modifier.fillMaxSize()) {
-        LazyColumn(
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 8.dp),
-            reverseLayout = true,
-            contentPadding = PaddingValues(top = 8.dp, bottom = 8.dp)
-        ) {
-            val reversedHistory = chatHistory.asReversed()
-            itemsIndexed(reversedHistory) { index, message ->
-                // The first item in reversed list (index 0) is the last message in chat history
-                val isLastMessage = index == 0
-                ChatMessageBubble(
-                    chatMessage = message,
-                    isStreaming = isLastMessage && isSending
-                )
-            }
-        }
+    val display = LocalChatWorkspace.current?.displaySettings?.collectAsState()?.value ?: ChatDisplaySettings()
+    Box(modifier.fillMaxSize().background(display.background.surfaceColor()), contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.widthIn(max = ChatLayout.readingWidth).fillMaxSize().padding(horizontal = ChatSpacing.large)) {
+            ChatTranscript(chatHistory, display, Modifier.weight(1f))
 
-        ChatInput(
-            text = text,
-            onTextChange = onTextChange,
-            onSendMessage = onSendMessage,
-            selectedProvider = selectedProvider,
-            onProviderClick = onProviderClick,
-            showProviderPicker = showProviderPicker,
-            availableProviders = availableProviders,
-            onProviderSelect = onProviderSelect,
-            onDismissPicker = onDismissPicker,
-            selectedModel = selectedModel,
-            availableModels = availableModels,
-            onModelSelect = onModelSelect,
-            showModelPicker = showModelPicker,
-            onModelClick = onModelClick,
-            onDismissModelPicker = onDismissModelPicker,
-            isSending = isSending,
-            onStopMessage = onStopMessage,
-            generationError = generationError,
-            modelLabels = modelLabels,
-            composerPresets = composerPresets,
-            tokenUsage = tokenUsage
-        )
+            ChatInput(
+                text = text,
+                onTextChange = onTextChange,
+                onSendMessage = onSendMessage,
+                selectedProvider = selectedProvider,
+                onProviderClick = onProviderClick,
+                showProviderPicker = showProviderPicker,
+                availableProviders = availableProviders,
+                onProviderSelect = onProviderSelect,
+                onDismissPicker = onDismissPicker,
+                selectedModel = selectedModel,
+                availableModels = availableModels,
+                onModelSelect = onModelSelect,
+                showModelPicker = showModelPicker,
+                onModelClick = onModelClick,
+                onDismissModelPicker = onDismissModelPicker,
+                isSending = isSending,
+                onStopMessage = onStopMessage,
+                generationError = generationError,
+                modelLabels = modelLabels,
+                composerPresets = composerPresets
+            )
+            Spacer(Modifier.height(ChatSpacing.medium))
+        }
     }
 }
 
@@ -117,8 +103,7 @@ fun RegularChatViewPreview() {
             onModelSelect = {},
             showModelPicker = false,
             onModelClick = {},
-            onDismissModelPicker = {},
-            tokenUsage = 0.4f
+            onDismissModelPicker = {}
         )
     }
 }

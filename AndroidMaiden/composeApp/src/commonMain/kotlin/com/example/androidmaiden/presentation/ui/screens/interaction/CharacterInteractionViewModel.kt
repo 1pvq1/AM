@@ -8,19 +8,26 @@ import com.example.androidmaiden.domain.model.Sender
 import com.example.androidmaiden.data.network.*
 import com.example.androidmaiden.domain.character.*
 import com.example.androidmaiden.data.repository.*
-import com.example.androidmaiden.data.local.ChatSession
+import com.example.androidmaiden.data.local.*
 import com.example.androidmaiden.domain.model.*
 import com.example.androidmaiden.domain.service.*
 import com.example.androidmaiden.domain.repository.*
 import com.example.androidmaiden.presentation.viewmodel.BaseViewModel
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 import kotlinx.serialization.json.Json
 
 /**
  * ViewModel for managing the character interaction screen state and logic.
  */
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, ExperimentalUuidApi::class)
 class CharacterInteractionViewModel(
     private val settingsRepository: SettingsRepository,
     private val chatRepository: ChatRepository,
@@ -65,7 +72,28 @@ class CharacterInteractionViewModel(
     var isFullScreen by mutableStateOf(false)
         private set
 
-    var text by mutableStateOf("")
+    private val activeSession = MutableStateFlow(currentSessionId)
+    private val initialized = CompletableDeferred<Unit>()
+    private val draftLock = Mutex()
+    private val pendingDrafts = mutableMapOf<String, ChatDraft>()
+    private val draftWrites = Channel<Unit>(Channel.CONFLATED)
+    private val _composer = MutableStateFlow(blankDraft(currentSessionId))
+    val composer = _composer.asStateFlow()
+    val text: String get() = composer.value.text
+
+    var editMessage by mutableStateOf<ChatMessage?>(null)
+        private set
+    private val _editText = MutableStateFlow("")
+    val editText = _editText.asStateFlow()
+
+    val folders = chatRepository.observeFolders()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(0), emptyList())
+    val developerMode = settingsRepository.chatDeveloperMode
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    val displaySettings = settingsRepository.chatDisplaySettings
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ChatDisplaySettings())
+
+    var summarizingSession by mutableStateOf<String?>(null)
         private set
 
     var isSending by mutableStateOf(false)
@@ -77,10 +105,16 @@ class CharacterInteractionViewModel(
     var showProviderPicker by mutableStateOf(false)
         private set
 
-    private val _chatHistory = mutableStateListOf<ChatMessage>()
-    val chatHistory: List<ChatMessage>
-        get() = streamingReply?.let { _chatHistory + ChatMessage(it, Sender.CHARACTER) } ?: _chatHistory
-    private var streamingReply by mutableStateOf<String?>(null)
+    private var olderPageJob: Job? = null
+    private var hasLoadedOlderPage = false
+    private val _timeline = MutableStateFlow<List<ChatMessage>>(emptyList())
+    val timeline = _timeline.asStateFlow()
+    private val _liveReply = MutableStateFlow<LiveChatReply?>(null)
+    val liveReply = _liveReply.asStateFlow()
+    private val _metrics = MutableStateFlow(ChatTurnMetrics())
+    val metrics = _metrics.asStateFlow()
+
+    val chatHistory: List<ChatMessage> get() = timeline.value.filterVisibleMessages(liveReply.value)
     private var generationJob: Job? = null
     private var replyCount = 0L
     private var generation = 0L
@@ -108,13 +142,29 @@ class CharacterInteractionViewModel(
     var selectedModel by mutableStateOf<String?>(null)
         private set
 
-    var tokenUsage by mutableStateOf(0f) // 0.0 to 1.0
-        private set
+    internal val providerIssue: ChatProviderIssue?
+        get() {
+            val provider = selectedProvider ?: return ChatProviderIssue.LOADING
+            if (!supportsProvider(provider)) return ChatProviderIssue.UNAVAILABLE
+            if (provider.type == LlmProviderType.ON_DEVICE && selectedModel == null) return ChatProviderIssue.NO_MODEL
+            return null
+        }
+
+    internal fun supportsProvider(provider: LlmProvider): Boolean = llmService?.supportsChatProvider(provider.id) == true
+
+    val capabilities = snapshotFlow { selectedProvider?.id to selectedModel }
+        .flatMapLatest { (provider, model) -> flow {
+            emit(LlmModelCapabilities())
+            if (provider == "local" && model != null) emit(llmService?.modelCapabilities(model) ?: LlmModelCapabilities())
+        } }.stateIn(viewModelScope, SharingStarted.Eagerly, LlmModelCapabilities())
 
     var showModelPicker by mutableStateOf(false)
         private set
 
     init {
+        displaySettings.map { it.viewMode }.distinctUntilChanged()
+            .onEach(::applyChatViewMode).launchIn(viewModelScope)
+
         // Load all sessions
         chatRepository.getAllSessions()
             .onEach { sessions ->
@@ -123,15 +173,44 @@ class CharacterInteractionViewModel(
             }
             .launchIn(viewModelScope)
 
-        // Reactively load messages when currentSessionId changes
-        snapshotFlow { currentSessionId }
-            .flatMapLatest { sessionId ->
-                chatRepository.getMessagesForSession(sessionId)
+        activeSession
+            .flatMapLatest { id -> chatRepository.observeMessages(id, PAGE_SIZE).map { id to it } }
+            .onEach { (id, messages) ->
+                if (id == currentSessionId) {
+                    val retained = if (hasLoadedOlderPage) loadedAncestors(messages.firstOrNull()?.parentId) else emptyList()
+                    _timeline.value = retained + messages
+                    val liveId = _liveReply.value?.id
+                    if (messages.any { it.id == liveId && it.status != ReplyStatus.GENERATING }) _liveReply.value = null
+                }
+            }.launchIn(viewModelScope)
+
+        runChatCommand {
+            try {
+                chatRepository.recover()
+                val savedId = settingsRepository.lastChatSession.first()
+                val restored = savedId?.let { chatRepository.session(it) }
+                    ?: chatRepository.session(currentSessionId)
+                    ?: chatRepository.getAllSessions().first().firstOrNull { !it.archived }
+                if (restored != null && currentSessionId == "default-session") {
+                    if (_composer.value.text.isEmpty()) setSession(restored.id)
+                    restoreDraft(currentSessionId)
+                }
+            } finally {
+                initialized.complete(Unit)
             }
-            .onEach { messages ->
-                updateChatHistory(messages)
+        }
+
+        viewModelScope.launch {
+            for (signal in draftWrites) {
+                try {
+                    flushPendingDrafts()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    generationError = error.message ?: "Could not save the draft."
+                }
             }
-            .launchIn(viewModelScope)
+        }
 
         // Reactively update available providers and selection when settings change
         viewModelScope.launch {
@@ -154,6 +233,8 @@ class CharacterInteractionViewModel(
 
                     // Fetch models for the selected provider
                     try {
+                        val provider = selectedProvider
+                        if (provider == null || !supportsProvider(provider)) return@collectLatest
                         val local = localModelRepository
                         if (selectedProvider?.type == LlmProviderType.ON_DEVICE && local != null) {
                             local.discoverLocalModels()
@@ -224,6 +305,7 @@ class CharacterInteractionViewModel(
      * Selects a new LLM provider and saves the preference.
      */
     fun onProviderSelect(provider: LlmProvider) {
+        if (!supportsProvider(provider)) return
         viewModelScope.launch {
             generationError = null
             settingsRepository.saveSelectedProviderId(provider.id)
@@ -238,72 +320,180 @@ class CharacterInteractionViewModel(
         showProviderPicker = !showProviderPicker
     }
 
-    /**
-     * Starts a new chat session.
-     */
-    fun createNewSession() {
+    fun createNewSession() = switchSession(newChatId())
+
+    fun onSessionSelect(session: ChatSession) = switchSession(session.id)
+
+    private fun switchSession(sessionId: String) {
+        if (currentSessionId == sessionId) return
         stopMessage()
-        generationError = null
-        val newId = "session_${timeProvider.nowMillis()}"
-        currentSessionId = newId
         postAnimation(CharacterInput.Reset)
-    }
-
-    /**
-     * Selects an existing chat session.
-     */
-    fun onSessionSelect(session: ChatSession) {
-        if (currentSessionId != session.id) {
-            stopMessage()
-            postAnimation(CharacterInput.Reset)
-        }
         generationError = null
-        currentSessionId = session.id
+        _metrics.value = ChatTurnMetrics()
+        setSession(sessionId)
+        runChatCommand {
+            if (currentSessionId == sessionId) {
+                draftLock.withLock { settingsRepository.saveLastChatSession(sessionId) }
+            }
+            flushPendingDrafts()
+            restoreDraft(sessionId)
+        }
     }
 
-    /**
-     * Deletes a chat session.
-     */
-    fun deleteSession(session: ChatSession) {
-        if (currentSessionId == session.id) {
-            stopMessage()
-            postAnimation(CharacterInput.Reset)
+    private fun setSession(id: String) {
+        if (id == currentSessionId) return
+        currentSessionId = id
+        editMessage = null
+        _timeline.value = emptyList()
+        _liveReply.value = null
+        olderPageJob?.cancel()
+        hasLoadedOlderPage = false
+        _composer.value = pendingDrafts[id] ?: blankDraft(id)
+        activeSession.value = id
+    }
+
+    private suspend fun restoreDraft(id: String) {
+        val revision = _composer.value.revision
+        val saved = chatRepository.draft(id)
+        if (currentSessionId == id && id !in pendingDrafts && _composer.value.revision == revision && saved != null) {
+            _composer.value = saved
         }
-        viewModelScope.launch {
-            chatRepository.deleteSession(session.id)
+    }
+
+    fun deleteSession(session: ChatSession) {
+        if (currentSessionId == session.id) stopMessage()
+        runChatCommand {
+            draftLock.withLock {
+                pendingDrafts.remove(session.id)
+                chatRepository.deleteSession(session.id)
+            }
             avatarArtStyleOverrides.remove(session.id)
             if (currentSessionId == session.id) {
-                currentSessionId = _allSessions.firstOrNull()?.id ?: "default-session"
+                switchSession(allSessions.firstOrNull { it.id != session.id && !it.archived }?.id ?: newChatId())
             }
         }
     }
 
-    /**
-     * Renames a chat session.
-     */
-    fun renameSession(session: ChatSession, newTitle: String) {
-        viewModelScope.launch {
-            // Placeholder: In a real app, update the session title in ChatRepository
-            println("Renaming session ${session.id} to $newTitle")
+    fun renameSession(session: ChatSession, newTitle: String) = runChatCommand {
+        val title = newTitle.trim()
+        if (title.isNotEmpty()) chatRepository.renameSession(session.id, title)
+    }
+
+    fun togglePinSession(session: ChatSession) = runChatCommand { chatRepository.togglePinSession(session.id) }
+
+    fun saveFolder(id: String?, name: String) = runChatCommand {
+        if (name.isNotBlank()) chatRepository.saveFolder(ChatFolder(id ?: newChatId(), name.trim()))
+    }
+
+    fun deleteFolder(id: String) = runChatCommand { chatRepository.deleteFolder(id) }
+
+    fun moveChats(ids: List<String>, folderId: String?) = runChatCommand {
+        chatRepository.moveChats(ids, folderId)
+    }
+
+    fun archiveChats(ids: List<String>, archived: Boolean) = runChatCommand {
+        chatRepository.archiveChats(ids, archived)
+    }
+
+    fun loadOlderMessages() {
+        val sessionId = currentSessionId
+        val parentId = _timeline.value.firstOrNull()?.parentId ?: return
+        if (olderPageJob?.isActive == true) return
+        olderPageJob = viewModelScope.launch {
+            try {
+                val older = chatRepository.olderMessages(sessionId, parentId, PAGE_SIZE)
+                if (sessionId == currentSessionId && _timeline.value.firstOrNull()?.parentId == parentId) {
+                    hasLoadedOlderPage = true
+                    _timeline.value = older + _timeline.value
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                generationError = "Could not load older messages."
+            }
         }
     }
 
-    /**
-     * Pins or unpins a chat session.
-     */
-    fun togglePinSession(session: ChatSession) {
-        viewModelScope.launch {
-            // Placeholder: In a real app, update the pinned status in ChatRepository
-            println("Toggling pin for session ${session.id}")
+    private fun loadedAncestors(firstId: Long?): List<ChatMessage> {
+        if (firstId == null) return emptyList()
+        val loaded = _timeline.value.associateBy { it.id }
+        return generateSequence(loaded[firstId]) { message -> loaded[message.parentId] }.toList().asReversed()
+    }
+
+    fun startNewContext() {
+        if (isSending) return
+        val id = currentSessionId
+        val turn = generation
+        runChatCommand {
+            chatRepository.startContext(id)
+            if (currentSessionId == id && generation == turn) _metrics.value = ChatTurnMetrics()
         }
     }
 
-    /**
-     * Initializes the chat history with starting messages.
-     */
-    fun initChat(initialMessages: List<ChatMessage>) {
-        if (_chatHistory.isEmpty()) {
-            _chatHistory.addAll(initialMessages)
+    fun setDeveloperMode(enabled: Boolean) = runChatCommand { settingsRepository.saveChatDeveloperMode(enabled) }
+
+    fun setAnchoredChat(enabled: Boolean) = runChatCommand { settingsRepository.saveAnchoredChat(enabled) }
+
+    fun resummarize(sessionId: String) {
+        val service = llmService ?: return
+        if (isSending || summarizingSession != null || providerIssue != null) return
+        val modelId = selectedModel
+        val providerId = selectedProvider?.id
+        summarizingSession = sessionId
+        runChatCommand {
+            try {
+                val session = chatRepository.session(sessionId) ?: return@runChatCommand
+                val excerpt = chatRepository.recentTitleContext(session)
+                if (excerpt.isBlank()) return@runChatCommand
+                val title = withTimeoutOrNull(15_000) {
+                    val answer = StringBuilder()
+                    service.streamTurn(LlmTurnRequest(
+                        "Write a short title in the chat's language. Return only the title.\n\n" + excerpt.takeLast(2_000),
+                        emptyList(), providerId = providerId, modelId = modelId
+                    )).collect {
+                        when (it) {
+                            is LlmTurnEvent.TextDelta -> if (answer.length < 300) answer.append(it.text.take(300 - answer.length)) else Unit
+                            is LlmTurnEvent.Failed -> error(it.message)
+                            else -> Unit
+                        }
+                    }
+                    shortChatTitle(answer.toString())
+                } ?: error("Title generation timed out.")
+                if (title.isNotBlank()) chatRepository.applySummary(session, title)
+            } finally {
+                summarizingSession = null
+            }
+        }
+    }
+
+    fun beginEdit(message: ChatMessage) {
+        if (isSending || message.sender != Sender.USER) return
+        editMessage = message
+        _editText.value = message.message
+    }
+
+    fun cancelEdit() {
+        editMessage = null
+        _editText.value = ""
+    }
+
+    fun onEditChanged(value: String) {
+        _editText.value = value
+    }
+
+    suspend fun versions(sessionId: String, message: ChatMessage) = chatRepository.versions(sessionId, message)
+
+    fun chooseVersion(messageId: Long) {
+        if (isSending) return
+        val current = currentSessionId
+        cancelEdit()
+        _metrics.value = ChatTurnMetrics()
+        runChatCommand { chatRepository.chooseVersion(current, messageId) }
+    }
+
+    fun regenerate(message: ChatMessage) {
+        if (message.sender == Sender.CHARACTER && message.parentId != null && !isSending) {
+            startGeneration(_composer.value, replyTo = message.parentId)
         }
     }
 
@@ -312,8 +502,14 @@ class CharacterInteractionViewModel(
      */
     fun onViewModeChange(newMode: ChatViewMode) {
         if (newMode == viewMode) return
-        if (newMode != ChatViewMode.VIRTUAL) closeVirtualScene()
-        viewMode = newMode
+        applyChatViewMode(newMode)
+        runChatCommand { settingsRepository.saveChatViewMode(newMode) }
+    }
+
+    private fun applyChatViewMode(mode: ChatViewMode) {
+        if (mode == viewMode) return
+        if (mode != ChatViewMode.VIRTUAL) closeVirtualScene()
+        viewMode = mode
     }
 
     fun openVirtualScene() {
@@ -355,61 +551,151 @@ class CharacterInteractionViewModel(
         onToggle(isFullScreen)
     }
 
-    /**
-     * Updates the current message text.
-     */
-    fun onTextChanged(newText: String) {
-        text = newText
+    fun onTextChanged(newText: String) = updateDraft(newText, newText.length, newText.length)
+
+    fun updateDraft(text: String, selectionStart: Int, selectionEnd: Int) {
+        val previous = _composer.value
+        if (previous.text == text && previous.selectionStart == selectionStart && previous.selectionEnd == selectionEnd) return
+        queueDraft(previous.copy(text = text, selectionStart = selectionStart, selectionEnd = selectionEnd, revision = newChatId()))
     }
 
-    /** Saves the prompt and streams a reply independently of Room history updates. */
+    private fun queueDraft(draft: ChatDraft) {
+        _composer.value = draft
+        pendingDrafts[draft.sessionId] = draft
+        draftWrites.trySend(Unit)
+    }
+
+    fun flushDrafts() = runChatCommand { flushPendingDrafts() }
+
+    private suspend fun flushPendingDrafts() = draftLock.withLock {
+        for ((id, draft) in pendingDrafts.toMap()) {
+            chatRepository.saveDraft(draft)
+            if (pendingDrafts[id]?.revision == draft.revision) pendingDrafts.remove(id)
+        }
+    }
+
+    fun attachImage(sessionId: String, image: ChatImage) {
+        if (sessionId != currentSessionId || !capabilities.value.supportsImages) return
+        runChatCommand {
+            draftLock.withLock {
+                if (sessionId != currentSessionId) return@withLock
+                val previous = _composer.value
+                val saved = chatRepository.saveDraft(previous.copy(revision = newChatId()), image)
+                if (sessionId != currentSessionId) return@withLock
+                val newest = _composer.value
+                if (newest.revision == previous.revision) {
+                    pendingDrafts.remove(sessionId)
+                    _composer.value = saved
+                } else {
+                    queueDraft(newest.copy(attachmentId = saved.attachmentId, revision = newChatId()))
+                }
+            }
+        }
+    }
+
+    fun removeImage() = queueDraft(_composer.value.copy(attachmentId = null, revision = newChatId()))
+
     fun sendMessage() {
-        if (text.isBlank() || isSending) return
+        val editing = editMessage
+        val draft = _composer.value
+        if (editing != null) {
+            if (_editText.value.isNotBlank() || editing.hasImage) {
+                startGeneration(draft.copy(text = _editText.value), editId = editing.id)
+            }
+        } else if (draft.text.isNotBlank() || draft.attachmentId != null) {
+            startGeneration(draft)
+        }
+    }
+
+    private fun startGeneration(draft: ChatDraft, editId: Long? = null, replyTo: Long? = null) {
         val service = llmService ?: return
-        val userText = text
-        val sessionId = currentSessionId
+        if (isSending || summarizingSession != null || providerIssue != null) return
+        val previous = generationJob
+        val sessionId = draft.sessionId
         val turn = ++generation
         val tools = visualToolsForTurn(turn, sessionId)
-        text = ""
+        val modelId = selectedModel
+        val providerId = selectedProvider?.id
+        val modelCapabilities = capabilities.value
         generationError = null
         isSending = true
+        _metrics.value = ChatTurnMetrics(
+            contextLimit = modelCapabilities.contextLimit, providerId = providerId, modelId = modelId
+        )
         updateAvatarState(AvatarChatState(phase = AvatarPhase.Thinking))
 
         generationJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            val fullResponse = StringBuilder()
-            var visualActionAccepted = false
+            val response = StringBuilder()
+            var attempt: ChatAttempt? = null
+            var flush: Job? = null
+            var status = ReplyStatus.INTERRUPTED
+            var firstText = false
+            var acceptedAction = false
+            var terminal: LlmTurnEvent.Finished? = null
+            var requestStart: TimeMark? = null
+            fun publish() {
+                if (generation == turn && currentSessionId == sessionId) {
+                    attempt?.let { _liveReply.value = LiveChatReply(it.replyId, response.toString()) }
+                }
+            }
             try {
-                val history = chatRepository.getMessagesForSession(sessionId).first()
-                chatRepository.saveMessage(sessionId, userText, Sender.USER)
-                val events = if (tools == null) {
-                    service.generateContentStream(userText, history).map { LlmTurnEvent.TextDelta(it) }
-                } else service.generateTurn(userText, history, tools)
-                events.collect { event ->
+                initialized.await()
+                previous?.join()
+                flushPendingDrafts()
+                draftLock.withLock {
                     ensureActive()
-                    if (generation != turn || currentSessionId != sessionId) return@collect
-                    when (event) {
-                        is LlmTurnEvent.TextDelta -> {
-                            fullResponse.append(event.text)
-                            streamingReply = fullResponse.toString()
-                            if (avatarState.phase == AvatarPhase.Thinking && event.text.isNotBlank()) {
-                                updateAvatarState(AvatarChatState(AvatarPhase.Responding, ++replyCount))
+                    withContext(NonCancellable) {
+                        attempt = chatRepository.startAttempt(draft, editId, replyTo)
+                        if (currentSessionId == sessionId) {
+                            if (editId != null && editMessage?.id == editId) cancelEdit()
+                            if (editId == null && replyTo == null && _composer.value.revision == draft.revision) {
+                                _composer.value = blankDraft(sessionId)
                             }
                         }
-                        is LlmTurnEvent.ToolFinished -> {
-                            visualActionAccepted = visualActionAccepted ||
-                                event.result.status == CharacterToolStatus.ACCEPTED
+                    }
+                }
+                val started = requireNotNull(attempt)
+                ensureActive()
+                val context = chatRepository.contextBefore(started.prompt)
+                val request = LlmTurnRequest(
+                    started.prompt.message, context.map { it.toDomain() }, tools, providerId, modelId,
+                    image = chatRepository.image(started.prompt),
+                    historyImages = context.mapNotNull { row -> chatRepository.image(row)?.let { row.id to it } }.toMap(),
+                    reportUsage = true
+                )
+                val fitted = service.fitContext(request, modelCapabilities.contextLimit, replyReserve = 512)
+                if (fitted.trimmed) {
+                    _metrics.update { it.copy(firstIncludedMessageId = fitted.request.history.firstOrNull()?.id ?: started.prompt.id) }
+                }
+                val startedAt = TimeSource.Monotonic.markNow()
+                requestStart = startedAt
+                service.streamTurn(fitted.request).collect { event ->
+                    ensureActive()
+                    when (event) {
+                        is LlmTurnEvent.TextDelta -> {
+                            response.append(event.text)
+                            if (!firstText && event.text.isNotBlank()) {
+                                firstText = true
+                                _metrics.update { it.copy(firstTextMillis = startedAt.elapsedNow().inWholeMilliseconds) }
+                                publish()
+                                updateAvatarState(AvatarChatState(AvatarPhase.Responding, ++replyCount))
+                            } else if (firstText && flush?.isActive != true) {
+                                flush = launch {
+                                    delay(50)
+                                    publish()
+                                }
+                            }
                         }
+                        is LlmTurnEvent.ToolFinished -> acceptedAction = acceptedAction ||
+                            event.result.status == CharacterToolStatus.ACCEPTED
+                        is LlmTurnEvent.Finished -> terminal = event
+                        is LlmTurnEvent.Failed -> error(event.message)
                     }
                 }
                 ensureActive()
-                if (generation != turn || currentSessionId != sessionId) return@launch
-                check(fullResponse.isNotBlank() || visualActionAccepted) { "The model returned an empty reply." }
-                if (fullResponse.isNotBlank()) {
-                    chatRepository.saveMessage(sessionId, fullResponse.toString(), Sender.CHARACTER)
-                    if (currentSessionId == sessionId) {
-                        updateChatHistory(chatRepository.getMessagesForSession(sessionId).first())
-                    }
-                }
+                check(terminal != null) { "The model connection closed before the reply finished." }
+                check(firstText || acceptedAction) { "The model returned an empty reply." }
+                status = if (firstText) ReplyStatus.COMPLETE else ReplyStatus.ACTION_ONLY
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -417,10 +703,38 @@ class CharacterInteractionViewModel(
                     generationError = error.message ?: "Could not generate a reply."
                 }
             } finally {
-                if (generation == turn) {
-                    streamingReply = null
-                    updateAvatarState(avatarState.copy(phase = AvatarPhase.Idle))
-                    isSending = false
+                flush?.cancel()
+                val finalText = response.toString().takeIf { it.isNotBlank() }.orEmpty()
+                if (firstText && currentSessionId == sessionId) {
+                    val replyId = attempt?.replyId
+                    if (replyId != null && (generation == turn || _liveReply.value?.id == replyId)) {
+                        _liveReply.value = LiveChatReply(replyId, finalText)
+                    }
+                }
+                try {
+                    withContext(NonCancellable) {
+                        attempt?.let { chatRepository.finish(sessionId, it.replyId, finalText, status) }
+                    }
+                } catch (error: Exception) {
+                    if (currentSessionId == sessionId) {
+                        generationError = error.message ?: "Could not save the reply."
+                        if (_liveReply.value?.id == attempt?.replyId) _liveReply.value = null
+                    }
+                } finally {
+                    if (generation == turn) {
+                        _metrics.update {
+                            it.copy(
+                                elapsedMillis = requestStart?.elapsedNow()?.inWholeMilliseconds,
+                                usage = terminal?.usage,
+                                outputLimitReached = terminal?.outputLimitReached == true
+                            )
+                        }
+                        if (_timeline.value.any { it.id == attempt?.replyId && it.status != ReplyStatus.GENERATING }) {
+                            _liveReply.value = null
+                        }
+                        updateAvatarState(avatarState.copy(phase = AvatarPhase.Idle))
+                        isSending = false
+                    }
                 }
             }
         }
@@ -440,20 +754,46 @@ class CharacterInteractionViewModel(
         return CharacterToolSession(intents, animation, ::backend)
     }
 
-    /** Cancels the live reply and leaves the saved user prompt in history. */
     fun stopMessage() {
         ++generation
         generationJob?.cancel()
-        generationJob = null
         isSending = false
-        streamingReply = null
         updateAvatarState(AvatarChatState())
         postAnimation(CharacterInput.StopReply)
     }
 
-    /** Replaces the persisted message snapshot for the visible session. */
-    private fun updateChatHistory(messages: List<ChatMessage>) {
-        _chatHistory.clear()
-        _chatHistory.addAll(messages)
+    private fun runChatCommand(block: suspend () -> Unit) {
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                generationError = error.message ?: "Could not update the chat."
+            }
+        }
     }
+
+    private fun blankDraft(id: String) = ChatDraft(id, "", 0, 0, newChatId())
+
+    private fun newChatId() = Uuid.random().toString()
+
+    private companion object {
+        const val PAGE_SIZE = 50
+    }
+}
+
+internal fun List<ChatMessage>.filterVisibleMessages(live: LiveChatReply?): List<ChatMessage> = mapNotNull { message ->
+    when {
+        message.status == ReplyStatus.ACTION_ONLY -> null
+        message.status != ReplyStatus.GENERATING -> message
+        message.id == live?.id -> message.copy(message = live.text)
+        else -> null
+    }
+}
+
+internal enum class ChatProviderIssue(val messageResId: String) {
+    LOADING("chat_provider_loading"),
+    UNAVAILABLE("chat_provider_unavailable"),
+    NO_MODEL("chat_provider_no_model")
 }

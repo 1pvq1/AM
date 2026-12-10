@@ -21,10 +21,13 @@ expect object AppDatabaseConstructor : RoomDatabaseConstructor<AppDatabase> {
         TrashEntry::class,
         ChatSession::class,
         ChatMessageEntity::class,
+        ChatFolder::class,
+        ChatDraft::class,
+        ChatAttachment::class,
         TodoEntity::class,
         TodoReminderChange::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 @ConstructedBy(AppDatabaseConstructor::class)

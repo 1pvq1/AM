@@ -12,7 +12,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.ExperimentalResourceApi
 
-internal const val CharacterManifestResource = "files/character-actions.v1.json"
+internal const val CharacterManifestResource = "files/character-actions.v2.json"
 
 internal class BundledCharacterActionCatalog : CharacterActionCatalog {
     private val lock = Mutex()
@@ -25,6 +25,7 @@ internal class BundledCharacterActionCatalog : CharacterActionCatalog {
             Result.success(withContext(Dispatchers.Default) {
                 ActionRegistry.decode(text).also { catalog ->
                     check(catalog[CharacterBackend.PIXEL_ATLAS, ActionId.Idle] != null)
+                    check(catalog[CharacterBackend.ILLUSTRATION_FRAMES, ActionId.Idle] != null)
                     check(catalog[CharacterBackend.LAYERED, ActionId.Idle] != null)
                 }
             })

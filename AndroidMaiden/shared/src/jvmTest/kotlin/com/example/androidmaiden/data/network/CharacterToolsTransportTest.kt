@@ -5,6 +5,8 @@ import com.example.androidmaiden.data.repository.SettingsRepository
 import com.example.androidmaiden.data.util.DefaultHostResolver
 import com.example.androidmaiden.domain.character.*
 import com.example.androidmaiden.domain.service.LlmTurnEvent
+import com.example.androidmaiden.domain.service.LlmTurnRequest
+import com.example.androidmaiden.domain.model.ChatImage
 import com.sun.net.httpserver.HttpServer
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.java.Java
@@ -12,6 +14,7 @@ import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -104,6 +107,81 @@ class CharacterToolsTransportTest {
         }
     }
 
+    @Test
+    fun typedTextStreamReportsProviderUsageAndOutputLimit() = runBlocking {
+        withEndpoint(respond = { _, request ->
+            assertContains(request, "include_usage")
+            200 to """
+                data: {"choices":[{"delta":{"content":"Text"}}]}
+
+                data: {"choices":[{"finish_reason":"length"}]}
+
+                data: {"choices":[],"usage":{"prompt_tokens":15,"completion_tokens":7,"prompt_tokens_details":{"cached_tokens":4}}}
+
+                data: [DONE]
+            """.trimIndent()
+        }) { service ->
+            val events = service.streamTurn(LlmTurnRequest("Hi", emptyList(), reportUsage = true)).toList()
+            assertEquals(LlmTurnEvent.TextDelta("Text"), events.first())
+            val finish = events.last() as LlmTurnEvent.Finished
+            assertEquals(15, finish.usage?.promptTokens)
+            assertEquals(4, finish.usage?.cachedTokens)
+            assertTrue(finish.outputLimitReached)
+        }
+    }
+
+    @Test
+    fun optionalUsageDoesNotBlockRepliesFromAnOlderProvider() = runBlocking {
+        withEndpoint(respond = { round, request ->
+            val body = Json.parseToJsonElement(request).jsonObject
+            if (round == 0) {
+                assertTrue("stream_options" in body)
+                422 to """{"error":"Unsupported parameters"}"""
+            } else {
+                assertFalse("stream_options" in body)
+                200 to """
+                    data: {"choices":[{"delta":{"content":"Reply"}}]}
+
+                    data: [DONE]
+                """.trimIndent()
+            }
+        }) { service ->
+            val events = service.streamTurn(LlmTurnRequest("Hi", emptyList(), reportUsage = true)).toList()
+            assertEquals(listOf(LlmTurnEvent.TextDelta("Reply"), LlmTurnEvent.Finished()), events)
+        }
+    }
+
+    @Test
+    fun typedTextStreamReportsPrematureClosureAfterDeliveringThePartialText() = runBlocking {
+        withEndpoint(respond = { _, _ ->
+            200 to """data: {"choices":[{"delta":{"content":"Partial"}}]}"""
+        }) { service ->
+            val events = service.streamTurn(LlmTurnRequest("Hi", emptyList())).toList()
+            assertEquals(listOf(
+                LlmTurnEvent.TextDelta("Partial"),
+                LlmTurnEvent.Failed("The model connection closed before the reply finished.")
+            ), events)
+        }
+    }
+
+    @Test
+    fun verifiesVisionCapabilityAndEncodesImageAsAMultimodalMessage() = runBlocking {
+        withEndpoint(respond = { _, request ->
+            assertContains(request, "image_url")
+            assertContains(request, "data:image/png;base64,AQID")
+            200 to """data: {"choices":[{"message":{"role":"assistant","content":"Image received"}}]}"""
+        }) { service ->
+            assertTrue(service.modelCapabilities("vision-fixture").supportsImages)
+            assertFalse(service.modelCapabilities("unknown").supportsImages)
+            val events = service.streamTurn(LlmTurnRequest(
+                "Read this image", emptyList(), modelId = "vision-fixture",
+                image = ChatImage("draft.png", "image/png", byteArrayOf(1, 2, 3))
+            )).toList()
+            assertEquals(LlmTurnEvent.TextDelta("Image received"), events.first())
+            assertTrue(events.last() is LlmTurnEvent.Finished)
+        }
+    }
+
     private fun controller(received: MutableList<CharacterInput>) = object : CharacterCanvasController {
         override val state = MutableStateFlow(CharacterRenderState())
         override fun updatePointer(pointer: CharacterPointer?) = Unit
@@ -130,6 +208,14 @@ class CharacterToolsTransportTest {
                 val bytes = content.encodeToByteArray()
                 exchange.responseHeaders.set("Content-Type", if (content.startsWith("data:")) "text/event-stream" else "application/json")
                 exchange.sendResponseHeaders(status, bytes.size.toLong())
+                exchange.responseBody.write(bytes)
+            }
+        }
+        server.createContext("/api/v1/models") { exchange ->
+            exchange.use {
+                val bytes = """{"models":[{"key":"vision-fixture","capabilities":{"vision":true}}]}""".encodeToByteArray()
+                exchange.responseHeaders.set("Content-Type", "application/json")
+                exchange.sendResponseHeaders(200, bytes.size.toLong())
                 exchange.responseBody.write(bytes)
             }
         }

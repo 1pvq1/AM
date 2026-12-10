@@ -6,17 +6,24 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.lifecycle.viewModelScope
 import com.example.androidmaiden.core.experimental.time.SystemTimeProvider
+import androidx.room.Room
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import com.example.androidmaiden.data.local.AppDatabase
 import com.example.androidmaiden.data.local.ChatDao
+import com.example.androidmaiden.data.local.ChatDraft
 import com.example.androidmaiden.data.local.ChatMessageEntity
 import com.example.androidmaiden.data.local.ChatSession
 import com.example.androidmaiden.data.repository.ChatRepository
 import com.example.androidmaiden.data.repository.SettingsRepository
 import com.example.androidmaiden.domain.character.*
 import com.example.androidmaiden.domain.service.LlmTurnEvent
+import com.example.androidmaiden.domain.service.LlmTurnRequest
+import com.example.androidmaiden.domain.service.LlmUsage
 import com.example.androidmaiden.presentation.ui.features.character.BundledCharacterActionCatalog
 import com.example.androidmaiden.domain.model.AvatarArtStyle
 import com.example.androidmaiden.domain.model.AvatarPhase
 import com.example.androidmaiden.domain.model.ChatMessage
+import com.example.androidmaiden.domain.model.ChatBackground
 import com.example.androidmaiden.domain.model.ChatViewMode
 import com.example.androidmaiden.domain.service.LlmService
 import com.example.androidmaiden.presentation.ui.screens.themeMatching.ThemeMatchingViewModel
@@ -26,10 +33,13 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
@@ -74,8 +84,8 @@ class CharacterInteractionAvatarTest {
             runCurrent()
             assertEquals(AvatarPhase.Idle, model.avatarState.phase)
             assertFalse(model.isSending)
-            assertEquals(listOf("USER", "CHARACTER"), dao.messages.value.map { it.sender })
-            assertEquals(listOf("Hi", " Hello there"), dao.messages.value.map { it.message })
+            assertEquals(listOf("USER", "CHARACTER"), dao.savedMessages().map { it.sender })
+            assertEquals(listOf("Hi", " Hello there"), dao.savedMessages().map { it.message })
         }
     }
 
@@ -97,16 +107,21 @@ class CharacterInteractionAvatarTest {
             try {
                 runCurrent()
                 val run = ActionId(ActionCategory.LOCOMOTION, "Run", "Standard")
+                val halfBow = ActionId(ActionCategory.ETIQUETTE, "Bow", "HalfBow_15deg")
                 themeMatching.selectAction(run)
                 assertEquals(run, themeMatching.uiState.value.activeAction)
+                themeMatching.selectAction(halfBow)
+                assertEquals(halfBow, themeMatching.uiState.value.plannedAction?.id)
 
                 themeMatching.selectArtStyle(AvatarArtStyle.DETAILED_25D)
                 runCurrent()
                 val illustration = themeMatching.uiState.value
                 assertEquals(AvatarArtStyle.DETAILED_25D, illustration.artStyle)
                 assertEquals(ActionId.Idle, illustration.activeAction)
+                assertNull(illustration.plannedAction)
                 assertEquals(registry.actions(CharacterBackend.LAYERED), illustration.actions)
-                assertEquals(6, illustration.actions.size)
+                assertEquals(5, illustration.actions.size)
+                assertTrue(illustration.plannedActions.any { it.id == run })
                 assertEquals(AvatarArtStyle.DETAILED_25D, chat.defaultAvatarArtStyle.value)
 
                 val original = ChatSession(id = chat.currentSessionId, title = "Original", lastMessageAt = 0)
@@ -129,6 +144,48 @@ class CharacterInteractionAvatarTest {
                 assertEquals(registry.actions(CharacterBackend.PIXEL_ATLAS), themeMatching.uiState.value.actions)
                 assertEquals(AvatarArtStyle.PIXEL_ART, chat.defaultAvatarArtStyle.value)
                 assertEquals(AvatarArtStyle.DETAILED_25D, chat.avatarArtStyleOverride)
+            } finally {
+                themeMatching.viewModelScope.cancel()
+            }
+        }
+    }
+
+    @Test
+    fun inspectingAPlannedActionPreservesPausedPlaybackAndSpeed() = runTest {
+        withChat(flowOf()) { _, _, settings ->
+            val registry = requireNotNull(BundledCharacterActionCatalog().load())
+            val themeMatching = ThemeMatchingViewModel(CharacterActionCatalog { registry }, settings)
+            try {
+                runCurrent()
+                val animation = themeMatching.animation
+                val run = ActionId(ActionCategory.LOCOMOTION, "Run", "Standard")
+                val halfBow = ActionId(ActionCategory.ETIQUETTE, "Bow", "HalfBow_15deg")
+                themeMatching.updateSpeedScale(1.5f)
+                themeMatching.selectAction(run)
+                runCurrent()
+                animation.submit(CharacterInput.Visibility(true))
+                animation.frame(0)
+                animation.frame(100_000_000)
+                themeMatching.togglePlayback()
+                animation.submit(CharacterInput.Playing(false))
+                val paused = animation.state.value.body
+                assertEquals(run, paused.action)
+                assertEquals(150.0, paused.positionMs)
+
+                themeMatching.selectAction(halfBow)
+                runCurrent()
+                assertEquals(halfBow, themeMatching.uiState.value.plannedAction?.id)
+                assertEquals(run, themeMatching.uiState.value.activeAction)
+                animation.frame(10_000_000_000)
+                assertEquals(paused, animation.state.value.body)
+
+                themeMatching.selectAction(ActionId.Wave)
+                runCurrent()
+                assertNull(themeMatching.uiState.value.plannedAction)
+                assertFalse(themeMatching.uiState.value.isPlaying)
+                assertEquals(1.5f, themeMatching.uiState.value.speedScale)
+                assertEquals(ActionId.Wave, animation.state.value.body.action)
+                assertEquals(0.0, animation.state.value.body.positionMs)
             } finally {
                 themeMatching.viewModelScope.cancel()
             }
@@ -193,12 +250,12 @@ class CharacterInteractionAvatarTest {
             runCurrent()
             assertEquals(AvatarPhase.Idle, model.avatarState.phase)
             assertEquals("Provider unavailable", model.generationError)
-            assertEquals(listOf("Hi"), dao.messages.value.map { it.message })
+            assertEquals(listOf("Hi"), dao.savedMessages().map { it.message })
         }
     }
 
     @Test
-    fun stopAndSessionSwitchImmediatelyResetTheAvatarAndDiscardPartialReplies() = runTest {
+    fun stopAndSessionSwitchImmediatelyResetTheAvatarAndKeepPartialReplies() = runTest {
         val reply = flow {
             emit("Partial")
             delay(100)
@@ -227,8 +284,9 @@ class CharacterInteractionAvatarTest {
             assertEquals("other", model.currentSessionId)
             assertNull(model.avatarState.replyId)
             assertEquals(emptyList(), model.chatHistory)
-            assertEquals(listOf(originalSessionId, originalSessionId), dao.messages.value.map { it.sessionId })
-            assertEquals(listOf("USER", "USER"), dao.messages.value.map { it.sender })
+            val saved = dao.readPath(originalSessionId, null, 50).asReversed()
+            assertEquals(listOf("Hi", "Partial", "Hi", "Partial"), saved.map { it.message })
+            assertEquals(listOf("COMPLETE", "INTERRUPTED", "COMPLETE", "INTERRUPTED"), saved.map { it.status })
         }
     }
 
@@ -240,7 +298,7 @@ class CharacterInteractionAvatarTest {
             enableVisualTools(model, settings)
             model.sendPrompt()
             runCurrent()
-            assertEquals(listOf("Hi"), dao.messages.value.map { it.message })
+            assertEquals(listOf("Hi"), dao.savedMessages().map { it.message })
             assertNull(model.generationError)
             assertNull(model.avatarState.replyId)
             assertEquals(ActionSource.AGENT, model.animation.state.value.body.source)
@@ -281,6 +339,169 @@ class CharacterInteractionAvatarTest {
         }
     }
 
+    @Test
+    fun chatAndSettingsShareDeveloperAndDisplayPreferences() = runTest {
+        withChat(flowOf()) { model, _, settings ->
+            settings.saveChatDeveloperMode(true)
+            settings.saveChatViewMode(ChatViewMode.VIRTUAL)
+            settings.saveAnchoredChat(true)
+            settings.saveChatBackground(ChatBackground.COMPANION)
+            settings.saveUseMatureMarkdown(true)
+            runCurrent()
+
+            assertTrue(model.developerMode.value)
+            assertEquals(ChatViewMode.VIRTUAL, model.viewMode)
+            assertEquals(ChatBackground.COMPANION, model.displaySettings.value.background)
+            assertTrue(model.displaySettings.value.anchoredParagraphs)
+            assertTrue(model.displaySettings.value.richMarkdown)
+
+            model.onViewModeChange(ChatViewMode.REGULAR)
+            model.setDeveloperMode(false)
+            model.setAnchoredChat(false)
+            runCurrent()
+            assertFalse(settings.chatDeveloperMode.first())
+            assertFalse(settings.chatDisplaySettings.first().anchoredParagraphs)
+            assertEquals(ChatViewMode.REGULAR, settings.chatDisplaySettings.first().viewMode)
+        }
+    }
+
+    @Test
+    fun contextDetailsReceiveUsageWithDeveloperModeOffAndResetAtANewContext() = runTest {
+        val usage = LlmUsage(promptTokens = 120, completionTokens = 19, cachedTokens = 24)
+        withChat(flowOf(), typedReply = { request ->
+            assertTrue(request.reportUsage)
+            flowOf(LlmTurnEvent.TextDelta("Measured reply"), LlmTurnEvent.Finished(usage))
+        }) { model, _, _ ->
+            assertFalse(model.developerMode.value)
+            model.sendPrompt()
+            runCurrent()
+            assertEquals(usage, model.metrics.value.usage)
+            assertEquals(model.selectedProvider?.id, model.metrics.value.providerId)
+            assertNull(model.metrics.value.promptContextFraction)
+
+            model.startNewContext()
+            runCurrent()
+            assertEquals(ChatTurnMetrics(), model.metrics.value)
+        }
+    }
+
+    @Test
+    fun unavailableProviderKeepsTheDraftUntilASupportedProviderIsSelected() = runTest {
+        withChat(flowOf("Reply"), supportedProvider = { it == "local" }) { model, dao, _ ->
+            assertEquals(ChatProviderIssue.UNAVAILABLE, model.providerIssue)
+            model.onTextChanged("Saved input")
+            model.sendMessage()
+            runCurrent()
+            assertEquals("Saved input", dao.getDraft(model.currentSessionId)?.text)
+            assertTrue(dao.readPath(model.currentSessionId, null, 10).isEmpty())
+
+            model.onProviderSelect(model.availableProviders.first { it.id == "local" })
+            runCurrent()
+            assertNull(model.providerIssue)
+            model.sendMessage()
+            runCurrent()
+            assertEquals(listOf("Saved input", "Reply"), model.chatHistory.map { it.message })
+        }
+    }
+
+    @Test
+    fun lateRestorationOfTheDefaultSessionKeepsItsLoadedTranscriptAndDraft() = runTest {
+        val draft = ChatDraft("default-session", "Saved draft", 2, 6, "qa-draft")
+        withChat(
+            flowOf(),
+            settingsReadDelayMillis = 100,
+            seed = { dao, settings ->
+                dao.saveDraft(draft, time = 30)
+                val prior = dao.insertMessage(
+                    ChatMessageEntity(sessionId = draft.sessionId, message = "Existing reply", sender = "CHARACTER", timestamp = 10)
+                )
+                dao.setActiveMessage(draft.sessionId, prior)
+                settings.saveLastChatSession(draft.sessionId)
+            }
+        ) { model, _, _ ->
+            assertEquals(listOf("Existing reply"), model.timeline.value.map { it.message })
+            advanceTimeBy(100)
+            runCurrent()
+            assertEquals(listOf("Existing reply"), model.timeline.value.map { it.message })
+            assertEquals(draft, model.composer.value)
+        }
+    }
+
+    @Test
+    fun switchingChatsRestoresTheSavedSelectionAndEditCancelKeepsTheOrdinaryDraft() = runTest {
+        withChat(flowOf("Reply")) { model, _ ->
+            model.sendPrompt()
+            runCurrent()
+            val sent = model.chatHistory.first()
+            model.updateDraft("Unsent", 2, 4)
+            runCurrent()
+            val original = model.allSessions.first { it.id == model.currentSessionId }
+            model.createNewSession()
+            model.onTextChanged("Different draft")
+            runCurrent()
+
+            model.onSessionSelect(original)
+            runCurrent()
+            assertEquals("Unsent", model.composer.value.text)
+            assertEquals(2, model.composer.value.selectionStart)
+            assertEquals(4, model.composer.value.selectionEnd)
+            model.beginEdit(sent)
+            model.onEditChanged("Edited")
+            model.cancelEdit()
+            assertEquals("Unsent", model.composer.value.text)
+        }
+    }
+
+    @Test
+    fun longStreamKeepsEveryChunkAndLimitsLiveUpdatesWithAThousandSavedMessages() = runTest {
+        val chunks = List(500) { "Paragraph $it with **Markdown**.\n\n" }
+        val response = flow {
+            chunks.forEach {
+                emit(it)
+                delay(5)
+            }
+        }
+        withChat(response) { model, dao ->
+            val sessionId = model.currentSessionId
+            dao.upsertSession(ChatSession(sessionId, "Long transcript", 0))
+            var previousId: Long? = null
+            repeat(1_000) { index ->
+                previousId = dao.insertMessage(ChatMessageEntity(
+                    sessionId = sessionId, message = "Message $index",
+                    sender = if (index % 2 == 0) "USER" else "CHARACTER",
+                    timestamp = index.toLong(), parentMessageId = previousId
+                ))
+            }
+            dao.setActiveMessage(sessionId, requireNotNull(previousId))
+            runCurrent()
+            assertEquals(50, model.timeline.value.size)
+            val anchor = model.timeline.value.first().id
+            model.loadOlderMessages()
+            runCurrent()
+            assertEquals(100, model.timeline.value.size)
+            assertEquals(anchor, model.timeline.value[50].id)
+            val updates = mutableListOf<String>()
+            val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                model.liveReply.collect { it?.text?.let(updates::add) }
+            }
+            try {
+                model.sendPrompt()
+                runCurrent()
+                assertEquals(chunks.first(), updates.first())
+                val activeRows = model.timeline.value
+                advanceTimeBy(1_000)
+                runCurrent()
+                assertTrue(activeRows === model.timeline.value)
+                advanceTimeBy(1_550)
+                runCurrent()
+                assertEquals(chunks.joinToString(""), dao.readPath(sessionId, null, 1).single().message)
+                assertTrue(updates.size in 2..52, "Published ${updates.size} live updates from 500 chunks")
+            } finally {
+                collector.cancel()
+            }
+        }
+    }
+
     private suspend fun TestScope.enableVisualTools(model: CharacterInteractionViewModel, settings: SettingsRepository) {
         assertFalse(model.modelDrivenAvatarActions.value)
         settings.saveSelectedProviderId("local")
@@ -303,32 +524,44 @@ class CharacterInteractionAvatarTest {
 
     private suspend fun TestScope.withChat(
         reply: Flow<String>,
-        test: suspend (CharacterInteractionViewModel, InMemoryChatDao) -> Unit
+        test: suspend (CharacterInteractionViewModel, ChatDao) -> Unit
     ) = withChat(reply) { model, dao, _ -> test(model, dao) }
 
     private suspend fun TestScope.withChat(
         reply: Flow<String>,
         toolReply: ((CharacterToolSession) -> Flow<LlmTurnEvent>)? = null,
-        test: suspend (CharacterInteractionViewModel, InMemoryChatDao, SettingsRepository) -> Unit
+        settingsReadDelayMillis: Long = 0,
+        supportedProvider: (String) -> Boolean = { true },
+        typedReply: ((LlmTurnRequest) -> Flow<LlmTurnEvent>)? = null,
+        seed: suspend (ChatDao, SettingsRepository) -> Unit = { _, _ -> },
+        test: suspend (CharacterInteractionViewModel, ChatDao, SettingsRepository) -> Unit
     ) {
         val registry = requireNotNull(BundledCharacterActionCatalog().load())
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val dao = InMemoryChatDao()
+        val db = Room.inMemoryDatabaseBuilder<AppDatabase>()
+            .setDriver(BundledSQLiteDriver())
+            .setQueryCoroutineContext(StandardTestDispatcher(testScheduler))
+            .build()
+        val dao = db.chatDao()
         val clock = SystemTimeProvider()
         val settingsStore = object : DataStore<Preferences> {
-            override val data = MutableStateFlow<Preferences>(emptyPreferences())
+            private val stored = MutableStateFlow<Preferences>(emptyPreferences())
+            override val data = stored.onStart { if (settingsReadDelayMillis > 0) delay(settingsReadDelayMillis) }
             override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences {
-                return transform(data.value).also { data.value = it }
+                return transform(stored.value).also { stored.value = it }
             }
         }
         val service = object : LlmService {
+            override fun supportsChatProvider(providerId: String) = supportedProvider(providerId)
             override fun generateContentStream(prompt: String, history: List<ChatMessage>) = reply
             override fun generateTurn(prompt: String, history: List<ChatMessage>, tools: CharacterToolSession) =
                 toolReply?.invoke(tools) ?: super.generateTurn(prompt, history, tools)
+            override fun streamTurn(request: LlmTurnRequest) = typedReply?.invoke(request) ?: super.streamTurn(request)
             override suspend fun getAvailableModels() = emptyList<String>()
             override suspend fun validate() = true
         }
         val settings = SettingsRepository(settingsStore)
+        seed(dao, settings)
         val model = CharacterInteractionViewModel(settings, ChatRepository(dao, clock), clock, service,
             catalog = CharacterActionCatalog { registry })
         try {
@@ -337,35 +570,11 @@ class CharacterInteractionAvatarTest {
         } finally {
             model.viewModelScope.cancel()
             runCurrent()
+            db.close()
             Dispatchers.resetMain()
         }
     }
 
-    private class InMemoryChatDao : ChatDao {
-        val messages = MutableStateFlow<List<ChatMessageEntity>>(emptyList())
-        private val sessions = MutableStateFlow<List<ChatSession>>(emptyList())
-
-        override fun getAllSessions() = sessions
-        override suspend fun getSessionById(sessionId: String) = sessions.value.find { it.id == sessionId }
-        override fun getMessagesForSession(sessionId: String) = messages.map { list ->
-            list.filter { it.sessionId == sessionId }
-        }
-
-        override suspend fun upsertSession(session: ChatSession) {
-            sessions.value = sessions.value.filterNot { it.id == session.id } + session
-        }
-
-        override suspend fun deleteSession(sessionId: String) {
-            sessions.value = sessions.value.filterNot { it.id == sessionId }
-            deleteMessagesForSession(sessionId)
-        }
-
-        override suspend fun insertMessage(message: ChatMessageEntity) {
-            messages.value += message
-        }
-
-        override suspend fun deleteMessagesForSession(sessionId: String) {
-            messages.value = messages.value.filterNot { it.sessionId == sessionId }
-        }
-    }
+    private suspend fun ChatDao.savedMessages(): List<ChatMessageEntity> =
+        readPath("default-session", null, 50).asReversed().filter { it.message.isNotBlank() }
 }

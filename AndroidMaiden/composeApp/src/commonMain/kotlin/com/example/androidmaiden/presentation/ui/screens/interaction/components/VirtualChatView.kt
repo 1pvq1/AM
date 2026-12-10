@@ -16,7 +16,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -38,6 +37,12 @@ import com.example.androidmaiden.domain.character.*
 import com.example.androidmaiden.domain.model.*
 import com.example.androidmaiden.domain.model.Sender
 import com.example.androidmaiden.platform.stringResource
+import com.example.androidmaiden.presentation.ui.components.AdaptiveActionButton
+import com.example.androidmaiden.presentation.ui.theme.core.*
+import com.example.androidmaiden.presentation.ui.markdown.MarkdownRenderer
+import com.example.androidmaiden.presentation.ui.screens.interaction.LocalChatWorkspace
+import com.example.androidmaiden.presentation.ui.screens.interaction.surfaceColor
+import com.example.androidmaiden.presentation.ui.features.character.layeredWaveLabel
 import com.example.androidmaiden.presentation.ui.features.character.CharacterCanvas
 import com.example.androidmaiden.presentation.ui.features.character.AvatarZoomControl
 import com.example.androidmaiden.presentation.ui.features.character.SPRITE_HEIGHT
@@ -75,7 +80,6 @@ fun VirtualChatView(
     generationError: String? = null,
     modelLabels: Map<String, String> = emptyMap(),
     composerPresets: List<PromptPreset> = emptyList(),
-    tokenUsage: Float,
     animation: AnimationDirector? = null,
     modelDrivenActions: ModelDrivenAvatarActions? = null,
     sessionId: String? = null,
@@ -85,8 +89,6 @@ fun VirtualChatView(
     toolbarActions: @Composable RowScope.() -> Unit = {},
     appContentPadding: PaddingValues = PaddingValues(0.dp)
 ) {
-    val latestReply = chatHistory.lastOrNull { it.sender == Sender.CHARACTER }
-        ?.message?.takeIf { it.isNotBlank() }
     val artStyle = avatarArtStyleOverride ?: defaultAvatarArtStyle
     val scope = rememberCoroutineScope()
     val registry = animation?.registry?.collectAsState()?.value
@@ -99,11 +101,14 @@ fun VirtualChatView(
     }
     var zoom by remember(sessionId) { mutableFloatStateOf(0f) }
     val colors = MaterialTheme.colorScheme
+    val workspace = LocalChatWorkspace.current
+    val display = workspace?.displaySettings?.collectAsState()?.value ?: ChatDisplaySettings()
     val portraitBackdrop = artStyle.usesIllustrationRig
-    val overlayAlpha = if (portraitBackdrop) 0.72f else 0.82f
+    val overlayAlpha = ChatOpacity.overlay
     val renderAvatar: @Composable (Modifier) -> Unit = { bounds ->
         val tapLabel = stringResource(id = "avatar_interact")
-        val actionLabel = actions.firstOrNull { it.id == displayedAction }?.variant?.label
+        val companionName = stringResource(id = "character_avatar_name")
+        val actionLabel = actions.firstOrNull { it.id == displayedAction }?.let { layeredWaveLabel(it) ?: it.variant.label }
         CharacterCanvas(
             director = animation,
             artStyle = artStyle,
@@ -113,7 +118,7 @@ fun VirtualChatView(
                     scope.launch { animation?.submit(CharacterInput.Tap) }
                 }
                 .semantics {
-                    contentDescription = "Pixel Maid"
+                    contentDescription = companionName
                     stateDescription = actionLabel ?: "Idle"
                 }
         )
@@ -132,7 +137,7 @@ fun VirtualChatView(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(colors.surface, colors.surfaceContainer)))
+            .background(Brush.verticalGradient(listOf(display.background.surfaceColor(), colors.chatPanel)))
     ) {
         // Keep the illustration camera independent of all layout and IME insets for the controls.
         if (portraitBackdrop) avatar(Modifier.matchParentSize())
@@ -158,20 +163,42 @@ fun VirtualChatView(
                 }
             },
             reply = {
-                if (latestReply != null) key(sessionId) {
+                val live = workspace?.liveReply?.collectAsState()?.value
+                val timeline = workspace?.timeline?.collectAsState()?.value ?: chatHistory
+                val saved = timeline.lastOrNull {
+                    it.sender == Sender.CHARACTER && it.status != ReplyStatus.GENERATING &&
+                        (it.message.isNotBlank() || it.status == ReplyStatus.INTERRUPTED)
+                }
+                val latestReply = live?.text ?: saved?.message
+                val interrupted = saved?.takeIf { live == null && it.status == ReplyStatus.INTERRUPTED }
+                if (!latestReply.isNullOrBlank() || interrupted != null) key(sessionId, live?.id ?: saved?.id) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        color = colors.surfaceContainerHigh.copy(alpha = overlayAlpha),
+                        color = colors.chatPanel.copy(alpha = overlayAlpha),
                         contentColor = colors.onSurface,
                         shape = MaterialTheme.shapes.large,
-                        border = BorderStroke(1.dp, colors.outlineVariant)
+                        border = BorderStroke(ChatSpacing.hairline, colors.chatOutline)
                     ) {
-                        Text(
-                            text = latestReply,
-                            style = MaterialTheme.typography.bodyLarge,
-                            modifier = Modifier.verticalScroll(rememberScrollState())
-                                .padding(horizontal = 16.dp, vertical = 8.dp)
-                        )
+                        Column {
+                            if (!latestReply.isNullOrBlank()) {
+                                Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
+                                    .padding(horizontal = ChatSpacing.large, vertical = ChatSpacing.medium)) {
+                                    MarkdownRenderer(
+                                        latestReply, isStreaming = live != null, richMarkdown = display.richMarkdown
+                                    )
+                                }
+                            }
+                            if (interrupted != null) {
+                                Row(
+                                    Modifier.padding(horizontal = ChatSpacing.large),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(ChatSpacing.small)
+                                ) {
+                                    InterruptedStatus()
+                                    if (workspace != null) ReplyRecoveryAction(workspace, interrupted)
+                                }
+                            }
+                        }
                     }
                 }
             },
@@ -197,8 +224,7 @@ fun VirtualChatView(
                     onStopMessage = onStopMessage,
                     generationError = generationError,
                     modelLabels = modelLabels,
-                    composerPresets = composerPresets,
-                    tokenUsage = tokenUsage
+                    composerPresets = composerPresets
                 )
             }
         )
@@ -210,14 +236,14 @@ private fun VirtualChatToolbar(overlayAlpha: Float, actions: @Composable RowScop
     val colors = MaterialTheme.colorScheme
     Surface(
         shape = MaterialTheme.shapes.large,
-        color = colors.surfaceContainerHigh.copy(alpha = overlayAlpha),
+        color = colors.chatPanel.copy(alpha = overlayAlpha),
         contentColor = colors.onSurface,
-        border = BorderStroke(1.dp, colors.outlineVariant)
+        border = BorderStroke(ChatSpacing.hairline, colors.chatOutline)
     ) {
         BoxWithConstraints {
-            val showTitle = maxWidth >= 520.dp
+            val showTitle = maxWidth >= ChatLayout.detailGridWidth && LocalButtonDisplayStyle.current == ButtonDisplayStyle.ICON_ONLY
             Row(
-                modifier = if (showTitle) Modifier.fillMaxWidth().padding(start = 16.dp)
+                modifier = if (showTitle) Modifier.fillMaxWidth().padding(start = ChatSpacing.large)
                 else Modifier.horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -245,13 +271,18 @@ private fun ChatAvatarActions(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { menuOpen = true }) {
-            Icon(Icons.Default.MoreHoriz, contentDescription = stringResource(id = "avatar_actions"))
-        }
+        AdaptiveActionButton(
+            Icons.Default.MoreHoriz, stringResource(id = "chat_action_avatar"),
+            tooltip = stringResource(id = "chat_avatar_actions"), onClick = { menuOpen = true }
+        )
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
             actions.forEach { action ->
                 DropdownMenuItem(
-                    text = { Text(action.variant.labelResource?.let { stringResource(id = it) } ?: action.variant.label) },
+                    text = {
+                        Text(layeredWaveLabel(action)
+                            ?: action.variant.labelResource?.let { stringResource(id = it) }
+                            ?: action.variant.label)
+                    },
                     onClick = {
                         onAction(action.id)
                         menuOpen = false
@@ -288,12 +319,11 @@ private fun ChatAvatarArtStyleMenu(
     var expanded by remember { mutableStateOf(false) }
     val styleLabel = stringResource(id = style.labelId)
     Box {
-        IconButton(
-            onClick = { expanded = true },
+        AdaptiveActionButton(
+            Icons.Default.Palette, stringResource(id = "chat_action_appearance"),
+            tooltip = stringResource(id = "chat_avatar_appearance"), onClick = { expanded = true },
             modifier = Modifier.semantics { stateDescription = styleLabel }
-        ) {
-            Icon(Icons.Default.Palette, contentDescription = stringResource(id = "avatar_art_style"))
-        }
+        )
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             (listOf(null) + AvatarArtStyle.entries).forEach { choice ->
                 val isSelected = choice == selectedOverride
@@ -342,8 +372,7 @@ fun VirtualChatViewPreview() {
             onModelSelect = {},
             showModelPicker = false,
             onModelClick = {},
-            onDismissModelPicker = {},
-            tokenUsage = 0.6f
+            onDismissModelPicker = {}
         )
     }
 }

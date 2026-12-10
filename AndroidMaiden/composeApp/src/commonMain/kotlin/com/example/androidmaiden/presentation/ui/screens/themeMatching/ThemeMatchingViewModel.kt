@@ -3,6 +3,7 @@ package com.example.androidmaiden.presentation.ui.screens.themeMatching
 import androidx.lifecycle.viewModelScope
 import com.example.androidmaiden.data.repository.SettingsRepository
 import com.example.androidmaiden.domain.character.ActionId
+import com.example.androidmaiden.domain.character.ActionVariant
 import com.example.androidmaiden.domain.character.AnimationDirector
 import com.example.androidmaiden.domain.character.BoundAction
 import com.example.androidmaiden.domain.character.CharacterActionCatalog
@@ -29,8 +30,9 @@ data class ThemeMatchingUiState(
     val speedScale: Float = 1f,
     val isPlaying: Boolean = true,
     val selectedTableTab: Int = 0,
-    val showGuide: Boolean = true,
     val actions: List<BoundAction> = emptyList(),
+    val plannedActions: List<ActionVariant> = emptyList(),
+    val plannedAction: ActionVariant? = null,
     val stats: List<CharacterStats> = emptyList(),
     val artStyle: AvatarArtStyle = AvatarArtStyle.PIXEL_ART
 )
@@ -46,18 +48,23 @@ class ThemeMatchingViewModel(
     init {
         viewModelScope.launch { animation.submit(CharacterInput.SetRegistry(catalog.load())) }
         combine(settingsRepository.avatarArtStyle.distinctUntilChanged(), animation.registry) { style, registry ->
-            style to registry?.actions(style.characterBackend).orEmpty()
-        }.onEach { (style, actions) ->
+            val backend = style.characterBackend
+            Triple(style, registry?.actions(backend).orEmpty(), registry?.plannedActions(backend).orEmpty())
+        }.onEach { (style, actions, plannedActions) ->
             val stats = if (style.usesIllustrationRig) {
                 listOf(
-                    CharacterStats("Actions", actions.size.toString(), "Illustration"),
+                    CharacterStats("Playable actions", actions.size.toString(), "Illustration"),
                     CharacterStats("Motion", "Layered", "Pointer-following parallax")
                 )
             } else {
                 listOf(
-                    CharacterStats("Actions", actions.size.toString(), "Pixel Maid"),
+                    CharacterStats("Playable actions", actions.size.toString(), "Companion"),
                     CharacterStats("Frames", actions.sumOf {
-                        (it.binding as? RendererBinding.PixelAtlas)?.let { atlas -> PixelArtClips[atlas.atlas].frameCount } ?: 0
+                        when (val binding = it.binding) {
+                            is RendererBinding.PixelAtlas -> PixelArtClips[binding.atlas].frameCount
+                            is RendererBinding.IllustrationFrames -> binding.timeline.frameCount
+                            else -> 0
+                        }
                     }.toString(), "Across all clips")
                 )
             }
@@ -65,6 +72,10 @@ class ThemeMatchingViewModel(
                 state.copy(
                     artStyle = style,
                     actions = actions,
+                    plannedActions = plannedActions,
+                    plannedAction = if (state.artStyle.characterBackend == style.characterBackend) {
+                        plannedActions.firstOrNull { it.id == state.plannedAction?.id }
+                    } else null,
                     stats = stats,
                     activeAction = state.activeAction.takeIf { selected -> actions.any { it.id == selected } } ?: ActionId.Idle
                 )
@@ -77,8 +88,14 @@ class ThemeMatchingViewModel(
     }
 
     fun selectAction(action: ActionId) {
-        if (uiState.value.actions.none { it.id == action }) return
-        mutableState.update { it.copy(activeAction = action) }
+        val state = uiState.value
+        val planned = state.plannedActions.firstOrNull { it.id == action }
+        if (planned != null) {
+            mutableState.update { it.copy(plannedAction = planned) }
+            return
+        }
+        if (state.actions.none { it.id == action }) return
+        mutableState.update { it.copy(activeAction = action, plannedAction = null) }
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             animation.submit(CharacterInput.Select(action, loop = true))
         }
@@ -91,5 +108,4 @@ class ThemeMatchingViewModel(
 
     fun togglePlayback() = mutableState.update { it.copy(isPlaying = !it.isPlaying) }
     fun selectTableTab(tab: Int) = mutableState.update { it.copy(selectedTableTab = tab) }
-    fun toggleGuide() = mutableState.update { it.copy(showGuide = !it.showGuide) }
 }

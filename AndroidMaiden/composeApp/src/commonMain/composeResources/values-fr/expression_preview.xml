@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="expression_preview_picker">Expression</string>
+    <string name="expression_preview_original">D’origine</string>
+    <string name="expression_preview_gentle_smile">Sourire doux</string>
+    <string name="expression_preview_curiosity">Curiosité</string>
+    <string name="expression_preview_sleepy">Somnolence</string>
+    <string name="expression_preview_pout">Moue</string>
+    <string name="expression_preview_sparkle">Yeux pétillants</string>
+    <string name="expression_preview_surprise">Surprise</string>
+    <string name="expression_preview_unavailable">Illustration de l’expression indisponible</string>
+</resources>

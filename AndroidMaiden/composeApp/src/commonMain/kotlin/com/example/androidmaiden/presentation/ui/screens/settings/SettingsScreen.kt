@@ -9,6 +9,8 @@ import com.example.androidmaiden.presentation.ui.adaptive.LocalWindowSizeClass
 import com.example.androidmaiden.domain.model.AppThemeType
 import com.example.androidmaiden.domain.model.ButtonDisplayStyle
 import com.example.androidmaiden.domain.model.ThemeMode
+import com.example.androidmaiden.presentation.ui.screens.settings.appearance.ChatDeveloperSettingsGroup
+import com.example.androidmaiden.presentation.ui.screens.settings.appearance.ChatPersonalizationSettingsGroup
 import com.example.androidmaiden.presentation.ui.screens.settings.llm.AdvancedLlmSettingsUiState
 import com.example.androidmaiden.presentation.ui.screens.settings.llm.AdvancedLlmSettingsViewModel
 import com.example.androidmaiden.presentation.ui.screens.settings.llm.rememberAdvancedLlmSettingsViewModel
@@ -25,6 +27,7 @@ enum class SettingsSection(val titleResId: String, val icon: ImageVector) {
     NETWORK("settings_network_title", Icons.Default.NetworkCheck),
     LLM("settings_llm_title", Icons.Default.SmartToy),
     NOTIFICATIONS("settings_notifications_title", Icons.Default.Notifications),
+    DEVELOPER("settings_developer_title", Icons.Default.BugReport),
     ABOUT("settings_about_title", Icons.Default.Info)
 }
 
@@ -65,6 +68,8 @@ fun SettingsScreen(
     val apiKey by settingsViewModel.apiKey.collectAsState()
     val localLlmAddress by settingsViewModel.localLlmAddress.collectAsState()
     val useMatureMarkdown by settingsViewModel.useMatureMarkdown.collectAsState()
+    val chatDisplay by settingsViewModel.chatDisplaySettings.collectAsState()
+    val chatDeveloperMode by settingsViewModel.chatDeveloperMode.collectAsState()
 
     val networkUiState by advancedLlmViewModel.uiState.collectAsState()
     
@@ -95,7 +100,22 @@ fun SettingsScreen(
         checkOnlineConnection = advancedLlmViewModel::checkOnlineConnection,
         checkLocalLlmConnection = advancedLlmViewModel::checkLocalLlmConnection,
         onNavigateToAdvancedLlmSettings = onNavigateToAdvancedLlmSettings,
-        onNavigateToControlAppearance = onNavigateToControlAppearance
+        onNavigateToControlAppearance = onNavigateToControlAppearance,
+        chatDisplayContent = {
+            ChatPersonalizationSettingsGroup(
+                settings = chatDisplay,
+                onViewChange = settingsViewModel::setChatViewMode,
+                onReadingStyleChange = settingsViewModel::setChatReadingStyle,
+                onBackgroundChange = settingsViewModel::setChatBackground,
+                onRichMarkdownChange = settingsViewModel::setUseMatureMarkdown
+            )
+        },
+        developerContent = {
+            ChatDeveloperSettingsGroup(
+                enabled = chatDeveloperMode,
+                onEnabledChange = settingsViewModel::setChatDeveloperMode
+            )
+        }
     )
 }
 

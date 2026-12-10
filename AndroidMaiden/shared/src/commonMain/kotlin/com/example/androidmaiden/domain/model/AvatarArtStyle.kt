@@ -2,6 +2,7 @@ package com.example.androidmaiden.domain.model
 
 enum class AvatarArtStyle(val preferenceId: String) {
     PIXEL_ART("pixel_art"),
+    ILLUSTRATION("illustration_2d"),
     DETAILED_25D("detailed_25d"),
     DETAILED_SVG("detailed_svg");
 

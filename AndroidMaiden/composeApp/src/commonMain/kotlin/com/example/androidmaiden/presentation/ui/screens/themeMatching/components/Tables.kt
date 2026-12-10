@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.androidmaiden.presentation.ui.features.character.layeredWaveLabel
 import com.example.androidmaiden.domain.model.AvatarArtStyle
 import com.example.androidmaiden.domain.character.ActionId
 import com.example.androidmaiden.domain.character.BoundAction
@@ -43,7 +44,7 @@ fun AnimationConfigTable(
     actions: List<BoundAction>,
     artStyle: AvatarArtStyle = AvatarArtStyle.PIXEL_ART
 ) {
-    val showFrameCount = artStyle == AvatarArtStyle.PIXEL_ART
+    val showFrameCount = !artStyle.usesIllustrationRig
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -92,7 +93,7 @@ fun AnimationConfigTable(
                         Spacer(Modifier.width(4.dp))
                     }
                     Text(
-                        text = action.variant.label,
+                        text = layeredWaveLabel(action) ?: action.variant.label,
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
                         color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
@@ -102,8 +103,12 @@ fun AnimationConfigTable(
                 val timing = action.binding.timing
                 TableCell("${timing.enterMs} / ${timing.loopMs} / ${timing.exitMs}", Modifier.weight(2f))
                 if (showFrameCount) {
-                    val atlas = (action.binding as? RendererBinding.PixelAtlas)?.atlas
-                    TableCell(atlas?.let { PixelArtClips[it].frameCount.toString() } ?: "—", Modifier.weight(0.65f))
+                    val frames = when (val binding = action.binding) {
+                        is RendererBinding.PixelAtlas -> PixelArtClips[binding.atlas].frameCount
+                        is RendererBinding.IllustrationFrames -> binding.timeline.frameCount
+                        else -> null
+                    }
+                    TableCell(frames?.toString() ?: "—", Modifier.weight(0.65f))
                 }
             }
         }

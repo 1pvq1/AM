@@ -1,6 +1,5 @@
 package com.example.androidmaiden.presentation.ui.screens.interaction
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -18,29 +17,53 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Checklist
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Summarize
+import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import com.example.androidmaiden.data.local.ChatSession
+import com.example.androidmaiden.data.local.ChatFolder
+import com.example.androidmaiden.domain.model.ButtonDisplayStyle
 import com.example.androidmaiden.platform.stringResource
+import com.example.androidmaiden.presentation.ui.components.AdaptiveActionButton
 import com.example.androidmaiden.presentation.ui.theme.AppTheme
+import com.example.androidmaiden.presentation.ui.theme.core.*
 import org.jetbrains.compose.ui.tooling.preview.Preview
 
 /**
@@ -54,57 +77,228 @@ fun ChatHistoryDrawerContent(
     onCreateNewSession: () -> Unit,
     onDeleteSession: (ChatSession) -> Unit,
     onRenameSession: (ChatSession) -> Unit = {},
-    onPinSession: (ChatSession) -> Unit = {}
+    onPinSession: (ChatSession) -> Unit = {},
+    onClose: (() -> Unit)? = null,
+    closeButtonModifier: Modifier = Modifier
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp)
-    ) {
-        Text(
-            text = stringResource(id = "character_interaction"),
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(bottom = 16.dp)
-        )
-
-        Button(
-            onClick = onCreateNewSession,
-            modifier = Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.medium
-        ) {
-            Icon(Icons.Default.Add, contentDescription = null)
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(stringResource(id = "new_chat"))
+    val workspace = LocalChatWorkspace.current
+    val folders = workspace?.folders?.collectAsState()?.value.orEmpty()
+    var filter by rememberSaveable { mutableStateOf("all") }
+    var query by rememberSaveable { mutableStateOf("") }
+    var selected by remember { mutableStateOf(setOf<String>()) }
+    var selecting by remember { mutableStateOf(false) }
+    var filterMenu by remember { mutableStateOf(false) }
+    var moveMenu by remember { mutableStateOf(false) }
+    var rename by remember { mutableStateOf<ChatSession?>(null) }
+    var delete by remember { mutableStateOf<ChatSession?>(null) }
+    var folderEditor by remember { mutableStateOf<ChatFolder?>(null) }
+    var folderToDelete by remember { mutableStateOf<ChatFolder?>(null) }
+    val folder = folders.firstOrNull { it.id == filter }
+    LaunchedEffect(folders, filter) {
+        if (folder == null && filter !in listOf("all", "uncategorized", "archived")) filter = "uncategorized"
+    }
+    val visible = allSessions.filter { session ->
+        session.title.contains(query.trim(), ignoreCase = true) && when (filter) {
+            "all" -> !session.archived
+            "archived" -> session.archived
+            "uncategorized" -> !session.archived && session.folderId == null
+            else -> !session.archived && session.folderId == filter
         }
+    }
 
-        Spacer(modifier = Modifier.height(16.dp))
-
-        if (allSessions.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = stringResource(id = "no_sessions"),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+    val colors = MaterialTheme.colorScheme
+    val buttonStyle = LocalButtonDisplayStyle.current
+    Column(Modifier.fillMaxSize().padding(ChatSpacing.medium)) {
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = ChatSpacing.small),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                stringResource(id = "chat_open_history"),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            AdaptiveActionButton(
+                Icons.Default.Add, stringResource("new_chat"), onClick = onCreateNewSession, prominent = true
+            )
+            if (onClose != null) {
+                AdaptiveActionButton(
+                    Icons.Default.Close, stringResource(id = "chat_action_close"), onClick = onClose,
+                    tooltip = stringResource(id = "chat_close_history"), modifier = closeButtonModifier
                 )
             }
-        } else {
-            LazyColumn(modifier = Modifier.weight(1f)) {
-                items(allSessions) { session ->
-                    SessionItem(
-                        session = session,
-                        isSelected = session.id == selectedSessionId,
-                        onSelect = { onSessionSelect(session) },
-                        onDelete = { onDeleteSession(session) },
-                        onRename = { onRenameSession(session) },
-                        onPin = { onPinSession(session) }
+        }
+
+        if (workspace != null) {
+            val allLabel = stringResource("chat_history_all")
+            val uncategorizedLabel = stringResource("chat_history_uncategorized")
+            val archivedLabel = stringResource("chat_history_archived")
+            val filterLabel = folder?.name ?: when (filter) {
+                "uncategorized" -> uncategorizedLabel
+                "archived" -> archivedLabel
+                else -> allLabel
+            }
+            OutlinedTextField(
+                query, { query = it }, modifier = Modifier.fillMaxWidth(),
+                label = { Text(stringResource("chat_history_search")) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                textStyle = MaterialTheme.typography.bodyMedium,
+                singleLine = true,
+                shape = MaterialTheme.shapes.medium
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        AdaptiveActionButton(
+                            Icons.Default.FilterList, filterLabel, onClick = { filterMenu = true },
+                            tooltip = stringResource("chat_filter_folders")
+                        )
+                        if (buttonStyle == ButtonDisplayStyle.ICON_ONLY) {
+                            Text(filterLabel, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    DropdownMenu(filterMenu, onDismissRequest = { filterMenu = false }) {
+                        val filters = listOf("all" to allLabel, "uncategorized" to uncategorizedLabel, "archived" to archivedLabel)
+                        (filters + folders.map { it.id to it.name }).forEach { (id, label) ->
+                            DropdownMenuItem(text = { Text(label) }, onClick = {
+                                filter = id
+                                selected = emptySet()
+                                filterMenu = false
+                            })
+                        }
+                        DropdownMenuItem(text = { Text("New folder") }, onClick = {
+                            folderEditor = ChatFolder("", "")
+                            filterMenu = false
+                        })
+                        if (folder != null) {
+                            DropdownMenuItem(text = { Text("Rename folder") }, onClick = {
+                                folderEditor = folder
+                                filterMenu = false
+                            })
+                            DropdownMenuItem(text = { Text("Delete folder") }, onClick = {
+                                folderToDelete = folder
+                                filterMenu = false
+                            })
+                        }
+                    }
+                }
+                AdaptiveActionButton(
+                    if (selecting) Icons.Default.Check else Icons.Default.Checklist,
+                    stringResource(id = if (selecting) "chat_action_done" else "chat_action_select"),
+                    tooltip = stringResource(id = if (selecting) "chat_stop_selecting" else "chat_select_chats"),
+                    onClick = { selecting = !selecting; selected = emptySet() }
+                )
+            }
+            if (selected.isNotEmpty()) {
+                Row {
+                    Box {
+                        AdaptiveActionButton(
+                            Icons.AutoMirrored.Filled.DriveFileMove, stringResource(id = "chat_action_move"),
+                            tooltip = stringResource(id = "chat_move_chats"), onClick = { moveMenu = true }
+                        )
+                        DropdownMenu(moveMenu, onDismissRequest = { moveMenu = false }) {
+                            listOf(ChatFolder("", uncategorizedLabel)).plus(folders).forEach {
+                                DropdownMenuItem(text = { Text(it.name) }, onClick = {
+                                    workspace.moveChats(selected.toList(), it.id.ifBlank { null })
+                                    selected = emptySet()
+                                    moveMenu = false
+                                })
+                            }
+                        }
+                    }
+                    val restoring = filter == "archived"
+                    AdaptiveActionButton(
+                        if (restoring) Icons.Default.Unarchive else Icons.Default.Archive,
+                        stringResource(id = if (restoring) "chat_action_restore" else "chat_action_archive"),
+                        tooltip = stringResource(id = if (restoring) "chat_restore_chats" else "chat_archive_chats"),
+                        onClick = { workspace.archiveChats(selected.toList(), !restoring); selected = emptySet() }
                     )
                 }
             }
         }
+
+        Spacer(modifier = Modifier.height(ChatSpacing.small))
+        if (visible.isEmpty()) {
+            Text(stringResource("no_sessions"), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = ChatSpacing.tiny))
+        } else {
+            LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(ChatSpacing.tiny)) {
+                items(visible, key = { it.id }) { session ->
+                    val toggle = {
+                        selected = if (session.id in selected) selected - session.id else selected + session.id
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (selecting) Checkbox(session.id in selected, onCheckedChange = { toggle() })
+                        Box(Modifier.weight(1f)) {
+                            SessionItem(
+                                session = session,
+                                isSelected = session.id == selectedSessionId,
+                                onSelect = { if (selecting) toggle() else onSessionSelect(session) },
+                                onDelete = { delete = session },
+                                onRename = { if (workspace == null) onRenameSession(session) else rename = session },
+                                onPin = { onPinSession(session) },
+                                onSummarize = workspace?.let { { it.resummarize(session.id) } },
+                                canSummarize = workspace?.let {
+                                    it.providerIssue == null && !it.isSending && it.summarizingSession == null &&
+                                        session.activeMessageId != null
+                                } == true,
+                                onArchive = workspace?.let { { it.archiveChats(listOf(session.id), !session.archived) } }
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
+    rename?.let { chat ->
+        ChatNameDialog("Rename chat", chat.title, { rename = null }) { workspace?.renameSession(chat, it) }
+    }
+    delete?.let { chat ->
+        AlertDialog(
+            onDismissRequest = { delete = null }, title = { Text("Delete chat?") },
+            text = { Text("This removes the conversation and its saved versions.") },
+            confirmButton = { AdaptiveActionButton(Icons.Default.DeleteOutline, stringResource("delete_session"), onClick = {
+                delete = null
+                onDeleteSession(chat)
+            }) },
+            dismissButton = { AdaptiveActionButton(Icons.Default.Close, stringResource("chat_action_cancel"), onClick = { delete = null }) }
+        )
+    }
+    folderEditor?.let { entry ->
+        ChatNameDialog(if (entry.id.isBlank()) "New folder" else "Rename folder", entry.name, { folderEditor = null }) {
+            workspace?.saveFolder(entry.id.ifBlank { null }, it)
+        }
+    }
+    folderToDelete?.let { entry ->
+        AlertDialog(
+            onDismissRequest = { folderToDelete = null }, title = { Text("Delete folder?") },
+            text = { Text("Its chats will move to Uncategorized.") },
+            confirmButton = {
+                AdaptiveActionButton(Icons.Default.DeleteOutline, stringResource("chat_delete_folder"), onClick = {
+                    workspace?.deleteFolder(entry.id)
+                    folderToDelete = null
+                })
+            },
+            dismissButton = { AdaptiveActionButton(Icons.Default.Close, stringResource("chat_action_cancel"), onClick = { folderToDelete = null }) }
+        )
+    }
+}
+
+@Composable
+private fun ChatNameDialog(label: String, initial: String, close: () -> Unit, save: (String) -> Unit) {
+    var name by remember(initial) { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = close, title = { Text(label) },
+        text = { OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true) },
+        confirmButton = {
+            AdaptiveActionButton(Icons.Default.Check, stringResource("chat_save_name"), enabled = name.isNotBlank(), prominent = true,
+                onClick = { save(name.trim()); close() })
+        },
+        dismissButton = { AdaptiveActionButton(Icons.Default.Close, stringResource("chat_action_cancel"), onClick = close) }
+    )
 }
 
 
@@ -116,98 +310,97 @@ private fun SessionItem(
     onSelect: () -> Unit,
     onDelete: () -> Unit,
     onRename: () -> Unit,
-    onPin: () -> Unit
+    onPin: () -> Unit,
+    onSummarize: (() -> Unit)? = null,
+    canSummarize: Boolean = true,
+    onArchive: (() -> Unit)? = null
 ) {
-    var isActionsExpanded by remember { mutableStateOf(false) }
+    var showActions by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .semantics { selected = isSelected }
             .combinedClickable(
                 onClick = onSelect,
-                onLongClick = { isActionsExpanded = !isActionsExpanded }
+                onLongClick = { showActions = true }
             ),
-        shape = MaterialTheme.shapes.small,
-        color = if (isSelected)
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
-        else
-            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        border = if (isSelected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary) else null
+        shape = MaterialTheme.shapes.medium,
+        color = if (isSelected) colors.primaryContainer.copy(alpha = ChatOpacity.selected) else Color.Transparent,
+        contentColor = colors.onSurface,
+        border = if (isSelected) BorderStroke(ChatSpacing.hairline, colors.chatOutline) else null
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.padding(start = ChatSpacing.medium, end = ChatSpacing.tiny)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
                     Icons.Default.ChatBubbleOutline,
                     contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                    tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    modifier = Modifier.size(ChatLayout.iconSize),
+                    tint = if (isSelected) colors.primary else colors.onSurfaceVariant
                 )
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(ChatSpacing.small))
                 Text(
-                    text = session.title,
+                    text = session.title.ifBlank { stringResource(id = "new_chat") },
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
-                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                    overflow = TextOverflow.Ellipsis
                 )
 
+                if (session.titleLocked) {
+                    Icon(Icons.Default.Lock, contentDescription = stringResource("chat_history_title_locked"),
+                        modifier = Modifier.size(ChatSpacing.large), tint = colors.onSurfaceVariant)
+                }
                 if (session.isPinned) {
                     Icon(
                         Icons.Default.PushPin,
                         contentDescription = "Pinned",
-                        modifier = Modifier.size(24.dp).padding(horizontal = 4.dp),
-                        tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                        modifier = Modifier.size(ChatLayout.iconSize).padding(horizontal = ChatSpacing.tiny),
+                        tint = colors.primary
                     )
                 }
 
-                if (isSelected) {
-                    IconButton(
-                        onClick = { isActionsExpanded = !isActionsExpanded },
-                        modifier = Modifier.size(24.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.MoreVert,
-                            contentDescription = "Actions",
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.primary
+                if (isSelected || onArchive != null) {
+                    Box {
+                        AdaptiveActionButton(
+                            Icons.Default.MoreVert, stringResource(id = "chat_action_options"),
+                            tooltip = stringResource(id = "chat_session_actions"),
+                            onClick = { showActions = true }
                         )
-                    }
-                }
-            }
-
-            AnimatedVisibility(visible = isActionsExpanded) {
-                Row(
-                    modifier = Modifier
-                        .padding(top = 8.dp)
-                        .fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = onRename, modifier = Modifier.size(32.dp)) {
-                        Icon(
-                            Icons.Default.Edit,
-                            contentDescription = "Rename",
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    IconButton(onClick = onPin, modifier = Modifier.size(32.dp)) {
-                        Icon(
-                            Icons.Default.PushPin,
-                            contentDescription = "Pin",
-                            modifier = Modifier.size(18.dp),
-                            tint = if (session.isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
-                        Icon(
-                            Icons.Default.DeleteOutline,
-                            contentDescription = stringResource(id = "delete_session"),
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.error
-                        )
+                        DropdownMenu(expanded = showActions, onDismissRequest = { showActions = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Rename") },
+                                leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                                onClick = { showActions = false; onRename() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (session.isPinned) "Unpin" else "Pin") },
+                                leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) },
+                                onClick = { showActions = false; onPin() }
+                            )
+                            if (onSummarize != null) DropdownMenuItem(
+                                text = { Text("Re-summarize title") },
+                                leadingIcon = { Icon(Icons.Default.Summarize, contentDescription = null) },
+                                enabled = canSummarize,
+                                onClick = { showActions = false; onSummarize() }
+                            )
+                            if (onArchive != null) DropdownMenuItem(
+                                text = { Text(stringResource(id = if (session.archived) "chat_action_restore" else "chat_action_archive")) },
+                                leadingIcon = {
+                                    Icon(if (session.archived) Icons.Default.Unarchive else Icons.Default.Archive, contentDescription = null)
+                                },
+                                onClick = { showActions = false; onArchive() }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(id = "delete_session")) },
+                                leadingIcon = { Icon(Icons.Default.DeleteOutline, contentDescription = null) },
+                                onClick = { showActions = false; onDelete() }
+                            )
+                        }
                     }
                 }
             }

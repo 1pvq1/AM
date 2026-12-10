@@ -3,6 +3,7 @@ package com.example.androidmaiden.presentation.ui.features.character
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.dp
+import com.example.androidmaiden.domain.character.LayeredPose
 import com.example.androidmaiden.domain.model.AvatarGaze
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -32,18 +33,19 @@ class DetailedAvatarTest {
 
     @Test
     fun waveReturnsToRestAndArticulatesTheWristDuringTheHold() {
-        val first = detailedWavePose(0f)
-        val last = detailedWavePose(1f)
-        assertEquals(0f, first.blend)
-        assertEquals(first, last)
-        val palmOut = detailedWavePose(0.3225f)
-        val palmIn = detailedWavePose(0.4475f)
-        assertEquals(1f, palmOut.blend)
-        assertEquals(1f, palmIn.blend)
-        assertTrue(first.forearmLength < palmOut.forearmLength)
-        assertTrue(palmOut.wristAngle > 12f)
-        assertTrue(palmIn.wristAngle < -12f)
-        assertTrue(palmOut.elbowAngle > palmIn.elbowAngle)
+        for (arm in WaveArm.entries) {
+            val rest = WaveMotion(LayeredPose.WAVE_BOTH, 0f, 0f).armPose(arm)
+            val out = WaveMotion(LayeredPose.WAVE_BOTH, 1f, 0.8f).armPose(arm)
+            val inward = WaveMotion(LayeredPose.WAVE_BOTH, 1f, -0.8f).armPose(arm)
+            assertEquals(arm.elbow, rest.elbow)
+            assertEquals(0f, rest.wristAngle, 0.001f)
+            assertTrue(out.wristAngle * arm.side > 9f)
+            assertTrue(inward.wristAngle * arm.side < -9f)
+            assertTrue(out.forearmAngle != inward.forearmAngle)
+            assertEquals(out.forearmLength, inward.forearmLength)
+        }
+        assertEquals(0f, WaveMotion(LayeredPose.WAVE_RIGHT, 1f, 0.8f).armPose(WaveArm.LEFT).lift)
+        assertEquals(0f, WaveMotion(LayeredPose.WAVE, 1f, 0.8f).armPose(WaveArm.RIGHT).lift)
     }
 
     @Test

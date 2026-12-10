@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="avatar_wave_left_hand">Приветствие левой рукой</string>
+    <string name="avatar_wave_right_hand">Приветствие правой рукой</string>
+    <string name="avatar_wave_both_hands">Приветствие обеими руками</string>
+</resources>

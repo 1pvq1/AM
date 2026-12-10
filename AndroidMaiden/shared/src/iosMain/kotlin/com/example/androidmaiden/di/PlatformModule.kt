@@ -3,6 +3,7 @@ package com.example.androidmaiden.di
 import androidx.room.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.example.androidmaiden.data.local.AppDatabase
+import com.example.androidmaiden.data.local.chatMigration8To9
 import com.example.androidmaiden.data.local.todoMigration6To7
 import com.example.androidmaiden.data.local.todoMigration7To8
 import com.example.androidmaiden.platform.createDataStore
@@ -13,7 +14,7 @@ val platformModule = module {
     single { createDataStore() }
     single {
         Room.databaseBuilder<AppDatabase>(name = "${documentsDirectory()}/app_database.db")
-            .addMigrations(AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_5_6, todoMigration6To7, todoMigration7To8)
+            .addMigrations(AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_5_6, todoMigration6To7, todoMigration7To8, chatMigration8To9)
             .setDriver(BundledSQLiteDriver())
             .build()
     }

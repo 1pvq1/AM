@@ -3,66 +3,75 @@ package com.example.androidmaiden.data.repository
 import com.example.androidmaiden.core.experimental.time.TimeProvider
 import com.example.androidmaiden.data.local.*
 import com.example.androidmaiden.domain.model.*
-import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
-/**
- * Repository for managing chat history and sessions.
- */
-class ChatRepository(
-    private val chatDao: ChatDao,
-    private val timeProvider: TimeProvider
-) {
+class ChatRepository(private val dao: ChatDao, private val clock: TimeProvider) {
+    fun getAllSessions() = dao.getAllSessions().distinctUntilChanged()
+    fun observeFolders() = dao.observeFolders().distinctUntilChanged()
+    fun observeMessages(sessionId: String, limit: Int) = dao.observePath(sessionId, null, limit)
+        .map { rows -> rows.asReversed().map(ChatMessageEntity::toDomain) }.distinctUntilChanged()
 
-    /**
-     * Returns a stream of all chat sessions.
-     */
-    fun getAllSessions(): Flow<List<ChatSession>> = chatDao.getAllSessions()
+    suspend fun olderMessages(sessionId: String, firstId: Long, limit: Int): List<ChatMessage> =
+        dao.readPath(sessionId, firstId, limit).asReversed().map(ChatMessageEntity::toDomain)
 
-    /**
-     * Returns a stream of messages for a specific session.
-     */
-    fun getMessagesForSession(sessionId: String): Flow<List<ChatMessage>> {
-        return chatDao.getMessagesForSession(sessionId).map { entities ->
-            entities.map { it.toDomain() }
-        }
+    suspend fun session(id: String) = dao.getSessionById(id)
+    suspend fun draft(id: String) = dao.getDraft(id)
+    suspend fun saveDraft(draft: ChatDraft, image: ChatImage? = null): ChatDraft {
+        val attachment = image?.let { ChatAttachment(sessionId = draft.sessionId, name = it.name, mimeType = it.mimeType, bytes = it.bytes) }
+        return dao.saveDraft(draft, clock.nowMillis(), attachment)
     }
 
-    /**
-     * Saves a new message to the local database.
-     */
-    suspend fun saveMessage(sessionId: String, message: String, sender: Sender) {
-        val entity = ChatMessageEntity(
-            sessionId = sessionId,
-            message = message,
-            sender = if (sender == Sender.USER) "USER" else "CHARACTER",
-            timestamp = timeProvider.nowMillis()
+    suspend fun startAttempt(draft: ChatDraft, editId: Long? = null, replyTo: Long? = null) =
+        dao.startAttempt(
+            draft.sessionId, draft.text, shortChatTitle(draft.text), clock.nowMillis(),
+            draft.revision.takeIf { editId == null && replyTo == null }, editId, replyTo,
+            draft.attachmentId.takeIf { editId == null && replyTo == null }
         )
-        chatDao.saveMessageAndRefreshSession(entity)
+
+    suspend fun contextBefore(prompt: ChatMessageEntity): List<ChatMessageEntity> {
+        val parent = prompt.parentMessageId ?: return emptyList()
+        return dao.readPath(prompt.sessionId, parent, Int.MAX_VALUE, stopAtBoundary = true)
+            .takeWhile { it.sender != Sender.CONTEXT_BOUNDARY.name }
+            .filter { it.message.isNotBlank() || it.attachmentId != null }
+            .asReversed()
     }
 
-    /**
-     * Deletes a chat session and all its messages.
-     */
-    suspend fun deleteSession(sessionId: String) {
-        chatDao.deleteSession(sessionId)
-    }
+    suspend fun image(row: ChatMessageEntity) = row.attachmentId?.let { attachment(row.sessionId, it) }
+    suspend fun attachment(sessionId: String, id: Long) =
+        dao.getAttachment(sessionId, id)?.let { ChatImage(it.name, it.mimeType, it.bytes) }
 
-    /**
-     * Renames a chat session.
-     */
-    suspend fun renameSession(sessionId: String, newTitle: String) {
-        chatDao.getSessionById(sessionId)?.let {
-            chatDao.upsertSession(it.copy(title = newTitle))
-        }
-    }
+    suspend fun finish(sessionId: String, id: Long, text: String, status: ReplyStatus) =
+        dao.finishAttempt(sessionId, id, text, status.name)
 
-    /**
-     * Pins or unpins a chat session.
-     */
-    suspend fun togglePinSession(sessionId: String) {
-        chatDao.getSessionById(sessionId)?.let {
-            chatDao.upsertSession(it.copy(isPinned = !it.isPinned))
-        }
+    suspend fun recover() = dao.interruptUnfinishedAttempts()
+    suspend fun deleteSession(id: String) = dao.deleteSession(id)
+    suspend fun renameSession(id: String, title: String) = dao.renameChat(id, title)
+    suspend fun togglePinSession(id: String) = dao.togglePin(id)
+    suspend fun saveFolder(folder: ChatFolder) = dao.saveFolder(folder)
+    suspend fun deleteFolder(id: String) = dao.deleteFolder(id)
+    suspend fun moveChats(ids: List<String>, folder: String?) = dao.moveChats(ids, folder)
+    suspend fun archiveChats(ids: List<String>, archived: Boolean) = dao.archiveChats(ids, archived)
+    suspend fun startContext(id: String) = dao.startContext(id, clock.nowMillis())
+
+    suspend fun versions(sessionId: String, message: ChatMessage) =
+        dao.getVersions(sessionId, message.parentId, message.sender.name).map(ChatMessageEntity::toDomain)
+
+    suspend fun chooseVersion(id: String, messageId: Long) = dao.chooseVersion(id, messageId)
+
+    suspend fun recentTitleContext(session: ChatSession): String =
+        session.activeMessageId?.let { leaf ->
+            dao.readPath(session.id, leaf, 6).asReversed()
+                .joinToString("\n") { it.message.take(500) }.trim()
+        }.orEmpty()
+
+    suspend fun applySummary(session: ChatSession, title: String) {
+        session.activeMessageId?.let { dao.applySummary(session.id, title, session.titleRevision, it) }
     }
+}
+
+fun shortChatTitle(text: String): String {
+    val words = text.trim().trim('"', '\'', '“', '”').split(Regex("\\s+")).take(6).joinToString(" ")
+    val limit = if (words.any { it in '\u3400'..'\u9fff' || it in '\u3040'..'\u30ff' }) 16 else 60
+    return words.take(limit).trimEnd { it.isHighSurrogate() || it.isWhitespace() || it in ".,!?，。！？\"”" }
 }

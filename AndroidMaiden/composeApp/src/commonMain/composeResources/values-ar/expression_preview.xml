@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="expression_preview_picker">التعبير</string>
+    <string name="expression_preview_original">الأصلي</string>
+    <string name="expression_preview_gentle_smile">ابتسامة هادئة</string>
+    <string name="expression_preview_curiosity">فضول</string>
+    <string name="expression_preview_sleepy">نعاس</string>
+    <string name="expression_preview_pout">عبوس</string>
+    <string name="expression_preview_sparkle">لمعة العينين</string>
+    <string name="expression_preview_surprise">دهشة</string>
+    <string name="expression_preview_unavailable">تعذر تحميل رسم التعبير</string>
+</resources>
