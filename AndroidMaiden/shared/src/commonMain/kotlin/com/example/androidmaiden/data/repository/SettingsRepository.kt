@@ -3,6 +3,7 @@ package com.example.androidmaiden.data.repository
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
 import com.example.androidmaiden.domain.model.*
+import com.example.androidmaiden.domain.service.SYSTEM_SPEECH_ENGINE
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -15,6 +16,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
 
     private object Keys {
         val LAST_CHAT_SESSION = stringPreferencesKey("last_chat_session")
+        val CHAT_SPEECH_ENGINE = stringPreferencesKey("chat_speech_engine")
         val CHAT_DEVELOPER_MODE = booleanPreferencesKey("chat_developer_mode")
         val ANCHORED_CHAT = booleanPreferencesKey("anchored_chat")
         val CHAT_VIEW_MODE = stringPreferencesKey("chat_view_mode")
@@ -57,6 +59,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     }
 
     val lastChatSession = dataStore.data.map { it[Keys.LAST_CHAT_SESSION] }
+    val chatSpeechEngine = dataStore.data.map { it[Keys.CHAT_SPEECH_ENGINE] ?: SYSTEM_SPEECH_ENGINE }.distinctUntilChanged()
     val chatDeveloperMode = dataStore.data.map { it[Keys.CHAT_DEVELOPER_MODE] ?: false }
     val chatDisplaySettings: Flow<ChatDisplaySettings> = dataStore.data.map { preferences ->
         ChatDisplaySettings(
@@ -70,6 +73,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     }.distinctUntilChanged()
 
     suspend fun saveLastChatSession(id: String) = dataStore.edit { it[Keys.LAST_CHAT_SESSION] = id }
+    suspend fun saveChatSpeechEngine(id: String) = dataStore.edit { it[Keys.CHAT_SPEECH_ENGINE] = id }
     suspend fun saveChatDeveloperMode(enabled: Boolean) = dataStore.edit { it[Keys.CHAT_DEVELOPER_MODE] = enabled }
     suspend fun saveAnchoredChat(enabled: Boolean) = dataStore.edit { it[Keys.ANCHORED_CHAT] = enabled }
     suspend fun saveChatViewMode(mode: ChatViewMode) = dataStore.edit { it[Keys.CHAT_VIEW_MODE] = mode.name }

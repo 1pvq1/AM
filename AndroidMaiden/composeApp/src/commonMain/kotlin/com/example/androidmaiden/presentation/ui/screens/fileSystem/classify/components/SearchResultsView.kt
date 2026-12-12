@@ -1,5 +1,7 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.components
 
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.LocalStageFile
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -33,6 +35,7 @@ fun SearchResultsView(
     results: List<FileItem>,
     onFileClick: (FileItem) -> Unit
 ) {
+    val stage = LocalStageFile.current
     if (results.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text("No results found", color = MaterialTheme.colorScheme.outline)
@@ -49,6 +52,9 @@ fun SearchResultsView(
                             contentDescription = null
                         )
                     },
+                    trailingContent = if (stage != null && !file.isDirectory) {
+                        { TextButton(onClick = { stage(file.path) }) { Text("Stage") } }
+                    } else null,
                     modifier = Modifier.fillMaxWidth().clickable { onFileClick(file) }
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))

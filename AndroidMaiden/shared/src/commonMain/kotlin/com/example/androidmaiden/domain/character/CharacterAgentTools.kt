@@ -118,24 +118,32 @@ class CharacterToolSession(
 
     suspend fun dispatch(call: CharacterToolCall): CharacterToolResult = lock.withLock {
         results[call.id]?.let { return it }
-        val outcome = resolve(call)
-        if (outcome == CharacterToolStatus.ACCEPTED) accepted = true
+        val outcome = when {
+            call.id.isBlank() -> CharacterToolStatus.INVALID
+            call.name != PERFORM_ACTION -> CharacterToolStatus.UNSUPPORTED
+            else -> CharacterAgentTools.decode(call)?.let { resolve(it) } ?: CharacterToolStatus.INVALID
+        }
         CharacterToolResult(outcome).also { results[call.id] = it }
     }
 
-    private suspend fun resolve(call: CharacterToolCall): CharacterToolStatus {
+    internal suspend fun dispatchCue(intent: CharacterIntent): CharacterToolResult = lock.withLock {
+        val emotion = if (intent == CharacterIntent.GREET || intent == CharacterIntent.WAVE) EmotionTag.WARM
+            else EmotionTag.NEUTRAL
+        CharacterToolResult(resolve(CharacterTool.PerformCharacterAction(intent, emotion, 1f)))
+    }
+
+    private suspend fun resolve(tool: CharacterTool.PerformCharacterAction): CharacterToolStatus {
         val backend = activeBackend() ?: return CharacterToolStatus.INACTIVE
-        if (call.id.isBlank()) return CharacterToolStatus.INVALID
-        if (call.name != PERFORM_ACTION) return CharacterToolStatus.UNSUPPORTED
-        val tool = CharacterAgentTools.decode(call) ?: return CharacterToolStatus.INVALID
         if (tool.intent !in offeredIntents) return CharacterToolStatus.UNSUPPORTED
         if (accepted) return CharacterToolStatus.TURN_LIMIT
-        return when (controller.submit(CharacterInput.Agent(backend, tool.intent.tag, tool.emotionTag, tool.intensity))) {
+        val outcome = when (controller.submit(CharacterInput.Agent(backend, tool.intent.tag, tool.emotionTag, tool.intensity))) {
             CharacterInputResult.ACCEPTED -> CharacterToolStatus.ACCEPTED
             CharacterInputResult.BUSY -> CharacterToolStatus.BUSY
             CharacterInputResult.UNSUPPORTED -> CharacterToolStatus.UNSUPPORTED
             CharacterInputResult.INVALID -> CharacterToolStatus.INVALID
             CharacterInputResult.INACTIVE -> CharacterToolStatus.INACTIVE
         }
+        if (outcome == CharacterToolStatus.ACCEPTED) accepted = true
+        return outcome
     }
 }

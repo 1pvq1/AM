@@ -2,9 +2,9 @@ package com.example.androidmaiden.presentation.ui.features.character
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.domain.character.LayeredPose
 import com.example.androidmaiden.domain.model.AvatarGaze
+import com.example.androidmaiden.domain.model.AvatarArtStyle
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -14,9 +14,9 @@ class DetailedAvatarTest {
     fun cameraFitsTheFigureAndKeepsTheFaceAndRaisedHandInFrame() {
         val stages = listOf(Size(260f, 360f), Size(740f, 360f), Size(360f, 740f))
         for (stage in stages) {
-            val fullBody = detailedAvatarCamera(stage, zoom = 0f, margin = 8f)
-            val midway = detailedAvatarCamera(stage, zoom = 0.5f, margin = 8f)
-            val waistUp = detailedAvatarCamera(stage, zoom = 1f, margin = 8f)
+            val fullBody = avatarCamera(AvatarArtStyle.DETAILED_25D, stage, zoom = 0f, margin = 8f)
+            val midway = avatarCamera(AvatarArtStyle.DETAILED_25D, stage, zoom = 0.25f, margin = 8f)
+            val waistUp = avatarCamera(AvatarArtStyle.DETAILED_25D, stage, zoom = 0.5f, margin = 8f)
             val shoes = Offset(263f, 995f)
             assertTrue(fullBody.viewport.contains(fullBody.project(shoes)))
             assertTrue(!waistUp.viewport.contains(waistUp.project(shoes)))
@@ -49,9 +49,27 @@ class DetailedAvatarTest {
     }
 
     @Test
-    fun gazeCoordinatesFollowTheEyeLineAtBothZoomEndpoints() {
-        for (zoom in listOf(0f, 1f)) {
-            val camera = detailedAvatarCamera(Size(520f, 210f), zoom, margin = 8f)
+    fun layeredChatCloseUpsKeepEyesInTheUpperHalfOfTheWindow() {
+        for (style in listOf(AvatarArtStyle.DETAILED_25D, AvatarArtStyle.DETAILED_SVG)) {
+            for (stage in listOf(Size(440f, 500f), Size(800f, 560f))) {
+                val fullBody = avatarCamera(style, stage, 0f, 8f, backdrop = true)
+                assertEquals(avatarCamera(style, stage, 0f, 8f), fullBody)
+                val eyes = Offset(270f, 154f)
+                for (zoom in listOf(0.5f, 0.75f, 1f)) {
+                    val camera = avatarCamera(style, stage, zoom, 8f, backdrop = true)
+                    val eyePosition = camera.project(eyes)
+                    assertTrue(eyePosition.y < stage.height * 0.45f)
+                    assertTrue(camera.viewport.contains(eyePosition))
+                    assertEquals(AvatarGaze.Center, detailedAvatarPointer(eyePosition, camera).normalized())
+                }
+            }
+        }
+    }
+
+    @Test
+    fun gazeCoordinatesFollowTheEyeLineThroughAllFramingTiers() {
+        for (zoom in listOf(0f, 0.25f, 0.5f, 0.75f, 1f)) {
+            val camera = avatarCamera(AvatarArtStyle.DETAILED_25D, Size(520f, 210f), zoom, margin = 8f)
             val eyePosition = camera.project(Offset(270f, 154f))
             assertEquals(AvatarGaze.Center, detailedAvatarPointer(eyePosition, camera).normalized())
             assertTrue(detailedAvatarPointer(eyePosition + Offset(30f, -10f), camera).normalized().x > 0f)
@@ -60,11 +78,24 @@ class DetailedAvatarTest {
     }
 
     @Test
-    fun zoomPanelReservesVerticalSpaceOnlyWhenTheSideIsTooNarrow() {
-        assertEquals(0.dp, avatarZoomBottomPadding(534.dp, 174.dp))
-        assertEquals(0.dp, avatarZoomBottomPadding(1000.dp, 660.dp))
-        assertTrue(avatarZoomBottomPadding(300.dp, 420.dp) > 0.dp)
+    fun framingFitsEachStyleAndInterpolatesBetweenPresets() {
+        for (style in AvatarArtStyle.entries) {
+            val (eye, foot) = when (style) {
+                AvatarArtStyle.PIXEL_ART -> Offset(150f, 176f) to Offset(146f, 418f)
+                AvatarArtStyle.ILLUSTRATION -> Offset(522f, 383f) to Offset(512f, 1431f)
+                else -> Offset(270f, 154f) to Offset(263f, 993f)
+            }
+            for (stage in listOf(Size(180f, 405f), Size(300f, 150f), Size(700f, 500f))) {
+                val cameras = listOf(0f, 0.25f, 0.5f, 0.75f, 1f).map { avatarCamera(style, stage, it, 8f) }
+                assertTrue(cameras.first().viewport.contains(cameras.first().project(foot)))
+                assertTrue(!cameras.last().viewport.contains(cameras.last().project(foot)))
+                assertTrue(cameras.zipWithNext().all { (a, b) -> a.scale < b.scale })
+                for (camera in cameras) {
+                    assertTrue(camera.viewport.contains(camera.project(eye)), "$style $stage $camera")
+                    assertEquals(stage.width / 2, camera.viewport.center.x, 0.001f)
+                    assertEquals(stage.height / 2, camera.viewport.center.y, 0.001f)
+                }
+            }
+        }
     }
-
-    private fun DetailedAvatarCamera.project(point: Offset) = origin + point * scale
 }

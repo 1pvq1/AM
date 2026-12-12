@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -22,6 +23,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.semantics.Role
@@ -40,13 +43,14 @@ import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.presentation.ui.components.AdaptiveActionButton
 import com.example.androidmaiden.presentation.ui.theme.core.*
 import com.example.androidmaiden.presentation.ui.markdown.MarkdownRenderer
+import com.example.androidmaiden.presentation.ui.markdown.components.LocalSpokenTextViewport
+import com.example.androidmaiden.presentation.ui.markdown.components.SpokenTextViewport
 import com.example.androidmaiden.presentation.ui.screens.interaction.LocalChatWorkspace
 import com.example.androidmaiden.presentation.ui.screens.interaction.surfaceColor
 import com.example.androidmaiden.presentation.ui.features.character.layeredWaveLabel
 import com.example.androidmaiden.presentation.ui.features.character.CharacterCanvas
 import com.example.androidmaiden.presentation.ui.features.character.AvatarZoomControl
-import com.example.androidmaiden.presentation.ui.features.character.SPRITE_HEIGHT
-import com.example.androidmaiden.presentation.ui.features.character.SPRITE_WIDTH
+import com.example.androidmaiden.presentation.ui.features.character.AvatarFramingState
 import com.example.androidmaiden.presentation.ui.features.character.labelId
 import org.jetbrains.compose.ui.tooling.preview.Preview
 import kotlinx.coroutines.launch
@@ -99,7 +103,8 @@ fun VirtualChatView(
     val displayedAction by remember(renderState) {
         derivedStateOf(structuralEqualityPolicy()) { renderState?.value?.body?.action ?: ActionId.Idle }
     }
-    var zoom by remember(sessionId) { mutableFloatStateOf(0f) }
+    val framing = remember(sessionId) { AvatarFramingState() }
+    val zoom = framing.cameraZoom()
     val colors = MaterialTheme.colorScheme
     val workspace = LocalChatWorkspace.current
     val display = workspace?.displaySettings?.collectAsState()?.value ?: ChatDisplaySettings()
@@ -113,6 +118,7 @@ fun VirtualChatView(
             director = animation,
             artStyle = artStyle,
             zoom = zoom,
+            backdrop = portraitBackdrop,
             modifier = bounds.clipToBounds()
                 .clickable(enabled = actions.isNotEmpty(), role = Role.Button, onClickLabel = tapLabel) {
                     scope.launch { animation?.submit(CharacterInput.Tap) }
@@ -126,13 +132,7 @@ fun VirtualChatView(
 
     val currentRenderer by rememberUpdatedState(renderAvatar)
     val avatar = remember { movableContentOf<Modifier> { currentRenderer(it) } }
-    val fittedAvatar = @Composable {
-        BoxWithConstraints(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
-            val aspect = SPRITE_WIDTH.toFloat() / SPRITE_HEIGHT
-            val spriteWidth = minOf(maxWidth, maxHeight * aspect)
-            avatar(Modifier.size(spriteWidth, spriteWidth / aspect))
-        }
-    }
+    val fittedAvatar = @Composable { avatar(Modifier.fillMaxSize()) }
 
     Box(
         modifier = modifier
@@ -156,9 +156,7 @@ fun VirtualChatView(
                                 animation?.submit(action?.let { CharacterInput.Select(it) } ?: CharacterInput.StopAction)
                             }
                         }
-                        if (artStyle.usesIllustrationRig) {
-                            AvatarZoomControl(zoom, { zoom = it }, showInMenu = true)
-                        }
+                        AvatarZoomControl(framing)
                     }
                 }
             },
@@ -172,6 +170,7 @@ fun VirtualChatView(
                 val latestReply = live?.text ?: saved?.message
                 val interrupted = saved?.takeIf { live == null && it.status == ReplyStatus.INTERRUPTED }
                 if (!latestReply.isNullOrBlank() || interrupted != null) key(sessionId, live?.id ?: saved?.id) {
+                    val speech = if (live == null && saved != null) readingReply(workspace, saved.id) else null
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         color = colors.chatPanel.copy(alpha = overlayAlpha),
@@ -181,21 +180,33 @@ fun VirtualChatView(
                     ) {
                         Column {
                             if (!latestReply.isNullOrBlank()) {
-                                Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
-                                    .padding(horizontal = ChatSpacing.large, vertical = ChatSpacing.medium)) {
-                                    MarkdownRenderer(
-                                        latestReply, isStreaming = live != null, richMarkdown = display.richMarkdown
-                                    )
+                                val replyScroll = rememberScrollState()
+                                val speechViewport = remember(replyScroll) { SpokenTextViewport { replyScroll.scrollBy(it) } }
+                                Box(
+                                    Modifier.weight(1f, fill = false).readAloudScroll(workspace?.readAloud)
+                                        .onGloballyPositioned { speechViewport.positioned(it.positionInRoot().y, it.size.height) }
+                                        .verticalScroll(replyScroll)
+                                        .padding(horizontal = ChatSpacing.large, vertical = ChatSpacing.medium)
+                                ) {
+                                    CompositionLocalProvider(LocalSpokenTextViewport provides speechViewport) {
+                                        MarkdownRenderer(
+                                            latestReply, isStreaming = live != null, richMarkdown = display.richMarkdown,
+                                            spokenSentence = speech?.sentence, followSpeech = speech?.follow == true
+                                        )
+                                    }
                                 }
                             }
-                            if (interrupted != null) {
-                                Row(
+                            if (live == null && saved != null && (workspace != null || interrupted != null)) {
+                                FlowRow(
                                     Modifier.padding(horizontal = ChatSpacing.large),
-                                    verticalAlignment = Alignment.CenterVertically,
+                                    itemVerticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(ChatSpacing.small)
                                 ) {
-                                    InterruptedStatus()
-                                    if (workspace != null) ReplyRecoveryAction(workspace, interrupted)
+                                    if (interrupted != null) InterruptedStatus()
+                                    if (workspace != null) {
+                                        if (saved.parentId != null) ReplyRecoveryAction(workspace, saved)
+                                        ReadAloudAction(workspace, saved)
+                                    }
                                 }
                             }
                         }

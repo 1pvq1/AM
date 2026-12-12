@@ -9,6 +9,9 @@ import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.automirrored.filled.FormatAlignLeft
 import androidx.compose.material.icons.filled.TextFormat
 import androidx.compose.material.icons.filled.Wallpaper
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import com.example.androidmaiden.domain.service.SpeechEngineOption
+import com.example.androidmaiden.domain.service.SYSTEM_SPEECH_ENGINE
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -28,7 +31,10 @@ internal fun ChatPersonalizationSettingsGroup(
     onViewChange: (ChatViewMode) -> Unit = {},
     onReadingStyleChange: (Boolean) -> Unit = {},
     onBackgroundChange: (ChatBackground) -> Unit = {},
-    onRichMarkdownChange: (Boolean) -> Unit = {}
+    onRichMarkdownChange: (Boolean) -> Unit = {},
+    speechEngine: String = SYSTEM_SPEECH_ENGINE,
+    speechEngines: List<SpeechEngineOption> = emptyList(),
+    onSpeechEngineChange: (String) -> Unit = {}
 ) {
     SettingsGroup(title = stringResource(id = "chat_display_settings")) {
         ChatDisplayChoice(
@@ -71,6 +77,32 @@ internal fun ChatPersonalizationSettingsGroup(
             checked = settings.richMarkdown,
             onCheckedChange = onRichMarkdownChange
         )
+        HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+        val engineTitle = stringResource("chat_speech_engine")
+        val engineUnavailable = stringResource("chat_speech_engine_unavailable")
+        if (speechEngines.isEmpty()) {
+            Column(Modifier.padding(16.dp)) {
+                Text(engineTitle, style = MaterialTheme.typography.bodyLarge)
+                Text(engineUnavailable, style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
+            val options = speechEngines.map { option ->
+                option.id to (option.name ?: stringResource("chat_speech_system"))
+            }
+            ChatDisplayChoice(
+                icon = Icons.AutoMirrored.Filled.VolumeUp,
+                label = engineTitle,
+                selected = speechEngine,
+                choices = options,
+                onSelect = onSpeechEngineChange,
+                missingSelection = engineUnavailable
+            )
+            if (options.none { it.first == speechEngine }) {
+                Text(stringResource("chat_speech_pick_another"), Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
 }
 
@@ -94,7 +126,8 @@ private fun <T> ChatDisplayChoice(
     label: String,
     selected: T,
     choices: List<Pair<T, String>>,
-    onSelect: (T) -> Unit
+    onSelect: (T) -> Unit,
+    missingSelection: String = ""
 ) {
     var expanded by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(
@@ -103,7 +136,7 @@ private fun <T> ChatDisplayChoice(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
     ) {
         OutlinedTextField(
-            value = choices.first { it.first == selected }.second,
+            value = choices.firstOrNull { it.first == selected }?.second ?: missingSelection,
             onValueChange = {},
             modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
             textStyle = MaterialTheme.typography.bodyMedium,

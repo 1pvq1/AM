@@ -33,9 +33,6 @@ val sharedModule = module {
     single { ChatRepository(get(), get()) }
     single<TodoRepository> { TodoRepositoryImpl(get(), get()) }
     factory { GetTodosUseCase(get()) }
-    single<FileClearRepository> {
-        FileClearRepositoryImpl(get(), get(), get(), "/tmp/trash") // Trash dir should be platform-specific in a real app
-    }
     single<HardwareRepository> { HardwareRepositoryImpl() }
 
     // Services

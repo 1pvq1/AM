@@ -74,6 +74,12 @@ class LlmServiceImpl(
         else -> false
     }
 
+    override fun supportsAvatarActions(providerId: String): Boolean = when (providerId) {
+        "local" -> true
+        "on_device", "local_file" -> supportsChatProvider(providerId) && onDeviceInferenceEngine?.supportsTurnInstructions == true
+        else -> false
+    }
+
     override fun streamTurn(request: LlmTurnRequest): Flow<LlmTurnEvent> = flow {
         val provider = request.providerId ?: settingsRepository.selectedProviderId.first()
         val modelId = request.modelId ?: settingsRepository.selectedModel.first() ?: "local-model"
@@ -99,7 +105,20 @@ class LlmServiceImpl(
                 val repository = checkNotNull(localModelRepository) { "Local model storage is unavailable." }
                 val model = repository.availableModels.first().find { it.id == request.modelId }
                     ?: checkNotNull(repository.activeModel.first()) { "Select an available on-device model." }
-                emitAll(engine.generateResponseStream(model, request.prompt, request.history).map { LlmTurnEvent.TextDelta(it) })
+                val tools = request.tools?.takeIf { engine.supportsTurnInstructions && it.offeredIntents.isNotEmpty() }
+                val instruction = tools?.let { avatarActionInstruction(it.offeredIntents) }
+                val stream = engine.generateResponseStream(model, request.prompt, request.history, instruction)
+                if (tools == null) {
+                    emitAll(stream.map { LlmTurnEvent.TextDelta(it) })
+                } else {
+                    val cues = AvatarCueStream(tools)
+                    stream.collect { chunk ->
+                        val visible = cues.accept(chunk) { emit(it) }
+                        if (visible.isNotEmpty()) emit(LlmTurnEvent.TextDelta(visible))
+                    }
+                    val tail = cues.finish { emit(it) }
+                    if (tail.isNotEmpty()) emit(LlmTurnEvent.TextDelta(tail))
+                }
                 emit(LlmTurnEvent.Finished())
             }
             else -> error("This provider is unavailable. Select LM Studio or a supported on-device model.")

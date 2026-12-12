@@ -18,6 +18,7 @@ import com.example.androidmaiden.presentation.ui.screens.settings.*
 import com.example.androidmaiden.presentation.ui.screens.settings.appearance.ControlAppearanceSettingsScreen
 import com.example.androidmaiden.presentation.ui.screens.todo.TodoScreen
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.dashboard.FilesPage
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.FileWorkspaceHost
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.analyze.*
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.*
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.clean.*
@@ -189,28 +190,19 @@ private fun AppScreenContent(
 
         is Screen.UsbFileTransfer -> UsbTransferScreen(onBack = { navViewModel.navigateTo(Screen.Skills) })
 
-        is Screen.Files -> FilesPage(onNavigate = { screen ->
-            navViewModel.navigateTo(screen)
-        })
-
-        is Screen.FileAnalysis -> FileAnalysisPage(onNavigateUp = {
-            navViewModel.navigateTo(Screen.Files)
-        })
-
-        is Screen.FileClassify -> FileClassifyPage(
-            onBack = {
-                navViewModel.navigateTo(Screen.Files)
-            })
-
-        is Screen.FileOrganize -> FileOrganizePage(
-            onBack = {
-                navViewModel.navigateTo(Screen.Files)
-            })
-
-        is Screen.FileClean -> FileCleanPage(
-            onBack = {
-                navViewModel.navigateTo(Screen.Files)
-            })
+        is Screen.Files, is Screen.FileAnalysis, is Screen.FileClassify, is Screen.FileOrganize, is Screen.FileClean -> {
+            val goToFiles = { navViewModel.navigateTo(Screen.Files) }
+            FileWorkspaceHost {
+                when (currentScreen) {
+                    is Screen.Files -> FilesPage(navViewModel::navigateTo)
+                    is Screen.FileAnalysis -> FileAnalysisPage(onNavigateUp = goToFiles)
+                    is Screen.FileClassify -> FileClassifyPage(onBack = goToFiles)
+                    is Screen.FileOrganize -> FileOrganizePage(onBack = goToFiles)
+                    is Screen.FileClean -> FileCleanPage(onBack = goToFiles)
+                    else -> Unit
+                }
+            }
+        }
 
         is Screen.Todo -> {
             val todoViewModel: TodoViewModel = koinViewModel()

@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.cells
 
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.formatWorkspaceSize
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Android
@@ -83,7 +84,7 @@ fun APKCell(
 
                 val badgeText = if (subcategory == ApkSubcategory.AAB_SPLIT) "AAB" else "APK"
                 Text(
-                    text = "$badgeText • ${formatSize(file.size)}",
+                    text = "$badgeText • ${formatWorkspaceSize(file.size)}",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     color = MaterialTheme.colorScheme.outline,
                     maxLines = 1,
@@ -105,7 +106,7 @@ fun APKCell(
             },
             supportingContent = {
                 Text(
-                    text = "${subcategory.displayName} • ${formatSize(file.size)} • ${formatDateTime(file.lastModified)}",
+                    text = "${subcategory.displayName} • ${formatWorkspaceSize(file.size)} • ${formatDateTime(file.lastModified)}",
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

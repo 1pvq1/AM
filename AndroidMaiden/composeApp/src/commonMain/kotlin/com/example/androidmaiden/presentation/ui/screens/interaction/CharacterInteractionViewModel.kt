@@ -36,9 +36,25 @@ class CharacterInteractionViewModel(
     private val localModelRepository: LocalModelRepository? = null,
     private val localInference: LocalInferenceControls? = null,
     profiles: LocalModelProfiles? = null,
-    catalog: CharacterActionCatalog = CharacterActionCatalog { null }
+    catalog: CharacterActionCatalog = CharacterActionCatalog { null },
+    speechEngine: SpeechEngine? = null
 ) : BaseViewModel() {
     
+    internal val readAloud = ReplyReadAloud(viewModelScope, speechEngine)
+    private val speechEngineId = settingsRepository.chatSpeechEngine
+        .stateIn(viewModelScope, SharingStarted.Eagerly, SYSTEM_SPEECH_ENGINE)
+
+    init {
+        speechEngineId.drop(1).onEach { readAloud.stop() }.launchIn(viewModelScope)
+    }
+
+    internal fun readReply(message: ChatMessage) {
+        if (message.sender != Sender.CHARACTER || message.status == ReplyStatus.GENERATING ||
+            message.message.isBlank() || isSending) return
+        readAloud.toggle(SpokenReply(currentSessionId, message.id), message.message,
+            displaySettings.value.richMarkdown, speechEngineId.value)
+    }
+
     val animation = AnimationDirector(viewModelScope)
     val modelDrivenAvatarActions = settingsRepository.modelDrivenAvatarActions
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
@@ -119,6 +135,7 @@ class CharacterInteractionViewModel(
     private var replyCount = 0L
     private var generation = 0L
     private var avatarScene = 0L
+    private var avatarActionConsent = 0L
     private var virtualSceneAttached = false
     var generationError by mutableStateOf<String?>(null)
         private set
@@ -151,6 +168,9 @@ class CharacterInteractionViewModel(
         }
 
     internal fun supportsProvider(provider: LlmProvider): Boolean = llmService?.supportsChatProvider(provider.id) == true
+
+    internal val supportsModelDrivenActions: Boolean
+        get() = selectedProvider?.let { llmService?.supportsAvatarActions(it.id) } == true
 
     val capabilities = snapshotFlow { selectedProvider?.id to selectedModel }
         .flatMapLatest { (provider, model) -> flow {
@@ -342,6 +362,7 @@ class CharacterInteractionViewModel(
 
     private fun setSession(id: String) {
         if (id == currentSessionId) return
+        readAloud.stop()
         currentSessionId = id
         editMessage = null
         _timeline.value = emptyList()
@@ -361,7 +382,10 @@ class CharacterInteractionViewModel(
     }
 
     fun deleteSession(session: ChatSession) {
-        if (currentSessionId == session.id) stopMessage()
+        if (currentSessionId == session.id) {
+            stopMessage()
+            readAloud.stop()
+        }
         runChatCommand {
             draftLock.withLock {
                 pendingDrafts.remove(session.id)
@@ -486,6 +510,7 @@ class CharacterInteractionViewModel(
     fun chooseVersion(messageId: Long) {
         if (isSending) return
         val current = currentSessionId
+        readAloud.stop()
         cancelEdit()
         _metrics.value = ChatTurnMetrics()
         runChatCommand { chatRepository.chooseVersion(current, messageId) }
@@ -508,6 +533,7 @@ class CharacterInteractionViewModel(
 
     private fun applyChatViewMode(mode: ChatViewMode) {
         if (mode == viewMode) return
+        readAloud.stop()
         if (mode != ChatViewMode.VIRTUAL) closeVirtualScene()
         viewMode = mode
     }
@@ -526,6 +552,7 @@ class CharacterInteractionViewModel(
     }
 
     fun setModelDrivenAvatarActions(enabled: Boolean) {
+        if (!enabled) avatarActionConsent++
         viewModelScope.launch { settingsRepository.saveModelDrivenAvatarActions(enabled) }
     }
 
@@ -610,6 +637,7 @@ class CharacterInteractionViewModel(
     private fun startGeneration(draft: ChatDraft, editId: Long? = null, replyTo: Long? = null) {
         val service = llmService ?: return
         if (isSending || summarizingSession != null || providerIssue != null) return
+        readAloud.stop()
         val previous = generationJob
         val sessionId = draft.sessionId
         val turn = ++generation
@@ -741,11 +769,16 @@ class CharacterInteractionViewModel(
     }
 
     private fun visualToolsForTurn(turn: Long, sessionId: String): CharacterToolSession? {
+        if (!supportsModelDrivenActions) return null
         val scene = avatarScene
+        val consent = avatarActionConsent
+        val provider = selectedProvider
+        val model = selectedModel
         fun backend(): CharacterBackend? {
             if (generation != turn || currentSessionId != sessionId || avatarScene != scene ||
+                avatarActionConsent != consent || selectedProvider != provider || selectedModel != model ||
                 viewMode != ChatViewMode.VIRTUAL || !virtualSceneAttached || !modelDrivenAvatarActions.value ||
-                selectedProvider?.type != LlmProviderType.LOCAL_LM_STUDIO) return null
+                !supportsModelDrivenActions) return null
             return (avatarArtStyleOverride ?: defaultAvatarArtStyle.value).characterBackend
         }
         val registry = animation.registry.value ?: return null

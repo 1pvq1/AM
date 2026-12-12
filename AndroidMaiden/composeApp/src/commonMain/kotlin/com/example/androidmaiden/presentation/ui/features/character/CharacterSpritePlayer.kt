@@ -12,11 +12,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.unit.IntOffset
@@ -27,6 +27,7 @@ import com.example.androidmaiden.domain.character.CharacterRenderState
 import com.example.androidmaiden.domain.character.RendererBinding
 import com.example.androidmaiden.domain.character.smoothStep
 import com.example.androidmaiden.domain.model.CharacterAction
+import com.example.androidmaiden.domain.model.AvatarArtStyle
 import com.example.androidmaiden.domain.model.PixelArtClips
 import kotlin.math.roundToInt
 import org.jetbrains.compose.resources.imageResource
@@ -41,6 +42,7 @@ private const val FOOT_Y = 419
 internal fun CharacterSprite(
     action: BoundAction?,
     readFrame: () -> CharacterRenderState,
+    zoom: Float,
     modifier: Modifier = Modifier
 ) {
     val binding = action?.binding as? RendererBinding.PixelAtlas
@@ -60,14 +62,14 @@ internal fun CharacterSprite(
     val blendLayer = remember { Paint() }
     Canvas(modifier) {
         if (size.width < 1f || size.height < 1f) return@Canvas
-        val fit = minOf(size.width / SPRITE_WIDTH, size.height / SPRITE_HEIGHT)
+        val camera = avatarCamera(AvatarArtStyle.PIXEL_ART, size, zoom, margin = 0f)
         val frameSize = IntSize(
-            (SPRITE_WIDTH * fit).roundToInt().coerceAtLeast(1),
-            (SPRITE_HEIGHT * fit).roundToInt().coerceAtLeast(1)
+            (SPRITE_WIDTH * camera.scale).roundToInt().coerceAtLeast(1),
+            (SPRITE_HEIGHT * camera.scale).roundToInt().coerceAtLeast(1)
         )
         val topLeft = IntOffset(
-            ((size.width - frameSize.width) / 2).roundToInt(),
-            ((size.height - frameSize.height) / 2).roundToInt()
+            camera.origin.x.roundToInt(),
+            camera.origin.y.roundToInt()
         )
         val frame = readFrame().body
         val position = if (action?.id == frame.action) frame.positionMs else 0.0
@@ -93,22 +95,26 @@ internal fun CharacterSprite(
             )
         }
 
-        withTransform({
-            val feet = Offset(
-                topLeft.x + frameSize.width * (FOOT_X.toFloat() / SPRITE_WIDTH),
-                topLeft.y + frameSize.height * (FOOT_Y.toFloat() / SPRITE_HEIGHT)
-            )
-            rotate(frame.headRollDegrees, pivot = feet)
-            scale(1f, 1f - ReplyNodScale * frame.replyNod, pivot = feet)
-        }) {
-            when (mix) {
-                0f -> sprite(neutral, 0, 1f)
-                1f -> sprite(image, index, 1f)
-                else -> drawIntoCanvas { canvas ->
-                    canvas.saveLayer(Rect(Offset.Zero, size), blendLayer)
-                    sprite(neutral, 0, 1f - mix)
-                    sprite(image, index, mix, BlendMode.Plus)
-                    canvas.restore()
+        // Clip the viewport before applying the sprite's existing reply reaction.
+        val view = camera.viewport
+        clipRect(view.left, view.top, view.right, view.bottom) {
+            withTransform({
+                val feet = Offset(
+                    topLeft.x + frameSize.width * (FOOT_X.toFloat() / SPRITE_WIDTH),
+                    topLeft.y + frameSize.height * (FOOT_Y.toFloat() / SPRITE_HEIGHT)
+                )
+                rotate(frame.headRollDegrees, pivot = feet)
+                scale(1f, 1f - ReplyNodScale * frame.replyNod, pivot = feet)
+            }) {
+                when (mix) {
+                    0f -> sprite(neutral, 0, 1f)
+                    1f -> sprite(image, index, 1f)
+                    else -> drawIntoCanvas { canvas ->
+                        canvas.saveLayer(view, blendLayer)
+                        sprite(neutral, 0, 1f - mix)
+                        sprite(image, index, mix, BlendMode.Plus)
+                        canvas.restore()
+                    }
                 }
             }
         }

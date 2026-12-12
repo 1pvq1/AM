@@ -15,7 +15,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.androidmaiden.domain.model.*
-import com.example.androidmaiden.core.util.formatSize
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.formatWorkspaceSize
 import com.example.androidmaiden.core.util.formatDateTime
 
 /**
@@ -84,7 +84,7 @@ fun FileTagCard(
                     )
                     if (!file.isDirectory) {
                         Text(
-                            "${formatSize(file.size)} | ${formatDateTime(file.lastModified)}",
+                            "${formatWorkspaceSize(file.size)} | ${formatDateTime(file.lastModified)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.outline
                         )

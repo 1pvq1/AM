@@ -63,7 +63,8 @@ data class FileSysNode(
     val description: String = "",      // For instructional instructions
     val dataSource: DataSource = DataSource.MOCK,
     val children: List<FileSysNode> = emptyList(),
-    val path: String? = null
+    val path: String? = null,
+    val listingStatus: String? = null
 ) {
     val isFolder: Boolean get() = nodeType == NodeType.FOLDER
     val isFile: Boolean get() = nodeType == NodeType.FILE

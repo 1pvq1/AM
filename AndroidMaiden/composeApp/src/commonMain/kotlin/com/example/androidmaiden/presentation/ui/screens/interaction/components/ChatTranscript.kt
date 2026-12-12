@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.interaction.components
 
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -28,6 +29,9 @@ import com.example.androidmaiden.domain.model.Sender
 import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.presentation.ui.components.AdaptiveActionButton
 import com.example.androidmaiden.presentation.ui.markdown.MarkdownRenderer
+import com.example.androidmaiden.presentation.ui.markdown.SpokenSentence
+import com.example.androidmaiden.presentation.ui.markdown.components.LocalSpokenTextViewport
+import com.example.androidmaiden.presentation.ui.markdown.components.SpokenTextViewport
 import com.example.androidmaiden.presentation.ui.screens.interaction.CharacterInteractionViewModel
 import com.example.androidmaiden.presentation.ui.screens.interaction.LocalChatWorkspace
 import com.example.androidmaiden.presentation.ui.theme.core.*
@@ -47,6 +51,7 @@ internal fun ChatTranscript(previewMessages: List<ChatMessage>, display: ChatDis
         val list = rememberLazyListState()
         val scope = rememberCoroutineScope()
         val viewportTop = remember { mutableFloatStateOf(0f) }
+        val speechViewport = remember(list) { SpokenTextViewport { distance -> list.scrollBy(-distance) } }
         val followDistance = with(LocalDensity.current) { ChatSpacing.large.roundToPx() }
         val atEnd by remember(followDistance) {
             derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset <= followDistance }
@@ -58,8 +63,11 @@ internal fun ChatTranscript(previewMessages: List<ChatMessage>, display: ChatDis
 
         Column(modifier) {
             LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth()
-                    .onGloballyPositioned { viewportTop.floatValue = it.positionInRoot().y },
+                modifier = Modifier.weight(1f).fillMaxWidth().readAloudScroll(workspace?.readAloud)
+                    .onGloballyPositioned {
+                        viewportTop.floatValue = it.positionInRoot().y
+                        speechViewport.positioned(viewportTop.floatValue, it.size.height)
+                    },
                 state = list,
                 reverseLayout = true,
                 contentPadding = PaddingValues(vertical = ChatSpacing.large),
@@ -71,7 +79,9 @@ internal fun ChatTranscript(previewMessages: List<ChatMessage>, display: ChatDis
                 ) { _, message ->
                     Column {
                         if (cutoff == message.id) ContextDivider(stringResource("chat_context_cutoff"))
-                        TranscriptMessage(message, workspace, messages.lastOrNull()?.id, display, viewportTop)
+                        CompositionLocalProvider(LocalSpokenTextViewport provides speechViewport) {
+                            TranscriptMessage(message, workspace, messages.lastOrNull()?.id, display, viewportTop)
+                        }
                     }
                 }
                 if (workspace != null && messages.isNotEmpty()) {
@@ -129,11 +139,15 @@ private fun TranscriptMessage(
         live?.text?.takeIf { live.id == message.id } ?: return
     } else message.message
 
+    val speech = if (!streaming && message.sender == Sender.CHARACTER) readingReply(workspace, message.id) else null
     if (text.isNotBlank() || message.hasImage) {
         if (display.anchoredParagraphs && message.sender == Sender.CHARACTER) {
-            AnchoredReply(text, streaming, display.richMarkdown, viewportTop)
+            AnchoredReply(text, streaming, display.richMarkdown, viewportTop, speech?.sentence, speech?.follow == true)
         } else {
-            ChatMessageBubble(message.copy(message = text), isStreaming = streaming, richMarkdown = display.richMarkdown)
+            ChatMessageBubble(
+                message.copy(message = text), isStreaming = streaming, richMarkdown = display.richMarkdown,
+                spokenSentence = speech?.sentence, followSpeech = speech?.follow == true
+            )
         }
     }
     if (!streaming && workspace != null && message.id > 0) {
@@ -142,7 +156,10 @@ private fun TranscriptMessage(
 }
 
 @Composable
-private fun AnchoredReply(text: String, streaming: Boolean, richMarkdown: Boolean, viewportTop: State<Float>) {
+private fun AnchoredReply(
+    text: String, streaming: Boolean, richMarkdown: Boolean, viewportTop: State<Float>,
+    sentence: SpokenSentence?, follow: Boolean
+) {
     val top = remember { mutableFloatStateOf(0f) }
     val height = remember { mutableIntStateOf(0) }
     val avatarHeight = remember { mutableIntStateOf(0) }
@@ -152,7 +169,7 @@ private fun AnchoredReply(text: String, streaming: Boolean, richMarkdown: Boolea
     }) {
         Column(Modifier.padding(start = ChatLayout.messageIndent, end = ChatSpacing.small)) {
             ChatAuthorLabel(companion = true)
-            MarkdownRenderer(text, isStreaming = streaming, richMarkdown = richMarkdown)
+            MarkdownRenderer(text, isStreaming = streaming, richMarkdown = richMarkdown, spokenSentence = sentence, followSpeech = follow)
         }
         Box(Modifier.graphicsLayer {
             translationY = (viewportTop.value - top.floatValue)
@@ -202,8 +219,9 @@ private fun MessageActions(workspace: CharacterInteractionViewModel, message: Ch
                 Icons.Default.Edit, stringResource(id = "chat_action_edit"),
                 onClick = { workspace.beginEdit(message) }, enabled = !workspace.isSending
             )
-        } else if (message.parentId != null) {
-            ReplyRecoveryAction(workspace, message)
+        } else {
+            if (message.parentId != null) ReplyRecoveryAction(workspace, message)
+            ReadAloudAction(workspace, message)
         }
         if (index >= 0 && versions.size > 1) {
             AdaptiveActionButton(

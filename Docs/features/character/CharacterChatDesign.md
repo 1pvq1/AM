@@ -36,6 +36,14 @@ The interface supports two distinct interaction styles to cater to different use
 - **Interaction:** Minimalist input field; the character's response is displayed in a prominent top-aligned card.
 - **Use Case:** Storytelling, roleplay, and casual interaction.
 
+### Avatar framing and gestures
+
+The **Avatar framing** menu offers **Full body**, **Waist up**, and **Avatar** with a fine zoom slider. Each style uses its registered artwork coordinates. Framing stays with the current Virtual Chat scene or ThemeMatching preview.
+
+Turn on **Model-driven actions** in Virtual Chat’s avatar menu to let LM Studio or a supported on-device model request a visual gesture. The app advertises the gestures playable in the active style. A response can start with a standalone cue such as `[[avatar:greet]]`, then continue with the greeting. The emoji aliases are 👋 for Wave, 🙇 for Bow, and 😊 for React inside the cue. Ordinary emoji in the reply stay visible.
+
+LM Studio can also use `perform_character_action`. The two paths share one accepted gesture per turn. The app removes cue headers from visible and saved replies, and checks the active conversation, model, and avatar scene before playing a gesture.
+
 ## 🧠 LLM Integration Logic
 
 The core AI logic is powered by Google's **Gemini API**.

@@ -1,0 +1,98 @@
+package com.example.androidmaiden.data.local
+
+import androidx.room.Room
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.*
+import java.io.File
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.*
+import kotlin.io.path.createTempDirectory
+import kotlin.test.*
+
+class FileWorkspaceMigrationTest {
+    @Test
+    fun upgradesExportedSchemasThroughV11AndKeepsUserAssociationsWhenIndexRowsArePruned() = runBlocking {
+        for (version in listOf(8, 9, 10)) {
+            val folder = createTempDirectory("file-workspace-migration").toFile()
+            val file = folder.resolve("test.db")
+            try {
+                createFixture(file, version)
+                val database = Room.databaseBuilder<AppDatabase>(file.path, factory = ::AppDatabase_Impl)
+                    .setDriver(BundledSQLiteDriver())
+                    .addMigrations(chatMigration8To9, fileWorkspaceMigration9To10, fileDiagnosticsMigration10To11)
+                    .build()
+                try {
+                    val dao = database.fileMetadataDao()
+                    assertEquals("document.txt", dao.metadata("/root/document.txt")?.name)
+                    assertEquals("Retain", dao.getAllTags().first().single().name)
+                    assertEquals(listOf(1L), dao.tagIds("/root/document.txt"))
+                    assertEquals("trashed.txt", dao.getAllTrashEntries().first().single().fileName)
+                    dao.deleteByPath("/root/document.txt")
+                    assertEquals(listOf(1L), dao.tagIds("/root/document.txt"))
+                    val existingDirectory = dao.scanDirectory("/root")
+                    assertEquals(if (version == 10) 17L else null, existingDirectory?.lastSuccessfulAt)
+                    assertNull(existingDirectory?.lastAttemptAt)
+                    assertNull(existingDirectory?.verifiedEntries)
+                    if (version == 10) {
+                        assertEquals("/root/staged.txt", dao.observeTray().first().single().path)
+                        assertEquals("old-operation", dao.observeOperations().first().single().operation.id)
+                    } else {
+                        assertTrue(dao.observeTray().first().isEmpty())
+                    }
+                    assertTrue(dao.observeCleanupRules().first().isEmpty())
+                    assertTrue(dao.observeRecycleBin().first().isEmpty())
+                    dao.saveSetting(FileWorkspaceSetting("organize_folder", "/root"))
+                    assertEquals("/root", dao.observeWorkspace().first().single().value)
+                    val connection = BundledSQLiteDriver().open(file.path)
+                    try {
+                        for ((table, id) in listOf("ChatSession" to "'legacy-chat'", "todos" to "2")) {
+                            val statement = connection.prepare("SELECT COUNT(*) FROM $table WHERE id=$id")
+                            try {
+                                assertTrue(statement.step())
+                                assertEquals(1L, statement.getLong(0))
+                            } finally {
+                                statement.close()
+                            }
+                        }
+                    } finally {
+                        connection.close()
+                    }
+                } finally {
+                    database.close()
+                }
+            } finally {
+                folder.deleteRecursively()
+            }
+        }
+    }
+
+    private fun createFixture(file: File, version: Int) {
+        val schema = File("schemas/com.example.androidmaiden.data.local.AppDatabase/$version.json")
+        val exported = Json.parseToJsonElement(schema.readText()).jsonObject.getValue("database").jsonObject
+        val connection = BundledSQLiteDriver().open(file.path)
+        try {
+            for (entry in exported.getValue("entities").jsonArray) {
+                val table = entry.jsonObject
+                val name = table.getValue("tableName").jsonPrimitive.content
+                fun execute(sql: JsonElement) = connection.execSQL(sql.jsonPrimitive.content.replace("${'$'}{TABLE_NAME}", name))
+                execute(table.getValue("createSql"))
+                table["indices"]?.jsonArray.orEmpty().forEach { execute(it.jsonObject.getValue("createSql")) }
+            }
+            connection.execSQL("INSERT INTO file_metadata (path,name,isDirectory,lastModified,size,parentPath,metadataStatus,isFavorite,isTrash) VALUES ('/root/document.txt','document.txt',0,1,5,'/root',1,1,0)")
+            connection.execSQL("INSERT INTO tags VALUES (1,'Retain','#ffffff')")
+            connection.execSQL("INSERT INTO file_tag_xref VALUES ('/root/document.txt',1)")
+            connection.execSQL("INSERT INTO trash_metadata VALUES ('/root/trashed.txt','/trash/trashed.txt',1,'trashed.txt',5,0)")
+            connection.execSQL("INSERT INTO ChatSession (id,title,lastMessageAt,isPinned) VALUES ('legacy-chat','Keep',1,0)")
+            connection.execSQL("INSERT INTO todos (id,text,isChecked,category,priority,createdAt,orderIndex,reminderFrequency) VALUES (2,'Keep me',0,'Home','HIGH',1,0,'ONCE')")
+            if (version == 10) {
+                connection.execSQL("INSERT INTO file_scan_directories VALUES ('/root','/root','Ready',17)")
+                connection.execSQL("INSERT INTO file_tray VALUES ('/root/staged.txt','staged.txt',4,'stamp',18,NULL)")
+                connection.execSQL("INSERT INTO file_operations VALUES ('old-operation','Copy',19)")
+            }
+            connection.execSQL("PRAGMA user_version = $version")
+        } finally {
+            connection.close()
+        }
+    }
+}

@@ -2,13 +2,14 @@ package com.example.androidmaiden.platform
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 
 @Composable
 actual fun stringResource(id: String): String {
-    val context = LocalContext.current
-    val resourceId = context.resources.getIdentifier(id, "string", context.packageName)
+    val resources = LocalResources.current
+    val resourceId = resources.getIdentifier(id, "string", LocalContext.current.packageName)
     return if (resourceId != 0) {
-        context.getString(resourceId)
+        resources.getString(resourceId)
     } else {
         ""
     }
@@ -16,10 +17,10 @@ actual fun stringResource(id: String): String {
 
 @Composable
 actual fun stringResource(id: String, vararg formatArgs: Any): String {
-    val context = LocalContext.current
-    val resourceId = context.resources.getIdentifier(id, "string", context.packageName)
+    val resources = LocalResources.current
+    val resourceId = resources.getIdentifier(id, "string", LocalContext.current.packageName)
     return if (resourceId != 0) {
-        context.getString(resourceId, *formatArgs)
+        resources.getString(resourceId, *formatArgs)
     } else {
         ""
     }

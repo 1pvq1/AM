@@ -4,6 +4,8 @@ import androidx.compose.runtime.*
 import androidx.lifecycle.viewModelScope
 import com.example.androidmaiden.core.experimental.time.TimeProvider
 import com.example.androidmaiden.data.repository.FileRepository
+import com.example.androidmaiden.data.repository.FileWorkspaceRepository
+import com.example.androidmaiden.data.local.FileScanDirectory
 import com.example.androidmaiden.data.repository.SettingsRepository
 import com.example.androidmaiden.domain.model.*
 import com.example.androidmaiden.domain.service.AndroidFolderExplainer
@@ -46,7 +48,8 @@ fun List<FileSysNode>.filterByHiddenMode(mode: HiddenFilterMode): List<FileSysNo
 class FileScannerViewModel(
     val repository: FileRepository,
     private val timeProvider: TimeProvider,
-    private val settingsRepository: SettingsRepository? = null
+    private val settingsRepository: SettingsRepository? = null,
+    private val workspace: FileWorkspaceRepository? = null
 ) : BaseViewModel() {
 
     private val defaultRoot: String get() = repository.getScannedPath()
@@ -85,11 +88,44 @@ class FileScannerViewModel(
     /**
      * Observes real data from the repository for the current path.
      */
-    private var realDataJob: Job? = null
+    private var directoryJob: Job? = null
+
+    var directoryStatus by mutableStateOf<FileScanDirectory?>(null)
+        private set
+
+    private var initialized = false
+    private var scopeRefresh: Job? = null
+    val scanRuns = workspace?.scanRuns ?: flowOf(emptyList())
+
+    var activeDirectory by mutableStateOf<String?>(null)
+        private set
+
+    private fun saveWorkspace(path: String) {
+        if (!initialized) return
+        val storage = workspace ?: return
+        val simulated = useMock
+        val pendingPath = if (simulated) null else path
+        viewModelScope.launch {
+            storage.saveSetting("analyze_simulated", simulated.toString())
+            pendingPath?.let { storage.saveSetting("analyze_folder", it) }
+        }
+    }
 
     init {
-        _isLoading.value = true
-        loadDirectory(if (useMock) mockRootPath else defaultRoot)
+        viewModelScope.launch {
+            val saved = workspace?.settings?.first()
+            useMock = saved?.get("analyze_simulated") != "false"
+            val path = if (useMock) mockRootPath else saved?.get("analyze_folder") ?: defaultRoot
+            if (!useMock && path.startsWith(defaultRoot.trimEnd('/') + "/")) {
+                var ancestor = defaultRoot
+                for (segment in path.removePrefix(defaultRoot).trimStart('/').split('/')) {
+                    ancestor = "$ancestor/$segment"
+                    _pathStack.add(ancestor)
+                }
+            }
+            loadDirectory(path)
+            initialized = true
+        }
 
         settingsRepository?.let { settings ->
             viewModelScope.launch {
@@ -115,9 +151,10 @@ class FileScannerViewModel(
      * Triggers a manual sync of the real file system.
      */
     fun startSync() {
-        if (!useMock) {
-            repository.startIncrementalSync()
-        }
+        val path = activeDirectory ?: return
+        if (useMock || scopeRefresh?.isActive == true) return
+        val storage = workspace ?: return
+        scopeRefresh = viewModelScope.launch { storage.refreshSubtree(path) }
     }
 
     /**
@@ -187,16 +224,31 @@ class FileScannerViewModel(
      *
      * @param path The absolute path or simulated path to load.
      */
+    fun jumpToPath(path: String) {
+        val target = path.trimEnd('/').ifEmpty { "/" }
+        _pathStack.clear()
+        val prefix = defaultRoot.trimEnd('/') + "/"
+        if (target.startsWith(prefix)) {
+            var parent = defaultRoot
+            for (part in target.removePrefix(prefix).split('/')) {
+                parent = "$parent/$part"
+                _pathStack.add(parent)
+            }
+        } else if (target != defaultRoot) {
+            _pathStack.add(target)
+        }
+        loadDirectory(target)
+    }
+
     fun loadDirectory(path: String = defaultRoot) {
+        activeDirectory = path
         _isLoading.value = true
         _error.value = null
-        realDataJob?.cancel()
-
-        if (useMock) {
-            loadMockDirectory(path)
-        } else {
-            loadRealDirectory(path)
-        }
+        directoryJob?.cancel()
+        directoryStatus = null
+        currentDirectory = null
+        saveWorkspace(path)
+        directoryJob = if (useMock) loadMockDirectory(path) else loadRealDirectory(path)
     }
 
     /**
@@ -204,7 +256,7 @@ class FileScannerViewModel(
      *
      * @param path The path to resolve in the mock file system.
      */
-    private fun loadMockDirectory(path: String) {
+    private fun loadMockDirectory(path: String) =
         viewModelScope.launch(Dispatchers.Default) {
             try {
                 val fullTree = simFileNode()
@@ -226,7 +278,6 @@ class FileScannerViewModel(
                 }
             }
         }
-    }
 
     /**
      * Recursively searches for a node matching the target path in a simulated tree hierarchy.
@@ -248,52 +299,26 @@ class FileScannerViewModel(
         return null
     }
 
-    /**
-     * Loads real directory data by querying real-time OS file listing and observing database flow.
-     *
-     * @param path The physical directory path on the device.
-     */
-    private fun loadRealDirectory(path: String) {
-        viewModelScope.launch(Dispatchers.Default) {
-            // First: Immediately load real-time directory listing from OS for instant feedback
-            try {
-                val realTimeItems = repository.getRealTimeFiles(path)
-                if (realTimeItems.isNotEmpty()) {
-                    val realTimeNode = mapMetadataToNode(path, realTimeItems)
-                    withContext(Dispatchers.Main) {
-                        currentDirectory = realTimeNode
-                        calculateStats(realTimeNode.children.filterByHiddenMode(hiddenFilterMode))
-                        _isLoading.value = false
-                    }
-                }
-            } catch (e: Exception) {
-                // Fallback gracefully to database flow if direct OS listing fails
-            }
-
-            // Second: Observe Room database flow for background updates
-            realDataJob = repository.getFilesByParent(path)
-                .onEach { metadataList ->
-                    val sourceItems = if (metadataList.isNotEmpty()) {
-                        metadataList
-                    } else {
-                        repository.getRealTimeFiles(path)
-                    }
-                    val node = mapMetadataToNode(path, sourceItems)
-                    withContext(Dispatchers.Main) {
-                        currentDirectory = node
-                        calculateStats(node.children.filterByHiddenMode(hiddenFilterMode))
-                        _isLoading.value = false
-                    }
-                }
-                .catch { e ->
-                    withContext(Dispatchers.Main) {
-                        if (currentDirectory == null) {
-                            _error.value = "Database error: ${e.message}"
-                        }
-                        _isLoading.value = false
-                    }
-                }
-                .launchIn(viewModelScope)
+    private fun loadRealDirectory(path: String) = viewModelScope.launch {
+        launch {
+            val saved = repository.observeDirectoryStatus(path).first()
+            if (saved?.lastSuccessfulAt == null || saved.state != "Ready") workspace?.refreshDirectory(path)
+        }
+        combine(
+            repository.getFilesByParent(path).distinctUntilChanged(),
+            repository.observeSecondLevel(path).distinctUntilChanged(),
+            repository.observeChildDirectoryStatuses(path).distinctUntilChanged(),
+            repository.observeDirectoryStatus(path).distinctUntilChanged()
+        ) { files, nested, statuses, status ->
+            status to mapMetadataToNode(path, files, nested, statuses)
+        }.flowOn(Dispatchers.Default).catch {
+            _error.value = "Could not load the file index"
+            _isLoading.value = false
+        }.collect { (status, node) ->
+            directoryStatus = status
+            currentDirectory = node
+            calculateStats(node.children.filterByHiddenMode(hiddenFilterMode))
+            _isLoading.value = false
         }
     }
 
@@ -359,65 +384,39 @@ class FileScannerViewModel(
      * @param metadataList The list of child metadata or real-time items.
      * @return The parent [FileSysNode] containing child nodes with populated sub-children.
      */
-    private fun mapMetadataToNode(path: String, metadataList: List<FileItem>): FileSysNode {
-        val children = metadataList.map { metadata ->
-            val descriptionText = if (metadata.isDirectory) {
-                AndroidFolderExplainer.explainFolder(metadata.path, metadata.name)
-            } else {
-                "${metadata.size / 1024} KB"
-            }
-
-            // Populate immediate sub-folder child nodes so FileItem accurately computes folder & file counts
-            val subFolderChildren = if (metadata.isDirectory && !metadata.path.isNullOrBlank()) {
-                try {
-                    val subItems = repository.getRealTimeFiles(metadata.path)
-                    subItems.map { subItem ->
-                        FileSysNode(
-                            name = subItem.name,
-                            size = if (subItem.isDirectory) null else subItem.size,
-                            lastModified = subItem.lastModified,
-                            nodeType = if (subItem.isDirectory) NodeType.FOLDER else NodeType.FILE,
-                            folderType = if (subItem.isDirectory) FolderType.FOLDER else FolderType.OTHER,
-                            dataSource = DataSource.REAL,
-                            path = subItem.path
-                        )
-                    }
-                } catch (e: Exception) {
-                    emptyList()
-                }
-            } else {
-                emptyList()
-            }
-
+    private fun mapMetadataToNode(
+        path: String,
+        metadata: List<FileItem>,
+        nested: List<FileItem>,
+        statuses: List<FileScanDirectory>
+    ): FileSysNode {
+        val nestedByParent = nested.groupBy { it.parentPath }
+        val statusesByPath = statuses.associateBy { it.path }
+        fun toNode(file: FileItem, children: List<FileSysNode> = emptyList()) =
             FileSysNode(
-                name = metadata.name,
-                size = if (metadata.isDirectory) null else metadata.size,
-                lastModified = metadata.lastModified,
-                nodeType = if (metadata.isDirectory) NodeType.FOLDER else NodeType.FILE,
-                folderType = if (metadata.isDirectory) FolderType.FOLDER else FolderType.OTHER,
+                name = file.name,
+                size = if (file.isDirectory) null else file.size,
+                lastModified = file.lastModified,
+                nodeType = if (file.isDirectory) NodeType.FOLDER else NodeType.FILE,
+                path = file.path,
                 dataSource = DataSource.REAL,
-                path = metadata.path,
-                description = descriptionText,
-                children = subFolderChildren
+                description = if (file.isDirectory) AndroidFolderExplainer.explainFolder(file.path, file.name) else "",
+                children = children,
+                listingStatus = statusesByPath[file.path]?.let {
+                    when {
+                        it.state == "Ready" && it.verifiedEntries == 0 -> "Empty"
+                        it.state == "Ready" && it.lastAttemptAt == null -> "Cached"
+                        else -> it.state
+                    }
+                }
             )
-        }
 
-        val folderName = if (path == defaultRoot || path == "/" || path == mockRootPath) {
-            "Internal Storage"
-        } else {
-            path.substringAfterLast("/")
+        val children = metadata.map { item ->
+            toNode(item, nestedByParent[item.path].orEmpty().map { toNode(it) })
         }
-        val parentDescription = AndroidFolderExplainer.explainFolder(path, folderName)
-
-        return FileSysNode(
-            name = folderName,
-            nodeType = NodeType.FOLDER,
-            folderType = FolderType.FOLDER,
-            dataSource = DataSource.REAL,
-            children = children,
-            lastModified = timeProvider.nowMillis(),
-            description = parentDescription,
-            path = path
-        )
+        val title = if (path == defaultRoot) "Internal Storage" else path.substringAfterLast('/')
+        return FileSysNode(title, nodeType = NodeType.FOLDER, dataSource = DataSource.REAL,
+            children = children, path = path,
+            description = AndroidFolderExplainer.explainFolder(path, title))
     }
 }

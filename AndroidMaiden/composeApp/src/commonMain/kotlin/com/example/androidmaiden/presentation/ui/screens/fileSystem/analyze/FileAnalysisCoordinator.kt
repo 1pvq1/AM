@@ -64,7 +64,9 @@ fun FileAnalysisCoordinator(
     onHiddenFilterModeChange: (HiddenFilterMode) -> Unit = {},
     onNavigateToStackIndex: (Int) -> Unit,
     onDeleteNode: (FileSysNode) -> Unit,
-    onRenameNode: (FileSysNode, String) -> Unit
+    onRenameNode: (FileSysNode, String) -> Unit,
+    statusContent: @Composable () -> Unit = {},
+    onShowSummary: (() -> Unit)? = null
 ) {
     FileAnalysisContent(
         root = root,
@@ -86,7 +88,9 @@ fun FileAnalysisCoordinator(
         onHiddenFilterModeChange = onHiddenFilterModeChange,
         onNavigateToStackIndex = onNavigateToStackIndex,
         onDeleteNode = onDeleteNode,
-        onRenameNode = onRenameNode
+        onRenameNode = onRenameNode,
+        statusContent = statusContent,
+        onShowSummary = onShowSummary
     )
 }
 

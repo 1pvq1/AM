@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.cells
 
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.formatWorkspaceSize
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -70,7 +71,7 @@ fun ImagesCell(
             headlineContent = { Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             supportingContent = { 
                 val resolution = if (file.width != null && file.height != null) " • ${file.width}x${file.height}" else ""
-                Text("${formatSize(file.size)} • ${formatDateTime(file.lastModified)}$resolution • ${subcategory.displayName}") 
+                Text("${formatWorkspaceSize(file.size)} • ${formatDateTime(file.lastModified)}$resolution • ${subcategory.displayName}")
             },
             leadingContent = {
                 AsyncImage(
@@ -155,7 +156,7 @@ fun VideosCell(
             supportingContent = { 
                 val durationText = file.duration?.let { " • ${formatDuration(it)}" } ?: ""
                 val resolution = if (file.width != null && file.height != null) " • ${file.width}x${file.height}" else ""
-                Text("${formatSize(file.size)} • ${formatDateTime(file.lastModified)}$durationText$resolution • ${subcategory.displayName}") 
+                Text("${formatWorkspaceSize(file.size)} • ${formatDateTime(file.lastModified)}$durationText$resolution • ${subcategory.displayName}")
             },
             leadingContent = {
                 Box {

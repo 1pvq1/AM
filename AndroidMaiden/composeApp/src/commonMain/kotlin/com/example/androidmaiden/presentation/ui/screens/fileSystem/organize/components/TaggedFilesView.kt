@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.organize.components
 
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.formatWorkspaceSize
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.material.icons.Icons
@@ -35,7 +36,7 @@ fun TaggedFilesView(
                 items(files, key = { it.path }) { file ->
                     ListItem(
                         headlineContent = { Text(file.name) },
-                        supportingContent = { Text(formatSize(file.size)) },
+                        supportingContent = { Text(formatWorkspaceSize(file.size)) },
                         leadingContent = {
                             Icon(
                                 if (file.isDirectory) Icons.Default.Folder else Icons.AutoMirrored.Filled.InsertDriveFile, 

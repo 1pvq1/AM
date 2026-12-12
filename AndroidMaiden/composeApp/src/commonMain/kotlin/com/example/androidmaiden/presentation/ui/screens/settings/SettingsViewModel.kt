@@ -1,6 +1,8 @@
 package com.example.androidmaiden.presentation.ui.screens.settings
 
 import androidx.lifecycle.viewModelScope
+import com.example.androidmaiden.domain.service.SpeechEngine
+import com.example.androidmaiden.domain.service.SYSTEM_SPEECH_ENGINE
 import com.example.androidmaiden.data.repository.SettingsRepository
 import com.example.androidmaiden.domain.model.*
 import com.example.androidmaiden.domain.model.AppThemeType
@@ -15,7 +17,21 @@ import kotlinx.coroutines.launch
  *
  * @param repository The central settings repository backing DataStore preferences.
  */
-class SettingsViewModel(private val repository: SettingsRepository) : BaseViewModel() {
+class SettingsViewModel(
+    private val repository: SettingsRepository,
+    private val speechEngine: SpeechEngine? = null
+) : BaseViewModel() {
+
+    val chatSpeechEngine = repository.chatSpeechEngine
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SYSTEM_SPEECH_ENGINE)
+
+    fun availableSpeechEngines() = speechEngine?.engines().orEmpty()
+
+    fun setChatSpeechEngine(id: String) {
+        if (availableSpeechEngines().any { it.id == id }) {
+            viewModelScope.launch { repository.saveChatSpeechEngine(id) }
+        }
+    }
 
     val appIcon = repository.appIcon.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppIcon.ORIGINAL)
 

@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.classify
 
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.formatWorkspaceSize
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
@@ -8,6 +9,7 @@ import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.LocalStageFile
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.text.style.*
@@ -100,6 +102,7 @@ fun FilesListPage(
     
     // Action State Object
     val actionState = remember { FileActionState() }
+    val stage = LocalStageFile.current
 
     // Dynamic fallback calculation of subcategories if not supplied
     val activeSubcategories = remember(files, subcategories, categoryType) {
@@ -262,7 +265,7 @@ fun FilesListPage(
                 Column(modifier = Modifier.fillMaxWidth().padding(bottom = 32.dp)) {
                     ListItem(
                         headlineContent = { Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        supportingContent = { Text(formatSize(file.size)) },
+                        supportingContent = { Text(formatWorkspaceSize(file.size)) },
                         leadingContent = { 
                             Icon(
                                 imageVector = if (file.isDirectory) Icons.Default.Folder else Icons.AutoMirrored.Filled.InsertDriveFile,
@@ -272,6 +275,10 @@ fun FilesListPage(
                         }
                     )
                     HorizontalDivider()
+                    if (stage != null && !file.isDirectory) {
+                        ListItem(headlineContent = { Text("Stage file") },
+                            modifier = Modifier.clickable { stage(file.path); actionState.file = null })
+                    }
                     ListItem(
                         headlineContent = { Text("Rename") },
                         leadingContent = { Icon(Icons.Default.Edit, null) },

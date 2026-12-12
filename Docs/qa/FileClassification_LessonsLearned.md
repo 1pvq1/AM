@@ -158,4 +158,143 @@ In 3-column `LazyVerticalGrid` views (approx. 100dp card width), placing horizon
 
 ---
 
+## 7. Physical-device regression checks
+
+Use a JDK 21 Android debug build and a USB-connected phone. Select the physical device with `adb devices -l` and pass its serial to each ADB command. Verify the installed and built APK certificates match before updating with `adb install -r -t`. Keep the app's existing storage permissions and data so baseline and candidate runs see the same index.
+
+Create a uniquely named test directory under `/sdcard/Download` with 1,000 small text files named `am-fixture-0001.txt` through `am-fixture-1000.txt`. Use the same directory for both builds. Verify these flows through the actual app:
+
+- **Analyze:** Switch from simulated to real data and verify the storage tree loads.
+- **Classify:** Time a manual re-scan until the Re-scan action is enabled again. Find `am-fixture-0042.txt` through search and swipe through the Documents grid.
+- **Organize:** Open the fixture directory from Download and time the first visible fixture row. Check the tag dialog and the return to the parent directory.
+- **Clean:** Open the cleanup summary and scroll to the Recycle Bin. Keep all cleanup operations confined to test files.
+
+When verifying localized builds, change the language in both Settings layouts and reopen File Management. Check that Arabic mirrors the navigation, the selection survives app relaunch, and System clears the app-level override. On Android 13 and later, verify that a change in Android's App Languages screen is reflected in the in-app picker.
+
+For each flow, warm up once and record the next five repetitions. Reset the app's frame counters just before the action. Record time to the expected UI state separately from the frame metrics. If using a hierarchy dump that waits for the UI to settle, treat that elapsed time as an upper bound. Small frame counts make p95 and jank rates sensitive to individual frames.
+
+```sh
+APP=com.example.androidmaiden
+ARTIFACTS=$(mktemp -d)
+adb -s "$SERIAL" shell dumpsys gfxinfo "$APP" reset
+# Perform one flow and wait for its expected UI state.
+adb -s "$SERIAL" shell dumpsys gfxinfo "$APP" > "$ARTIFACTS/frames.txt"
+adb -s "$SERIAL" shell dumpsys gfxinfo "$APP" framestats > "$ARTIFACTS/framestats.txt"
+```
+
+For a flow that needs diagnosis, capture scheduler events with Perfetto. Enable the `android.surfaceflinger.frametimeline` data source in a text config when you need Android 12+ frame-timeline events. Collect a separate Simpleperf recording to attribute CPU time to app and framework code. Use unique trace filenames per run and store the results outside Git.
+
+```sh
+adb -s "$SERIAL" shell perfetto --background-wait \
+  -o /data/misc/perfetto-traces/am-file-flow.pftrace \
+  -t 30s --app "$APP" sched freq idle gfx view input binder_driver
+# Perform the flow while recording and pull the trace after Perfetto exits.
+adb -s "$SERIAL" pull /data/misc/perfetto-traces/am-file-flow.pftrace "$ARTIFACTS/"
+
+adb -s "$SERIAL" shell simpleperf record --app "$APP" \
+  -e cpu-clock -f 500 -g --duration 20 -o /data/local/tmp/am-file-flow.data
+# Perform the flow while this command runs.
+adb -s "$SERIAL" shell simpleperf report -i /data/local/tmp/am-file-flow.data -g \
+  > "$ARTIFACTS/cpu-callers.txt"
+```
+
+Record the device, Android version, build, dataset size, run count, and measurement boundaries. Remove the generated files, run Classify's re-scan while the empty folder still exists, then remove the folder and re-scan again. This lets the incremental scan clear the file entries before their parent disappears. If MediaStore retains the deleted test folder, remove its exact test record before the final re-scan. Restore any temporary app locale or display setting when the run is done.
+
+### Sony XQ-BQ72 run on December 10, 2026
+
+The Android 13 phone ran signer-matched debug APKs over the same app data and storage permission. The existing index contained about 22,000 files. The Organize runs opened the generated folder from physical storage. Each paired comparison uses five measured repetitions after one warm-up.
+
+The baseline Organize CPU profile captured 350 samples. The Room callback preparing and reading individual tag lookups accounted for 9.14% of inclusive samples. The profile also showed directory reads on the app's main thread. Organize now reads the directory on an I/O dispatcher and joins tags in path batches. On the 1,000-file fixture, the median time from tap to first visible file fell from 582 ms to 239 ms. The five baseline runs ranged from 537 to 631 ms and the candidate runs ranged from 230 to 255 ms.
+
+In the separate Perfetto captures, the longest app main-thread input dispatch during folder entry fell from 73.4 ms to 5.8 ms. The candidate CPU capture showed the batched Room query. Across the five unprofiled runs, Organize recorded seven janky frames out of 258 on the baseline and three out of 258 on the candidate. Median per-run frame p95 was 5 ms on the baseline and 9 ms on the candidate.
+
+| Flow | Baseline → candidate observed median | Baseline → candidate median frame p95 | Baseline → candidate janky frames |
+| --- | --- | --- | --- |
+| Analyze, switch to real data | 2,291 → 2,296 ms | 7 → 5 ms | 17/267 → 2/260 |
+| Classify, manual re-scan | 25,239 → 22,384 ms | 19 → 10 ms | 472/7,306 → 27/6,630 |
+| Classify, search for the indexed fixture file | 398 → 361 ms | 26 → 24 ms | 9/38 → 10/37 |
+| Classify, swipe in Documents grid | Timed gesture only | 9 → 7 ms | 0/276 → 0/275 |
+| Organize, open 1,000-file folder | 582 → 239 ms | 5 → 9 ms | 7/258 → 3/258 |
+| Clean, open summary | 2,281 → 2,263 ms | 38 → 44 ms | 7/10 → 10/10 |
+
+Analyze and Clean elapsed times include the hierarchy dump's wait for UI idle. Clean emitted two frames per measured run, so its frame statistics are sensitive to individual frames. The Clean summary and Recycle Bin opened successfully on both builds.
+
+The paired re-scan comparison used the same screenshot polling on both builds. It measured from the tap until the refresh icon returned to its idle appearance. The candidate ran first for this recheck. Re-scan remains the longest measured operation at roughly 22 seconds. Simpleperf attributed substantial CPU activity to recursive directory scanning, checks for deleted entries, and the MediaStore pass. The repository now coalesces overlapping requests from Analyze and Classify.
+
+Classify initially indexed the generated directory and none of its 1,000 text files, even though Organize could open the folder. The direct traversal can skip a new directory's files because the parent pass writes the child's modification timestamp before recursion. The unchanged-directory check then accepts that timestamp even when the child has no indexed files. After requesting a MediaStore refresh for `am-fixture-0042.txt` and running Classify again, the app indexed that file. The paired search runs measured from entering the query until that indexed file appeared. The folder-wide indexing gap remains reproducible without that per-file refresh.
+
+## 8. Persistent index and recoverable Organize
+
+| Area | Implementation and regression coverage |
+| --- | --- |
+| Database | [Room v10 schema](../../AndroidMaiden/shared/schemas/com.example.androidmaiden.data.local.AppDatabase/10.json) and [v9 to v10 migration](../../AndroidMaiden/shared/src/commonMain/kotlin/com/example/androidmaiden/data/local/FileWorkspaceMigration.kt). [Migration tests](../../AndroidMaiden/shared/src/jvmTest/kotlin/com/example/androidmaiden/data/local/FileWorkspaceMigrationTest.kt) open databases built from the exported v8 and v9 schemas and verify file metadata, tags and links, trash, chats, and to-dos. |
+| Index | [FileIndexer](../../AndroidMaiden/shared/src/commonMain/kotlin/com/example/androidmaiden/data/repository/FileIndexer.kt) reconciles complete directory listings and retains cached children when a listing is incomplete. The Sony run verified that a new directory went from pending to ready and indexed all 1,000 files without a MediaStore refresh. Android's protected directories produced partial or restricted status. |
+| Operations | [FileWorkspaceRepository](../../AndroidMaiden/shared/src/commonMain/kotlin/com/example/androidmaiden/data/repository/FileWorkspaceRepository.kt) journals each item and commits the index and tag updates together. [AndroidFileStorage](../../AndroidMaiden/shared/src/androidMain/kotlin/com/example/androidmaiden/platform/AndroidFileStorage.kt) handles permissions, volume and file identity, exclusive destination creation, and byte verification. [Repository tests](../../AndroidMaiden/shared/src/jvmTest/kotlin/com/example/androidmaiden/data/repository/FileWorkspaceTest.kt) exercise access loss, reconciliation and tag retention, collisions, cross-volume undo, and interruption with an ambiguous destination. |
+| Screens | [FileWorkspaceHost](../../AndroidMaiden/composeApp/src/commonMain/kotlin/com/example/androidmaiden/presentation/ui/screens/fileSystem/FileWorkspaceHost.kt) provides the tray, destination picker, collision review, and history. [Organize](../../AndroidMaiden/composeApp/src/commonMain/kotlin/com/example/androidmaiden/presentation/ui/screens/fileSystem/organize/FileOrganizePage.kt) observes Room for folder contents, tag assignments, and persisted filters. [Clean](../../AndroidMaiden/composeApp/src/commonMain/kotlin/com/example/androidmaiden/presentation/ui/screens/fileSystem/clean/FileCleanContent.kt) shows equal-size and potentially empty-folder candidates for review and keeps Recycle Bin restoration available. |
+
+### Physical fixture and timing
+
+The Slice 1 baseline was the installed v9 debug build. The signer-matched v10 debug build upgraded it on the Sony XQ-BQ72 running Android 13. The primary fixture was `/sdcard/Download/AM-Slice1-QA` with `qa-slice1-0001.txt` through `qa-slice1-1000.txt`. The mounted SD held a separate `AM-Slice1-QA` destination. Keep transfer and cleanup actions inside those fixtures. Classify found `qa-slice1-0042.txt` in search, and the staged item survived a force-stop and relaunch.
+
+Analyze's real-data mode, cached results, and verification time also survived a force-stop and relaunch. Clean displayed the review-only candidates and the Recycle Bin. No files were deleted through Clean during QA.
+
+Physical instrumentation ran the installed app's storage adapter and Room-backed repository against isolated QA data. It verified same-volume copies, SD copies and moves, default Skip, Keep both, approved Overwrite, multiple tag assignments, operation history and filters after reopening the database, and undo with destination-byte restoration. The overwrite backup survived undo and disappeared after explicit discard. The adapter rejected a file that changed externally and blocked writes when All Files access was revoked. The original permission was restored after that check.
+
+Use the frame capture commands in section 7. Run one warm-up and five measured repetitions on each build. For scans, measure from tapping Re-scan until its icon returns to idle. For folder entry, time the first visible `qa-slice1-` row. For the tray, time the first visible Remove action. The tray first ships in Slice 1.
+
+| Flow | Baseline median (range) | Slice 1 median (range) | Median frame p95 | Janky frames |
+| --- | ---: | ---: | ---: | ---: |
+| Classify, manual re-scan | 19,622 ms (16,186–19,970) | 6,611 ms (6,274–7,107) | 40 → 6 ms | 405/4,602 → 0/1,830 |
+| Organize, first fixture row | 201 ms (115–219) | 259 ms (223–277) | 9 → 48 ms | 2/264 → 19/28 |
+| Open Staging Tray | — | 341 ms (289–342) | 12 ms | 13/379 |
+
+The scan result covers the observed UI refresh and incorporates the change from the old incremental filesystem and MediaStore passes to Room reconciliation from directory listings. It does not bound a first scan on a larger or slower volume. Folder entry regressed by 58 ms at the median. The candidate emitted five or six frames per measured entry, which makes its frame percentiles and jank rate sensitive to individual frames.
+
+A separate candidate Simpleperf run recorded 1,559 CPU samples over four folder entries. RenderThread's Skia draw was 11.16% of inclusive samples, Compose layout remeasurement was 8.98%, and lazy-list measurement was 5.90%. Inclusive samples can overlap. The scheduler and graphics Perfetto capture for this flow is stored with the local QA evidence.
+
+The phone captures include compact dark Classify, search with a staged file, the tray, Overwrite review, and Organize at compact and wide widths and at 1.3× text scale. The headless Desktop `ImageComposeScene` renderer captured the shipped Organize and Operation History composables at 360 and 900 dp and at 1.3× text scale using synthetic Room data. Inspect the storage labels, partial-result notice, filenames, and recovery actions. Save screenshots and traces in a private QA directory outside Git.
+
+The JVM suite simulates low space and loss of the destination, an external file edit, and interruptions before and after destination verification. The physical run covered the external edit and permission revocation. Physical card removal, a nearly full volume, and a process kill at a specific filesystem checkpoint were outside this run.
+
+After removing both generated folders, a parent-directory refresh left zero fixture file rows and zero fixture tray entries. The Sony kept its original app language, display density, and All Files access.
+
+### Build checks
+
+Use JDK 21 to run `:shared:jvmTest`, `:composeApp:jvmTest`, `:composeApp:assembleDebug`, and `:composeApp:compileKotlinIosArm64`. `:composeApp:lintDebug` reported 233 errors, 425 warnings, and 2 hints. Its first error was the existing missing translations for `hardware_monitor_title`. Find the details in `composeApp/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt`.
+
 *Document Created: Feb 2025*
+
+## 9. Slice 2 diagnostics and safe cleanup
+
+| Acceptance check | Implementation | Verification |
+| --- | --- | --- |
+| Compact status, storage sizes, and Organize rows | [FileContentStatus](../../AndroidMaiden/composeApp/src/commonMain/kotlin/com/example/androidmaiden/presentation/ui/screens/fileSystem/FileContentStatus.kt), [FileSizes](../../AndroidMaiden/composeApp/src/commonMain/kotlin/com/example/androidmaiden/presentation/ui/screens/fileSystem/FileSizes.kt), [Organize](../../AndroidMaiden/composeApp/src/commonMain/kotlin/com/example/androidmaiden/presentation/ui/screens/fileSystem/organize/FileOrganizePage.kt) | [Headless desktop checks](../../AndroidMaiden/composeApp/src/jvmTest/kotlin/com/example/androidmaiden/presentation/ui/screens/fileSystem/FileManagementRenderingTest.kt) render all five File Management surfaces at 360 dp, at 360 dp with 1.3× text and RTL, and at 900 dp. The generated PNGs are in `composeApp/build/reports/file-management`. |
+| Scan evidence and folder summaries | [FileIndexer](../../AndroidMaiden/shared/src/commonMain/kotlin/com/example/androidmaiden/data/repository/FileIndexer.kt), [FileDiagnosticsRepository](../../AndroidMaiden/shared/src/commonMain/kotlin/com/example/androidmaiden/data/repository/FileDiagnosticsRepository.kt), [Analyze sheet](../../AndroidMaiden/composeApp/src/commonMain/kotlin/com/example/androidmaiden/presentation/ui/screens/fileSystem/analyze/AnalysisFolderSheet.kt) | An indexed subtree includes only paths within the selected folder. A verified empty state needs the raw count from a complete listing. Partial scans keep cached rows and the last successful verification. |
+| Room compatibility | [v11 schema](../../AndroidMaiden/shared/schemas/com.example.androidmaiden.data.local.AppDatabase/11.json), [10 to 11 migration](../../AndroidMaiden/shared/src/commonMain/kotlin/com/example/androidmaiden/data/local/FileDiagnosticsMigration.kt), [migration fixture test](../../AndroidMaiden/shared/src/jvmTest/kotlin/com/example/androidmaiden/data/local/FileWorkspaceMigrationTest.kt) | Exported v8, v9, and v10 fixtures migrate to v11. The v10 fixture retains its tray, history, and last verified directory time alongside the earlier file, tag, trash, chat, and to-do records. |
+| Cleanup rules, verification, and recovery | [FileClearRepository](../../AndroidMaiden/shared/src/commonMain/kotlin/com/example/androidmaiden/data/repository/FileClearRepository.kt), [Android storage](../../AndroidMaiden/shared/src/androidMain/kotlin/com/example/androidmaiden/platform/AndroidFileStorage.kt), [Clean UI](../../AndroidMaiden/composeApp/src/commonMain/kotlin/com/example/androidmaiden/presentation/ui/screens/fileSystem/clean/FileCleanContent.kt) | [Repository tests](../../AndroidMaiden/shared/src/jvmTest/kotlin/com/example/androidmaiden/data/repository/FileClearRepositoryTest.kt) cover same-size files with different bytes, a changed keeper, app and folder allowlists, restore collisions, tag continuity, explicit purge, low space, and recovery after verified removal. |
+
+Clean uses exact content fingerprints and preserves a separate verified keeper. A newly staged item occupies space on its original volume until purge. Legacy rows remain visible in the bin. The old Android build pointed them at `/tmp/trash`, which is outside the new Android adapter's managed storage.
+
+Use isolated `AM-Slice2-QA` folders under primary Download and on the mounted SD card. The primary fixture consists of 1,000 generated text files, a known duplicate, an equal-size file with different bytes, and an empty directory. The SD fixture contains the identical copy and a second empty directory. Keep file actions inside these fixtures. Record the installed APK signature, device settings, and completion criterion before changing builds. Retain raw screenshots and frame data outside Git.
+
+The lock-screen and accessibility hierarchy can interrupt a physical run. Use the same completion criterion on the two builds and report any incomplete pair separately. For a refresh, time tap to re-scan control idle. For Organize, time tap to the first visible fixture row. For Analyze, record the old Folder Analysis dialog and the new summary after their indexed contents appear. A hierarchy dump includes accessibility idle time and provides a coarser reading than a direct accessibility event.
+
+### Slice 2 measurements on the Sony XQ-BQ72
+
+The installed v10 build and its signer-matched v11 candidate used the same primary and SD fixtures. Each comparison excludes one warm-up and uses five measured repetitions.
+
+| Flow | Slice 1 median | Slice 2 median | Frame p95, median across runs | Janky frames |
+| --- | ---: | ---: | ---: | ---: |
+| Classify re-scan | 6,830 ms | 7,576 ms | 7 → 7 ms | 1/1,854 → 3/2,266 |
+| Organize folder entry | 247 ms | 281 ms | 48 → 53 ms | 16/26 → 16/26 |
+| Analyze folder statistics or summary | 190 ms | 495 ms | 8 → 53 ms | 5/275 → 29/376 |
+
+The folder-entry check stops at the first visible fixture folder. Analyze stops at the existing statistics dialog on Slice 1 and the largest-items section of the Room-backed summary on Slice 2. The new summary includes additional data. The folder-entry frame percentiles come from only a few frames per repetition. Summary opening remains the largest measured regression.
+
+Physical instrumentation of the installed candidate verified Room v11 and all 1,000 indexed fixture files. It exercised independent regular-file staging and restore on primary storage and SD, confirmed that an occupied restore path preserved its new file, and staged and purged a verified empty SD folder. Equal-size files with distinct content did not appear as verified duplicates. JVM fault injection covers low space, SD availability and access loss, and recovery at a verified filesystem checkpoint.
+
+Phone screenshots cover the compact dashboard and Classify view, the Analyze fixture summary, Clean's Recycle Bin and allowlist, and Organize at 360 dp and the wide layout. The 1.3× Arabic Organize capture also verifies mirrored navigation and Arabic digits in the byte labels. The original English app locale, display density, text scale, and storage access were restored.
+
+JDK 21 passed both JVM suites, `:composeApp:assembleDebug`, and `:composeApp:compileKotlinIosArm64`. The existing `:composeApp:lintDebug` baseline still reports 233 errors. The first is the missing translations for `hardware_monitor_title`.
+
+The Sony Clean confirmation showed one selected fixture folder and its exact byte count before the action was cancelled. Both generated fixture trees were removed. Parent reconciliation verified that their rows were cleared and returned saved fixture paths to the parent. The temporary instrumentation package and input helper were removed.

@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.components
 
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.formatWorkspaceSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -171,16 +172,12 @@ fun FileCategoryStrip(category: FileCategory, onClick: () -> Unit) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = category.name,
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    style = MaterialTheme.typography.labelLarge
                 )
                 Text(
                     text = "${category.count ?: 0} items",
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -195,8 +192,8 @@ fun FileCategoryStrip(category: FileCategory, onClick: () -> Unit) {
  */
 @Composable
 fun FileCategoryCard(category: FileCategory, onClick: () -> Unit) {
-    val description = if (category.count != null && category.totalSizeMb != null) {
-        "${category.count} files • ${category.totalSizeMb} MB"
+    val description = if (category.count != null && category.totalSizeBytes != null) {
+        "${category.count} files • ${formatWorkspaceSize(category.totalSizeBytes)}"
     } else {
         "Calculating..."
     }

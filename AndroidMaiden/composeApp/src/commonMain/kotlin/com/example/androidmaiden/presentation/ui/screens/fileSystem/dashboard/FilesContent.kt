@@ -20,7 +20,8 @@ import androidx.compose.ui.layout.*
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.*
-import com.example.androidmaiden.core.util.formatSize
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.formatWorkspaceSize
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.formatFileCount
 import com.example.androidmaiden.domain.model.Screen
 import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.presentation.ui.components.BaseCard
@@ -57,9 +58,9 @@ fun FilesContent(
     columns: Int,
     features: List<FileFeature>,
     storageStats: StorageStats,
-    onNavigate: (Screen) -> Unit
+    onNavigate: (Screen) -> Unit,
+    statusContent: @Composable () -> Unit = {}
 ) {
-    var isGbMode by remember { mutableStateOf(false) }
 
     if (columns == 1) {
         val scrollState = rememberScrollState()
@@ -118,8 +119,6 @@ fun FilesContent(
                 if (scrollFraction > 0.01f) {
                     CompactStorageBadge(
                         stats = storageStats,
-                        isGbMode = isGbMode,
-                        onToggleGbMode = { isGbMode = !isGbMode },
                         modifier = Modifier.graphicsLayer {
                             alpha = scrollFraction
                             scaleX = 0.7f + 0.3f * scrollFraction
@@ -133,6 +132,7 @@ fun FilesContent(
              * Collapsible Header Section (Description + Full Storage Card) placed above the scroll container.
              * Collapses smoothly via NestedScrollConnection without layout loops or jitter.
              */
+            statusContent()
             val headerAlpha = 1f - scrollFraction
             if (headerAlpha > 0.01f) {
                 Box(
@@ -170,8 +170,6 @@ fun FilesContent(
 
                         StorageSummaryCard(
                             stats = storageStats,
-                            isGbMode = isGbMode,
-                            onToggleGbMode = { isGbMode = !isGbMode }
                         )
                     }
                 }
@@ -201,6 +199,7 @@ fun FilesContent(
                 text = stringResource(id = "file_management"),
                 style = MaterialTheme.typography.headlineMedium
             )
+            statusContent()
             Spacer(Modifier.height(8.dp))
             Text(
                 text = stringResource(id = "file_management_description"),
@@ -214,8 +213,6 @@ fun FilesContent(
              */
             StorageSummaryCard(
                 stats = storageStats,
-                isGbMode = isGbMode,
-                onToggleGbMode = { isGbMode = !isGbMode }
             )
 
             Spacer(Modifier.height(24.dp))
@@ -238,19 +235,14 @@ fun FilesContent(
  * Card showing a summary of storage usage.
  *
  * @param stats Current storage usage statistics.
- * @param isGbMode Whether storage size is displayed in GB mode.
- * @param onToggleGbMode Callback to toggle unit display mode.
  */
 @Composable
 private fun StorageSummaryCard(
-    stats: StorageStats,
-    isGbMode: Boolean,
-    onToggleGbMode: () -> Unit
+    stats: StorageStats
 ) {
     ElevatedCard(
         modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onToggleGbMode() },
+            .fillMaxWidth(),
         colors = CardDefaults.elevatedCardColors(
             containerColor = MaterialTheme.colorScheme.secondaryContainer
         )
@@ -261,22 +253,18 @@ private fun StorageSummaryCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Used Storage",
+                    text = "Indexed size",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
                 Text(
-                    text = if (isGbMode) {
-                        "${stats.totalSize / (1024 * 1024 * 1024)} GB"
-                    } else {
-                        formatSize(stats.totalSize)
-                    },
-                    style = MaterialTheme.typography.headlineLarge,
+                    text = formatWorkspaceSize(stats.totalSize),
+                    style = MaterialTheme.typography.headlineLarge.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
                 Text(
-                    text = "${stats.fileCount} Files • ${stats.folderCount} Folders",
+                    text = "${formatFileCount(stats.fileCount, "files")} · ${formatFileCount(stats.folderCount, "folders")}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.7f)
                 )
@@ -295,19 +283,15 @@ private fun StorageSummaryCard(
  * Compact badge showing storage icon and numerical value aligned with the top-right corner of title.
  *
  * @param stats Current storage statistics.
- * @param isGbMode Whether storage size is displayed in GB mode.
- * @param onToggleGbMode Callback to toggle unit display mode.
  * @param modifier Modifier for positioning and animation.
  */
 @Composable
 private fun CompactStorageBadge(
     stats: StorageStats,
-    isGbMode: Boolean,
-    onToggleGbMode: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
-        modifier = modifier.clickable { onToggleGbMode() },
+        modifier = modifier,
         shape = CardDefaults.shape,
         color = MaterialTheme.colorScheme.secondaryContainer,
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer
@@ -324,11 +308,7 @@ private fun CompactStorageBadge(
                 tint = MaterialTheme.colorScheme.primary
             )
             Text(
-                text = if (isGbMode) {
-                    "${stats.totalSize / (1024 * 1024 * 1024)} GB"
-                } else {
-                    formatSize(stats.totalSize)
-                },
+                text = formatWorkspaceSize(stats.totalSize),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold
             )

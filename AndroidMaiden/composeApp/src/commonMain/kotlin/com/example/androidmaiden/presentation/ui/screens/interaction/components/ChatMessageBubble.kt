@@ -18,11 +18,18 @@ import com.example.androidmaiden.domain.model.ChatMessage
 import com.example.androidmaiden.domain.model.Sender
 import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.presentation.ui.markdown.MarkdownRenderer
+import com.example.androidmaiden.presentation.ui.markdown.SpokenSentence
 import com.example.androidmaiden.presentation.ui.theme.core.*
 import org.jetbrains.compose.ui.tooling.preview.Preview
 
 @Composable
-fun ChatMessageBubble(chatMessage: ChatMessage, isStreaming: Boolean = false, richMarkdown: Boolean = false) {
+fun ChatMessageBubble(
+    chatMessage: ChatMessage,
+    isStreaming: Boolean = false,
+    richMarkdown: Boolean = false,
+    spokenSentence: SpokenSentence? = null,
+    followSpeech: Boolean = false
+) {
     val outgoing = chatMessage.sender == Sender.USER
     val colors = MaterialTheme.colorScheme
     Row(
@@ -58,7 +65,10 @@ fun ChatMessageBubble(chatMessage: ChatMessage, isStreaming: Boolean = false, ri
                         }
                     }
                     if (chatMessage.message.isNotBlank()) {
-                        MarkdownRenderer(chatMessage.message, isStreaming && !outgoing, richMarkdown = richMarkdown)
+                        MarkdownRenderer(
+                            chatMessage.message, isStreaming && !outgoing, richMarkdown = richMarkdown,
+                            spokenSentence = spokenSentence, followSpeech = followSpeech
+                        )
                     }
                 }
             }

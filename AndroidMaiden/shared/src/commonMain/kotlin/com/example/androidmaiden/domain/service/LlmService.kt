@@ -14,6 +14,8 @@ interface LlmService {
     /** Whether the adapter can produce chat replies on this platform. */
     fun supportsChatProvider(providerId: String): Boolean = true
 
+    fun supportsAvatarActions(providerId: String): Boolean = providerId == "local" && supportsChatProvider(providerId)
+
     fun generateContentStream(prompt: String, history: List<ChatMessage>): Flow<String>
 
     fun generateTurn(prompt: String, history: List<ChatMessage>, tools: CharacterToolSession): Flow<LlmTurnEvent> =

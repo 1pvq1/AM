@@ -17,6 +17,8 @@ class DesktopInferenceEngine internal constructor(
     private val monitor: JvmResourceMonitor? = null,
     private val openRuntime: (LiteRtConfiguration) -> LiteRtRuntime
 ) : OnDeviceInferenceEngine, LocalInferenceControls {
+    override val supportsTurnInstructions: Boolean get() = true
+
     private data class Loaded(
         val requestedBackend: LocalBackend,
         val configuration: LiteRtConfiguration,
@@ -48,8 +50,9 @@ class DesktopInferenceEngine internal constructor(
     override fun generateResponseStream(
         model: LocalAiModel,
         prompt: String,
-        history: List<ChatMessage>
-    ): Flow<String> = generate(model, prompt, history)
+        history: List<ChatMessage>,
+        turnInstruction: String?
+    ): Flow<String> = generate(model, prompt, history, turnInstruction)
 
     /** Checks whether a native engine is loaded. */
     override fun isReady(): Boolean = state.value.backend != null
@@ -87,14 +90,23 @@ class DesktopInferenceEngine internal constructor(
     }
 
     /** Emits only the requested turn and keeps its native handles inside the engine lock. */
-    private fun generate(model: LocalAiModel?, prompt: String, history: List<ChatMessage>): Flow<String> = flow {
+    private fun generate(
+        model: LocalAiModel?,
+        prompt: String,
+        history: List<ChatMessage>,
+        turnInstruction: String? = null
+    ): Flow<String> = flow {
         useEngine {
             val selected = model ?: checkNotNull(loaded) { "Select an on-device model first." }.configuration.model
             val profile = profileFor(selected)
+            val requestProfile = turnInstruction?.let {
+                val instruction = listOfNotNull(profile.instruction?.takeIf(String::isNotBlank), it).joinToString("\n\n")
+                profile.copy(instruction = instruction)
+            } ?: profile
             prepare(selected, profile.profile)
             val engine = checkNotNull(loaded)
             measure(LocalInferenceActivity.GENERATING, selected) {
-                engine.runtime.conversation(history, benchmark = false, profile = profile).use { turn ->
+                engine.runtime.conversation(history, benchmark = false, profile = requestProfile).use { turn ->
                     emitAll(turn.stream(prompt))
                 }
             }

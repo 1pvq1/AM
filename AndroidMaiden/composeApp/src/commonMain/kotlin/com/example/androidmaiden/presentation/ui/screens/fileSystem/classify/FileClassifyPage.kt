@@ -1,6 +1,11 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.classify
 
 import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Modifier
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.*
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import com.example.androidmaiden.presentation.ui.adaptive.LocalWindowSizeClass
 import com.example.androidmaiden.presentation.ui.features.fileSys.ViewMode
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.PersistentFileViewModel
@@ -32,40 +37,73 @@ fun FileClassifyPage(onBack: () -> Unit = {}) {
     // Local UI state
     var isSearchActive by remember { mutableStateOf(false) }
 
-    // Trigger incremental sync once on startup
-    LaunchedEffect(Unit) {
-        vm.startSync()
+    val workspace = LocalFileWorkspace.current
+    val access = LocalRequestFileAccess.current
+    val scope = rememberCoroutineScope()
+    val volumes by vm.repository.scanVolumes.collectAsState(initial = emptyList())
+    val scan = volumes.firstOrNull { it.path == (selectedStoragePath ?: vm.repository.getScannedPath()) }
+    var restoredCategory by remember { mutableStateOf<String?>(null) }
+
+    fun save(key: String, value: String) { scope.launch { workspace?.saveSetting(key, value) } }
+
+    LaunchedEffect(workspace) {
+        val settings = workspace?.settings?.first().orEmpty()
+        vm.selectStorageLocation(settings["classify_volume"]?.takeIf { it.isNotEmpty() })
+        ViewMode.entries.firstOrNull { it.name == settings["classify_view"] }?.let(vm::setViewMode)
+        restoredCategory = settings["classify_category"]?.takeIf { it.isNotEmpty() }
+        if (vm.repository.scanVolumes.first().isEmpty()) vm.startSync()
     }
 
     val windowSizeClass = LocalWindowSizeClass.current
 
-    FileClassifyCoordinator(
-        windowSizeClass = windowSizeClass,
-        categories = categories,
-        isSyncing = isSyncing,
-        viewMode = viewMode,
-        selectedCategory = selectedCategory,
-        searchQuery = searchQuery,
-        searchResults = searchResults,
-        isSearchActive = isSearchActive,
-        storageLocations = storageLocations,
-        selectedStoragePath = selectedStoragePath,
-        storageLocationInfo = storageLocationInfo,
-        onBack = onBack,
-        onSync = { vm.startSync() },
-        onToggleView = {
-            val nextMode = if (viewMode == ViewMode.LIST) ViewMode.GRID else ViewMode.LIST
-            vm.setViewMode(nextMode)
-        },
-        onSearchOpen = { isSearchActive = true },
-        onSearchClose = {
-            isSearchActive = false
-            vm.updateSearchQuery("")
-        },
-        onSearchQueryChange = { vm.updateSearchQuery(it) },
-        onCategorySelect = { vm.selectCategory(it) },
-        onCategoryBack = { vm.selectCategory(null) },
-        onStorageSelect = { storage -> vm.selectStorageLocation(storage.path) },
-        onDeleteFile = { vm.deleteFile(it.path) }
-    )
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f)) {
+            FileClassifyCoordinator(
+                windowSizeClass = windowSizeClass,
+                categories = categories,
+                isSyncing = isSyncing,
+                viewMode = viewMode,
+                selectedCategory = categories.firstOrNull { it.type == (restoredCategory ?: selectedCategory?.type) },
+                searchQuery = searchQuery,
+                searchResults = searchResults,
+                isSearchActive = isSearchActive,
+                storageLocations = storageLocations,
+                selectedStoragePath = selectedStoragePath,
+                storageLocationInfo = storageLocationInfo,
+                onBack = onBack,
+                onSync = { vm.startSync() },
+                onToggleView = {
+                    val nextMode = if (viewMode == ViewMode.LIST) ViewMode.GRID else ViewMode.LIST
+                    vm.setViewMode(nextMode)
+                    save("classify_view", nextMode.name)
+                },
+                onSearchOpen = { isSearchActive = true },
+                onSearchClose = {
+                    isSearchActive = false
+                    vm.updateSearchQuery("")
+                },
+                onSearchQueryChange = { vm.updateSearchQuery(it) },
+                onCategorySelect = {
+                    restoredCategory = it.type
+                    vm.selectCategory(it)
+                    save("classify_category", it.type)
+                },
+                onCategoryBack = {
+                    restoredCategory = null
+                    vm.selectCategory(null)
+                    save("classify_category", "")
+                },
+                onStorageSelect = { storage ->
+                    vm.selectStorageLocation(storage.path)
+                    save("classify_volume", storage.path)
+                },
+                onDeleteFile = { vm.deleteFile(it.path) },
+                statusContent = {
+                    FileContentStatus(fileContentState(scan?.state, categories.sumOf { it.count ?: 0 }, isSyncing),
+                        scan?.state, scan?.lastSuccessfulAt, requestAccess = access,
+                        attemptAt = scan?.finishedAt, scope = scan?.path)
+                }
+            )
+        }
+    }
 }

@@ -80,6 +80,7 @@ internal fun CharacterCanvas(
     staticPose: Boolean = false,
     requestedBackend: CharacterBackend = artStyle.characterBackend,
     expressionPreview: ExpressionPreviewLayers? = null,
+    backdrop: Boolean = false,
     renderOverride: (@Composable (readFrame: () -> CharacterRenderState, modifier: Modifier) -> Unit)? = null
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -122,7 +123,7 @@ internal fun CharacterCanvas(
 
     val diagnostics = renderOverride != null
     val illustrated = target.backend == CharacterBackend.LAYERED && !diagnostics
-    val surface = modifier.pointerInput(director, illustrated, diagnostics, target.backend, staticPose) {
+    val surface = modifier.pointerInput(director, illustrated, diagnostics, target.backend, staticPose, backdrop) {
         val flatArtwork = target.backend == CharacterBackend.PIXEL_ATLAS || target.backend == CharacterBackend.ILLUSTRATION_FRAMES
         if (staticPose || director == null || (flatArtwork && !diagnostics)) {
             return@pointerInput
@@ -140,7 +141,7 @@ internal fun CharacterCanvas(
                             (touch && event.type == PointerEventType.Press))) {
                         director.updatePointer(if (illustrated) {
                             val stage = Size(size.width.toFloat(), size.height.toFloat())
-                            val camera = detailedAvatarCamera(stage, currentZoom, DetailedAvatarMargin.toPx())
+                            val camera = avatarCamera(artStyle, stage, currentZoom, AvatarCameraMargin.toPx(), backdrop)
                             detailedAvatarPointer(pointer.position, camera)
                         } else {
                             CharacterPointer(pointer.position.x, pointer.position.y, size.width.toFloat(), size.height.toFloat())
@@ -156,9 +157,9 @@ internal fun CharacterCanvas(
     when {
         renderOverride != null -> renderOverride(readFrame, surface)
         target.native != null -> target.native.Render(readFrame, { catalog?.get(target.backend, it)?.binding }, zoom, surface)
-        artStyle == AvatarArtStyle.DETAILED_SVG -> SvgAvatar(bound, readFrame, zoom, surface, expressionPreview)
-        artStyle == AvatarArtStyle.DETAILED_25D -> DetailedAvatar(bound, readFrame, zoom, surface, expressionPreview)
-        illustration != null -> IllustrationAvatar(illustration, illustrationBinding, readFrame, surface)
-        else -> CharacterSprite(bound, readFrame, surface)
+        artStyle == AvatarArtStyle.DETAILED_SVG -> SvgAvatar(bound, readFrame, zoom, surface, expressionPreview, backdrop)
+        artStyle == AvatarArtStyle.DETAILED_25D -> DetailedAvatar(bound, readFrame, zoom, surface, expressionPreview, backdrop)
+        illustration != null -> IllustrationAvatar(illustration, illustrationBinding, readFrame, zoom, surface)
+        else -> CharacterSprite(bound, readFrame, zoom, surface)
     }
 }

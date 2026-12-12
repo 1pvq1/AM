@@ -3,8 +3,8 @@ package com.example.androidmaiden.presentation.ui.screens.fileSystem.dashboard
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.*
 import com.example.androidmaiden.domain.model.Screen
-import com.example.androidmaiden.platform.RequestStoragePermission
 import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.presentation.ui.adaptive.LocalWindowSizeClass
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.PersistentFileViewModel
@@ -28,15 +28,24 @@ fun FilesPage(onNavigate: (Screen) -> Unit) {
         FileFeature(stringResource(id = "clean"), stringResource(id = "clean_description"), Icons.Default.CleaningServices, Screen.FileClean)
     )
 
-    // Request storage permission
-    RequestStoragePermission()
 
     val windowSizeClass = LocalWindowSizeClass.current
 
+    val volumes by vm.repository.scanVolumes.collectAsState(initial = emptyList())
+    val syncing by vm.isSyncing.collectAsState()
+    val primary = volumes.firstOrNull { it.path == vm.repository.getScannedPath() }
+    val requestAccess = LocalRequestFileAccess.current
     FilesAdaptiveCoordinator(
         windowSizeClass = windowSizeClass,
         features = features,
         storageStats = storageStats,
-        onNavigate = onNavigate
+        onNavigate = onNavigate,
+        statusContent = {
+            FileContentStatus(
+                fileContentState(primary?.state, storageStats.fileCount, syncing),
+                primary?.state, primary?.lastSuccessfulAt, vm::startSync, requestAccess,
+                attemptAt = primary?.finishedAt, scope = primary?.path ?: vm.repository.getScannedPath()
+            )
+        }
     )
 }

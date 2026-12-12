@@ -66,7 +66,7 @@ internal fun LlmServiceImpl.streamOpenAiTurn(
         } + openAiMessage("user", prompt, image)
         val definitions = tools?.let { listOf(CharacterAgentTools.definition(it.offeredIntents)) }
 
-        suspend fun round(request: OpenAiChatRequest) = client.preparePost(url) {
+        suspend fun round(request: OpenAiChatRequest, allowCue: Boolean) = client.preparePost(url) {
             contentType(ContentType.Application.Json)
             if (!apiKey.isNullOrBlank()) bearerAuth(apiKey)
             setBody(json.encodeToString(OpenAiChatRequest.serializer(), request))
@@ -78,7 +78,17 @@ internal fun LlmServiceImpl.streamOpenAiTurn(
                 } else ""
                 throw OpenAiHttpFailure(response.status, rejectsTools(details), compatibilityFailure && request.streamOptions != null)
             }
-            response.bodyAsChannel().readRound(collectTools = request.tools != null) { send(LlmTurnEvent.TextDelta(it)) }
+            val cues = tools?.let { AvatarCueStream(it, allowCue) }
+            val result = response.bodyAsChannel().readRound(collectTools = request.tools != null) { delta ->
+                val visible = cues?.accept(delta) { send(it) } ?: delta
+                if (visible.isNotEmpty()) send(LlmTurnEvent.TextDelta(visible))
+                visible
+            }
+            if (cues == null || strict && !result.complete) result else {
+                val tail = cues.finish { send(it) }
+                if (tail.isNotEmpty()) send(LlmTurnEvent.TextDelta(tail))
+                result.copy(text = result.text + tail)
+            }
         }
 
         suspend fun compatibleRound(messages: List<OpenAiMessage>, allowTools: Boolean): OpenAiRound {
@@ -89,7 +99,14 @@ internal fun LlmServiceImpl.streamOpenAiTurn(
             )
             while (true) {
                 try {
-                    return round(request).also {
+                    val instruction = tools?.let {
+                        if (allowTools) avatarActionInstruction(it.offeredIntents, nativeTools = request.tools != null)
+                        else "Continue the reply in natural language. The avatar action is already handled."
+                    }
+                    val prompted = if (instruction == null) request else request.copy(
+                        messages = listOf(openAiMessage("system", instruction, null)) + messages
+                    )
+                    return round(prompted, allowCue = allowTools).also {
                         check(!strict || it.complete) { "The model connection closed before the reply finished." }
                     }
                 } catch (failure: OpenAiHttpFailure) {
@@ -160,7 +177,10 @@ private data class OpenAiRound(
     val usage: LlmUsage?, val outputLimitReached: Boolean
 )
 
-private suspend fun ByteReadChannel.readRound(collectTools: Boolean, emitText: suspend (String) -> Unit): OpenAiRound {
+private suspend fun ByteReadChannel.readRound(
+    collectTools: Boolean,
+    forwardText: suspend (String) -> String
+): OpenAiRound {
     val text = StringBuilder()
     val event = StringBuilder()
     val fragments = mutableMapOf<Int, ToolFragments>()
@@ -184,8 +204,8 @@ private suspend fun ByteReadChannel.readRound(collectTools: Boolean, emitText: s
         if (choice.finishReason != null || choice.message != null) complete = true
         if (choice.finishReason == "length") outputLimitReached = true
         if (delta != null) {
-            if (collectTools) text.append(delta)
-            emitText(delta)
+            val visible = forwardText(delta)
+            if (collectTools) text.append(visible)
         }
         if (collectTools) {
             choice.message?.toolCalls?.let { responseCalls = it.take(MAX_TOOL_CALLS) }

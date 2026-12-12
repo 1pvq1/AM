@@ -25,14 +25,14 @@ internal val presentationModule = module {
     factory { PersistentFileViewModel(get(), get()) }
     factory { UsbTransferViewModel(get()) }
     factory { NavigationViewModel(getOrNull<PlatformCapabilities>() ?: PlatformCapabilities()) }
-    factory { FileScannerViewModel(get(), get(), getOrNull()) }
+    factory { FileScannerViewModel(get(), get(), getOrNull(), getOrNull()) }
     factory { FileOrganizeViewModel(get()) }
     factory { FileClearViewModel(get()) }
     factory { TodoViewModel(get(), get(), get(), getOrNull() ?: UnsupportedTodoReminderScheduler) }
-    factory { CharacterInteractionViewModel(get(), get(), get(), get(), getOrNull(), getOrNull(), get(), get()) }
+    factory { CharacterInteractionViewModel(get(), get(), get(), get(), getOrNull(), getOrNull(), get(), get(), get()) }
     factory { AdvancedLlmSettingsViewModel(get(), get(), get()) }
     factory { LocalModelViewModel(getOrNull(), getOrNull(), getOrNull(), get(), getOrNull()) }
     factory { ThemeMatchingViewModel(get(), get()) }
     factory { HardwareViewModel(get(), getOrNull(), getOrNull(), get()) }
-    single { SettingsViewModel(get()) }
+    single { SettingsViewModel(get(), get()) }
 }

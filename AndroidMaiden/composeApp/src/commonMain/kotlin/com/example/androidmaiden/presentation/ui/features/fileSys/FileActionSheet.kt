@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.features.fileSys
 
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.formatWorkspaceSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -101,7 +102,7 @@ fun FileActionSheetContent(
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary
         )
-        DetailRow("Size", node.size?.let { formatSize(it) } ?: "N/A")
+        DetailRow("Size", node.size?.let { formatWorkspaceSize(it) } ?: "N/A")
         DetailRow("Type", if (node.isFolder) "Folder" else "File")
         DetailRow("Last Modified", node.lastModified?.let { formatDateTime(it) } ?: "Unknown")
     }

@@ -7,6 +7,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.LocalStageFile
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -75,7 +76,9 @@ fun FileAnalysisContent(
     onHiddenFilterModeChange: (HiddenFilterMode) -> Unit = {},
     onNavigateToStackIndex: (Int) -> Unit,
     onDeleteNode: (FileSysNode) -> Unit,
-    onRenameNode: (FileSysNode, String) -> Unit
+    onRenameNode: (FileSysNode, String) -> Unit,
+    statusContent: @Composable () -> Unit = {},
+    onShowSummary: (() -> Unit)? = null
 ) {
     // --- Interaction State ---
     var selectedNode by remember { mutableStateOf<FileSysNode?>(null) }
@@ -92,8 +95,8 @@ fun FileAnalysisContent(
         scrollBehavior = scrollBehavior,
         actions = {
             // Stats Trigger
-            IconButton(onClick = { showStatsPopUp = true }) {
-                Icon(Icons.Default.BarChart, contentDescription = "Folder Stats")
+            IconButton(onClick = { onShowSummary?.invoke() ?: run { showStatsPopUp = true } }) {
+                Icon(Icons.Default.BarChart, contentDescription = if (onShowSummary == null) "Folder Stats" else "Folder summary")
             }
             // Sorting, Hidden Filtering & View Mode Toolbar
             FileAnalysisToolbar(
@@ -117,6 +120,7 @@ fun FileAnalysisContent(
                 .fillMaxSize()
                 .padding(bottom = 8.dp)
         ) {
+            statusContent()
             // Navigation Breadcrumbs
             PathBreadcrumbs(
                 pathStack = pathStack,
@@ -184,8 +188,13 @@ fun FileAnalysisContent(
     }
 
     // 2. Node Info & Action Sheet
+    val stage = LocalStageFile.current
     selectedNode?.let { node ->
         ModalBottomSheet(onDismissRequest = { selectedNode = null }) {
+            val path = node.path
+            if (!useMock && node.isFile && path != null && stage != null) {
+                TextButton(onClick = { stage(path); selectedNode = null }) { Text("Stage file") }
+            }
             FileActionSheetContent(
                 node = node,
                 onEnterClick = { 

@@ -64,7 +64,8 @@ fun FileClassifyContent(
     onCategorySelect: (FileCategory) -> Unit,
     onCategoryBack: () -> Unit,
     onStorageSelect: (StorageLocationInfo) -> Unit = {},
-    onDeleteFile: (FileItem) -> Unit
+    onDeleteFile: (FileItem) -> Unit,
+    statusContent: @Composable () -> Unit = {}
 ) {
     var previewFile by remember { mutableStateOf<FileItem?>(null) }
 
@@ -98,21 +99,24 @@ fun FileClassifyContent(
         // Canonical List-Detail Split-Pane for Large Screens/Tablets/Foldables
         Scaffold(
             topBar = {
-                if (isSearchActive) {
-                    SearchTopBar(
-                        query = searchQuery,
-                        onQueryChange = onSearchQueryChange,
-                        onClose = onSearchClose
-                    )
-                } else {
-                    MainTopBar(
-                        isSyncing = isSyncing,
-                        viewMode = viewMode,
-                        onBack = onBack,
-                        onSync = onSync,
-                        onToggleView = onToggleView,
-                        onSearchOpen = onSearchOpen
-                    )
+                Column {
+                    if (isSearchActive) {
+                        SearchTopBar(
+                            query = searchQuery,
+                            onQueryChange = onSearchQueryChange,
+                            onClose = onSearchClose
+                        )
+                    } else {
+                        MainTopBar(
+                            isSyncing = isSyncing,
+                            viewMode = viewMode,
+                            onBack = onBack,
+                            onSync = onSync,
+                            onToggleView = onToggleView,
+                            onSearchOpen = onSearchOpen
+                        )
+                    }
+                    statusContent()
                 }
             }
         ) { padding ->
@@ -179,21 +183,24 @@ fun FileClassifyContent(
         } else {
             Scaffold(
                 topBar = {
-                    if (isSearchActive) {
-                        SearchTopBar(
-                            query = searchQuery,
-                            onQueryChange = onSearchQueryChange,
-                            onClose = onSearchClose
-                        )
-                    } else {
-                        MainTopBar(
-                            isSyncing = isSyncing,
-                            viewMode = viewMode,
-                            onBack = onBack,
-                            onSync = onSync,
-                            onToggleView = onToggleView,
-                            onSearchOpen = onSearchOpen
-                        )
+                    Column {
+                        if (isSearchActive) {
+                            SearchTopBar(
+                                query = searchQuery,
+                                onQueryChange = onSearchQueryChange,
+                                onClose = onSearchClose
+                            )
+                        } else {
+                            MainTopBar(
+                                isSyncing = isSyncing,
+                                viewMode = viewMode,
+                                onBack = onBack,
+                                onSync = onSync,
+                                onToggleView = onToggleView,
+                                onSearchOpen = onSearchOpen
+                            )
+                        }
+                        statusContent()
                     }
                 }
             ) { padding ->

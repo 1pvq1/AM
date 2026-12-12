@@ -27,12 +27,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.androidmaiden.presentation.ui.markdown.components.cells.ThinkCollapseCell
 import com.example.androidmaiden.presentation.ui.markdown.model.MarkdownNode
+import com.example.androidmaiden.presentation.ui.markdown.SpokenSentence
+import androidx.compose.ui.text.TextRange
 
 /**
  * Factory for creating UI cells based on Markdown AST nodes.
  */
 @Composable
-fun MarkdownCell(node: MarkdownNode, isMature: Boolean = false) {
+fun MarkdownCell(
+    node: MarkdownNode,
+    isMature: Boolean = false,
+    index: Int = 0,
+    sentence: SpokenSentence? = null,
+    follow: Boolean = false
+) {
     val isPreview = androidx.compose.ui.platform.LocalInspectionMode.current
     when (node) {
         is MarkdownNode.RichText -> {
@@ -44,6 +52,15 @@ fun MarkdownCell(node: MarkdownNode, isMature: Boolean = false) {
                         content = node.content,
                         modifier = Modifier.fillMaxWidth(),
                         components = markdownComponents(
+                            paragraph = richReadingComponent(index, sentence, follow) { it.paragraph },
+                            heading1 = richReadingComponent(index, sentence, follow, isHeading = true) { it.h1 },
+                            heading2 = richReadingComponent(index, sentence, follow, isHeading = true) { it.h2 },
+                            heading3 = richReadingComponent(index, sentence, follow, isHeading = true) { it.h3 },
+                            heading4 = richReadingComponent(index, sentence, follow, isHeading = true) { it.h4 },
+                            heading5 = richReadingComponent(index, sentence, follow, isHeading = true) { it.h5 },
+                            heading6 = richReadingComponent(index, sentence, follow, isHeading = true) { it.h6 },
+                            setextHeading1 = richReadingComponent(index, sentence, follow, isHeading = true, setext = true) { it.h1 },
+                            setextHeading2 = richReadingComponent(index, sentence, follow, isHeading = true, setext = true) { it.h2 },
                             checkbox = { MarkdownCheckBox(it.content, it.node, it.typography.text) },
                             codeFence = {
                                 MarkdownCodeFence(it.content, it.node, it.typography.code) { code, language, _ ->
@@ -62,39 +79,36 @@ fun MarkdownCell(node: MarkdownNode, isMature: Boolean = false) {
                 ParagraphCell(androidx.compose.ui.text.AnnotatedString(node.content))
             }
         }
-        is MarkdownNode.Paragraph -> ParagraphCell(node.content)
-        is MarkdownNode.Heading -> HeadingCell(node.content, node.level)
+        is MarkdownNode.Paragraph -> ParagraphCell(node.content, sentence?.range, follow)
+        is MarkdownNode.Heading -> HeadingCell(node.content, node.level, sentence?.range, follow)
         is MarkdownNode.CodeBlock -> CodeBlockCell(node.code, node.language, node.isComplete)
         is MarkdownNode.ThinkBlock -> ThinkCollapseCell(node.content, node.isComplete)
-        is MarkdownNode.ListBlock -> ListCell(node.items, node.isOrdered)
+        is MarkdownNode.ListBlock -> ListCell(node.items, node.isOrdered, sentence, follow)
         is MarkdownNode.Table -> TableCell(node.rows)
         MarkdownNode.Divider -> HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
     }
 }
 
 @Composable
-private fun ParagraphCell(content: AnnotatedString) {
-    Text(
-        text = content,
-        style = MaterialTheme.typography.bodyLarge,
-        lineHeight = 24.sp
-    )
+private fun ParagraphCell(content: AnnotatedString, range: TextRange? = null, follow: Boolean = false) {
+    SpokenText(content, range, follow) { text, modifier, onLayout ->
+        Text(text, modifier, style = MaterialTheme.typography.bodyLarge, lineHeight = 24.sp, onTextLayout = onLayout)
+    }
 }
 
 @Composable
-private fun HeadingCell(content: AnnotatedString, level: Int) {
+private fun HeadingCell(content: AnnotatedString, level: Int, range: TextRange?, follow: Boolean) {
     val style = when (level) {
         1 -> MaterialTheme.typography.headlineLarge
         2 -> MaterialTheme.typography.headlineMedium
         3 -> MaterialTheme.typography.headlineSmall
         else -> MaterialTheme.typography.titleLarge
     }
-    Text(
-        text = content,
-        style = style,
-        fontWeight = FontWeight.Bold,
-        modifier = Modifier.padding(top = 8.dp)
-    )
+    Box(Modifier.padding(top = 8.dp)) {
+        SpokenText(content, range, follow) { text, modifier, onLayout ->
+            Text(text, modifier, style = style, fontWeight = FontWeight.Bold, onTextLayout = onLayout)
+        }
+    }
 }
 
 @Composable
@@ -129,7 +143,7 @@ private fun CodeBlockCell(code: String, language: String?, isComplete: Boolean) 
 }
 
 @Composable
-private fun ListCell(items: List<AnnotatedString>, isOrdered: Boolean) {
+private fun ListCell(items: List<AnnotatedString>, isOrdered: Boolean, sentence: SpokenSentence?, follow: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         items.forEachIndexed { index, item ->
             Row {
@@ -137,10 +151,9 @@ private fun ListCell(items: List<AnnotatedString>, isOrdered: Boolean) {
                     text = if (isOrdered) "${index + 1}. " else "• ",
                     style = MaterialTheme.typography.bodyLarge
                 )
-                Text(
-                    text = item,
-                    style = MaterialTheme.typography.bodyLarge
-                )
+                SpokenText(item, sentence?.takeIf { it.block.part == index }?.range, follow) { text, modifier, onLayout ->
+                    Text(text, modifier, style = MaterialTheme.typography.bodyLarge, onTextLayout = onLayout)
+                }
             }
         }
     }

@@ -103,6 +103,7 @@ fun ChatInput(
         contentColor = colors.onSurface
     ) {
         Column(if (useTransparentStyle) Modifier.verticalScroll(rememberScrollState()) else Modifier) {
+            ReadAloudDock(workspace)
             if (editing != null) {
                 Surface(color = colors.primaryContainer.copy(alpha = ChatOpacity.selected), contentColor = colors.onSurface) {
                     ComposerNotice(

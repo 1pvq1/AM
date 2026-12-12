@@ -12,12 +12,13 @@ import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.domain.model.FileItemDescriptionMode
 import com.example.androidmaiden.domain.model.FileItemIconStyle
 import com.example.androidmaiden.domain.model.FileSysNode
+import com.example.androidmaiden.domain.model.DataSource
 import com.example.androidmaiden.domain.model.FolderType
 import com.example.androidmaiden.domain.model.NodeType
 import com.example.androidmaiden.presentation.ui.theme.AppTheme
 import com.example.androidmaiden.presentation.ui.icons.fileIcon
 import com.example.androidmaiden.presentation.ui.icons.folderIcon
-import com.example.androidmaiden.core.util.formatSize
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.formatWorkspaceSize
 import com.example.androidmaiden.core.util.formatDateTime
 import org.jetbrains.compose.ui.tooling.preview.Preview
 
@@ -96,15 +97,27 @@ fun FileItem(
                         val folderCount = node.children.count { it.isFolder }
                         val fileCount = node.children.count { !it.isFolder }
                         Text(
-                            text = stringResource(id = "folder_details", folderCount, fileCount, timeText),
-                            style = MaterialTheme.typography.bodySmall,
+                            text = if (node.dataSource == DataSource.REAL && node.listingStatus != "Ready") {
+                                when (node.listingStatus) {
+                                    "Empty" -> "Verified empty"
+                                    "Cached" -> "Cached folder contents"
+                                    "Restricted" -> "Restricted folder"
+                                    "Partial" -> "Partial contents"
+                                    "Error" -> "Could not read folder"
+                                    "Missing", "Unavailable" -> "Folder unavailable"
+                                    else -> "Contents pending scan"
+                                }
+                            } else if (node.dataSource == DataSource.REAL && node.lastModified == null) {
+                                "$folderCount folders · $fileCount files"
+                            } else stringResource(id = "folder_details", folderCount, fileCount, timeText),
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                             color = MaterialTheme.colorScheme.secondary
                         )
                     } else {
-                        val sizeText = node.size?.let { " (${formatSize(it)})" } ?: ""
+                        val sizeText = node.size?.let { " (${formatWorkspaceSize(it)})" } ?: ""
                         Text(
                             text = "$timeText$sizeText",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                             color = MaterialTheme.colorScheme.secondary
                         )
                     }

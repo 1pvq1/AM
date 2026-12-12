@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.cells
 
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.formatWorkspaceSize
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -36,7 +37,7 @@ fun GenericItemCell(
     if (viewMode == ViewMode.LIST) {
         ListItem(
             headlineContent = { Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            supportingContent = { Text("${formatSize(file.size)} • ${file.path}") },
+            supportingContent = { Text("${formatWorkspaceSize(file.size)} • ${file.path}") },
             leadingContent = {
                 Icon(
                     imageVector = if (file.isDirectory) Icons.Default.Folder else Icons.AutoMirrored.Filled.InsertDriveFile,
@@ -75,7 +76,7 @@ fun DocumentsCell(
 
     ListItem(
         headlineContent = { Text(file.name) },
-        supportingContent = { Text("${formatSize(file.size)} • ${formatDateTime(file.lastModified)} • ${subcategory.displayName}") },
+        supportingContent = { Text("${formatWorkspaceSize(file.size)} • ${formatDateTime(file.lastModified)} • ${subcategory.displayName}") },
         leadingContent = {
             Surface(
                 color = when(ext) {
@@ -112,7 +113,7 @@ fun ArchiveCell(
 
     ListItem(
         headlineContent = { Text(file.name) },
-        supportingContent = { Text("${formatSize(file.size)} • ${formatDateTime(file.lastModified)} • ${subcategory.displayName}") },
+        supportingContent = { Text("${formatWorkspaceSize(file.size)} • ${formatDateTime(file.lastModified)} • ${subcategory.displayName}") },
         leadingContent = { Icon(Icons.Default.Archive, null, tint = fileTypeColors.archive) },
         modifier = modifier
     )

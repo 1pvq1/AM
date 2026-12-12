@@ -18,7 +18,7 @@ data class FileCategory(
     val icon: ImageVector,
     val type: String,
     val count: Int? = null,
-    val totalSizeMb: Long? = null,
+    val totalSizeBytes: Long? = null,
     val files: List<FileItem> = emptyList(),
     val subcategories: List<SubcategoryInfo> = emptyList()
 )
@@ -54,6 +54,6 @@ private data class FileCategoryOfFileSysNode(
     val icon: ImageVector,
     val type: String,
     val count: Int? = null,
-    val totalSizeMb: Long? = null,
+    val totalSizeBytes: Long? = null,
     val files: List<FileSysNode> = emptyList()
 )

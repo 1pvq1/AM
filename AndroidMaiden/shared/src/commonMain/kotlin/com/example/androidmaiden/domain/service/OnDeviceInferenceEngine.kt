@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.*
  */
 interface OnDeviceInferenceEngine {
     val providesModelResponses: Boolean get() = true
+    val supportsTurnInstructions: Boolean get() = false
 
 
     /**
@@ -33,7 +34,8 @@ interface OnDeviceInferenceEngine {
     fun generateResponseStream(
         model: LocalAiModel,
         prompt: String,
-        history: List<ChatMessage>
+        history: List<ChatMessage>,
+        turnInstruction: String? = null
     ): Flow<String> = flow {
         if (!isReady()) initialize(model).getOrThrow()
         emitAll(generateResponseStream(prompt, history))

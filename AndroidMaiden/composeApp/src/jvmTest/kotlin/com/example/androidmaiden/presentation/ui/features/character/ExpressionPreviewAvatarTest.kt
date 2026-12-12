@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.Density
+import com.example.androidmaiden.domain.model.AvatarArtStyle
 import com.example.androidmaiden.domain.character.CharacterRenderState
 import java.awt.image.BufferedImage
 import java.nio.file.Files
@@ -64,13 +65,13 @@ class ExpressionPreviewAvatarTest {
             }
             try {
                 withTimeout(7_000) {
-                    val face = detailedAvatarCamera(stage, 0f, 8f).let { it.origin + Offset(273f, 178f) * it.scale }
+                    val face = avatarCamera(AvatarArtStyle.DETAILED_25D, stage, 0f, 8f).let { it.origin + Offset(273f, 178f) * it.scale }
                     while (scene.capture().getRGB(face.x.toInt(), face.y.toInt()) ushr 24 == 0) delay(20)
                 }
                 for (level in listOf(0f, 1f)) {
                     val size = if (level == 0f) "full-body" else "waist-up"
                     zoom.value = level
-                    val camera = detailedAvatarCamera(stage, level, 8f)
+                    val camera = avatarCamera(AvatarArtStyle.DETAILED_25D, stage, level, 8f)
                     val topLeft = camera.origin + Offset(211f, 111f) * camera.scale
                     val bottomRight = camera.origin + Offset(329f, 210f) * camera.scale
                     val original = scene.capture()

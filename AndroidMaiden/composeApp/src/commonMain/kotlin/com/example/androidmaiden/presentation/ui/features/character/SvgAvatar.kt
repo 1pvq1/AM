@@ -32,7 +32,8 @@ internal fun SvgAvatar(
     readFrame: () -> CharacterRenderState,
     zoom: Float,
     modifier: Modifier,
-    expressionPreview: ExpressionPreviewLayers? = null
+    expressionPreview: ExpressionPreviewLayers? = null,
+    backdrop: Boolean = false
 ) {
     val asset by produceState<Result<Map<IllustrationLayer, ImageVector>>?>(null) {
         value = try {
@@ -52,7 +53,7 @@ internal fun SvgAvatar(
         return
     }
     val painters = IllustrationLayer.entries.associateWith { rememberVectorPainter(vectors.getValue(it)) }
-    IllustratedAvatarCanvas(action, readFrame, zoom, modifier, painters, expressionPreview)
+    IllustratedAvatarCanvas(action, readFrame, zoom, modifier, painters, expressionPreview, backdrop)
 }
 
 private val groups = Regex("""<g\b([^>]*)>(.*?)</g\s*>""", RegexOption.DOT_MATCHES_ALL)

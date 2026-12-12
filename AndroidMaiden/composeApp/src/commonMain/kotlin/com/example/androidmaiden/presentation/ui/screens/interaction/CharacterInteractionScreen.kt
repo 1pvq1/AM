@@ -5,11 +5,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import com.example.androidmaiden.data.network.LlmProviderType
 import com.example.androidmaiden.domain.model.ChatViewMode
 import com.example.androidmaiden.domain.model.AvatarArtStyle
 import com.example.androidmaiden.presentation.ui.adaptive.LocalWindowSizeClass
 import com.example.androidmaiden.presentation.ui.screens.interaction.components.ModelDrivenAvatarActions
+import com.example.androidmaiden.presentation.ui.screens.interaction.components.LocalReadAloudButtons
+import com.example.androidmaiden.presentation.ui.screens.interaction.components.ReadAloudButtons
+import com.example.androidmaiden.presentation.ui.screens.interaction.components.ReadAloudError
 
 internal val LocalChatWorkspace = staticCompositionLocalOf<CharacterInteractionViewModel?> { null }
 
@@ -23,14 +25,22 @@ internal fun CharacterInteractionScreen(
     onFullScreenChange: (Boolean) -> Unit = {},
     appContentPadding: PaddingValues = PaddingValues(0.dp)
 ) {
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.flushDrafts() }
-    DisposableEffect(viewModel) { onDispose(viewModel::flushDrafts) }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        viewModel.flushDrafts()
+        viewModel.readAloud.stop()
+    }
+    DisposableEffect(viewModel) {
+        onDispose {
+            viewModel.flushDrafts()
+            viewModel.readAloud.stop()
+        }
+    }
 
     val windowSizeClass = LocalWindowSizeClass.current
     val composerPresets by viewModel.composerPresets.collectAsState()
 
     val modelDrivenEnabled by viewModel.modelDrivenAvatarActions.collectAsState()
-    val modelDrivenActions = if (viewModel.selectedProvider?.type == LlmProviderType.LOCAL_LM_STUDIO) {
+    val modelDrivenActions = if (viewModel.supportsModelDrivenActions) {
         ModelDrivenAvatarActions(modelDrivenEnabled, viewModel::setModelDrivenAvatarActions)
     } else null
 
@@ -41,7 +51,9 @@ internal fun CharacterInteractionScreen(
         }
     }
 
-    CompositionLocalProvider(LocalChatWorkspace provides viewModel) {
+    val playbackButtons = remember(viewModel) { ReadAloudButtons() }
+    CompositionLocalProvider(LocalChatWorkspace provides viewModel, LocalReadAloudButtons provides playbackButtons) {
+        ReadAloudError(viewModel.readAloud)
         CharacterInteractionAdaptiveCoordinator(
             windowSizeClass = windowSizeClass,
             appContentPadding = appContentPadding,

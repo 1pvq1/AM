@@ -6,6 +6,11 @@ import kotlinx.coroutines.*
 import com.example.androidmaiden.core.experimental.job.BackgroundJobManager
 import com.example.androidmaiden.data.local.*
 import com.example.androidmaiden.domain.service.*
+import com.example.androidmaiden.data.repository.FileIndexer
+import com.example.androidmaiden.data.repository.FileClearRepository
+import com.example.androidmaiden.data.repository.FileDiagnosticsRepository
+import com.example.androidmaiden.data.repository.FileStorageCoordinator
+import com.example.androidmaiden.data.repository.FileWorkspaceRepository
 import com.example.androidmaiden.domain.model.PlatformCapabilities
 import com.example.androidmaiden.platform.*
 import com.example.androidmaiden.platform.job.*
@@ -16,6 +21,7 @@ import org.koin.dsl.module
  * Android-specific dependency injection module.
  */
 val platformModule = module {
+    single<SpeechEngine> { AndroidSpeechEngine(androidContext()) }
     single { PlatformCapabilities(deviceFileManagement = true) }
     // 0. Provide DataStore
     single { createDataStore(androidContext()) }
@@ -32,7 +38,7 @@ val platformModule = module {
             context = androidContext(),
             name = dbFile.absolutePath
         )
-        .addMigrations(AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_5_6, todoMigration6To7, todoMigration7To8, chatMigration8To9)
+        .addMigrations(AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_5_6, todoMigration6To7, todoMigration7To8, chatMigration8To9, fileWorkspaceMigration9To10, fileDiagnosticsMigration10To11)
         /* Require explicit upgrades so a missing migration cannot clear the database. */
         .setDriver(BundledSQLiteDriver())
         .setQueryCoroutineContext(Dispatchers.IO)
@@ -48,10 +54,18 @@ val platformModule = module {
     single<HostResolver> { AndroidHostResolver() }
 
     // 4. Provide the Android-specific Scanner implementation
-    single<FileSystemScanner> { AndroidFileSystemScanner(get(), get()) }
+    single<FileSystemScanner> { AndroidFileSystemScanner(get()) }
 
     // 5. Provide the Android-specific FileProvider implementation
     single<FileProvider> { AndroidFileProvider() }
+    single { AndroidFileStorage(androidContext(), get()) }
+    single<FileStorage> { get<AndroidFileStorage>() }
+    single<CleanupStorage> { get<AndroidFileStorage>() }
+    single { FileClearRepository(get(), get(), get(), get()) }
+    single { FileDiagnosticsRepository(get(), get(), get()) }
+    single { FileStorageCoordinator() }
+    single { FileIndexer(get(), get(), get(), get()) }
+    single { FileWorkspaceRepository(get(), get(), get(), get(), get(), get()) }
 
     // 6. Provide Local Model Scanner, Repository, and On-Device Inference Engine
     single<ModelScanner> { AndroidModelScanner(androidContext()) }

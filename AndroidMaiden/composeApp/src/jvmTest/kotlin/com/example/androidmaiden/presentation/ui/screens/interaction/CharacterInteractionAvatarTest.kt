@@ -336,6 +336,15 @@ class CharacterInteractionAvatarTest {
             model.openVirtualScene()
             assertEquals(CharacterToolStatus.INACTIVE, oldScene.dispatch(waveCall).status)
             assertEquals(ActionId.Idle, model.animation.state.value.body.action)
+
+            model.stopMessage()
+            model.sendPrompt()
+            runCurrent()
+            val beforeOptOut = requireNotNull(inFlight)
+            model.setModelDrivenAvatarActions(false)
+            model.setModelDrivenAvatarActions(true)
+            runCurrent()
+            assertEquals(CharacterToolStatus.INACTIVE, beforeOptOut.dispatch(waveCall).status)
         }
     }
 

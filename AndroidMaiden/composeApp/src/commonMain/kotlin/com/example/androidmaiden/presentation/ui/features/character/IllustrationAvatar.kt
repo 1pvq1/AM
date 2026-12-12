@@ -12,17 +12,17 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.example.androidmaiden.domain.character.CharacterRenderState
 import com.example.androidmaiden.domain.character.RendererBinding
+import com.example.androidmaiden.domain.model.AvatarArtStyle
 import com.example.androidmaiden.platform.stringResource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -32,8 +32,8 @@ import org.jetbrains.compose.resources.decodeToImageBitmap
 import kotlin.math.roundToInt
 
 internal const val NeutralIllustrationFrame = "files/illustration-motion-v001/idle-breathe-neutral/0.png"
-private const val IllustrationWidth = 1024
-private const val IllustrationHeight = 1536
+internal const val IllustrationWidth = 1024
+internal const val IllustrationHeight = 1536
 
 internal data class IllustrationImages(
     val neutral: ImageBitmap?,
@@ -81,6 +81,7 @@ internal fun IllustrationAvatar(
     images: IllustrationImages,
     binding: RendererBinding.IllustrationFrames?,
     readFrame: () -> CharacterRenderState,
+    zoom: Float,
     modifier: Modifier
 ) {
     val neutral = images.neutral
@@ -93,12 +94,12 @@ internal fun IllustrationAvatar(
     val blendLayer = remember { Paint() }
     Canvas(modifier) {
         if (size.width < 1f || size.height < 1f) return@Canvas
-        val scale = minOf(size.width / IllustrationWidth, size.height / IllustrationHeight)
+        val camera = avatarCamera(AvatarArtStyle.ILLUSTRATION, size, zoom, margin = 0f)
         val fit = IntSize(
-            (IllustrationWidth * scale).roundToInt().coerceAtLeast(1),
-            (IllustrationHeight * scale).roundToInt().coerceAtLeast(1)
+            (IllustrationWidth * camera.scale).roundToInt().coerceAtLeast(1),
+            (IllustrationHeight * camera.scale).roundToInt().coerceAtLeast(1)
         )
-        val origin = IntOffset(((size.width - fit.width) / 2).roundToInt(), ((size.height - fit.height) / 2).roundToInt())
+        val origin = IntOffset(camera.origin.x.roundToInt(), camera.origin.y.roundToInt())
         val body = readFrame().body
         val frame = binding?.let { images.frames?.get(it.timeline.frameIndexAt(body.positionMs)) } ?: neutral
 
@@ -107,14 +108,17 @@ internal fun IllustrationAvatar(
         }
 
         val weight = body.poseWeight
-        when {
-            frame == neutral || weight >= 1f -> drawFrame(frame, 1f)
-            weight <= 0f -> drawFrame(neutral, 1f)
-            else -> drawIntoCanvas { canvas ->
-                canvas.saveLayer(Rect(Offset.Zero, size), blendLayer)
-                drawFrame(neutral, 1f - weight)
-                drawFrame(frame, weight, BlendMode.Plus)
-                canvas.restore()
+        val view = camera.viewport
+        clipRect(view.left, view.top, view.right, view.bottom) {
+            when {
+                frame == neutral || weight >= 1f -> drawFrame(frame, 1f)
+                weight <= 0f -> drawFrame(neutral, 1f)
+                else -> drawIntoCanvas { canvas ->
+                    canvas.saveLayer(view, blendLayer)
+                    drawFrame(neutral, 1f - weight)
+                    drawFrame(frame, weight, BlendMode.Plus)
+                    canvas.restore()
+                }
             }
         }
     }

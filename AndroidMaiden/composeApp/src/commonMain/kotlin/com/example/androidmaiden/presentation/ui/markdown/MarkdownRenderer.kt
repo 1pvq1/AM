@@ -18,7 +18,9 @@ fun MarkdownRenderer(
     content: String,
     isStreaming: Boolean = false,
     modifier: Modifier = Modifier,
-    richMarkdown: Boolean = false
+    richMarkdown: Boolean = false,
+    spokenSentence: SpokenSentence? = null,
+    followSpeech: Boolean = false
 ) {
     val toyEngine = remember { ToyMarkdownEngine() }
     val matureEngine = remember { MatureMarkdownEngine() }
@@ -32,8 +34,8 @@ fun MarkdownRenderer(
 
     SelectionContainer(modifier = modifier) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            nodes.forEach { node ->
-                MarkdownCell(node = node, isMature = rich)
+            nodes.forEachIndexed { index, node ->
+                MarkdownCell(node, rich, index, spokenSentence?.takeIf { !isStreaming && it.block.node == index }, followSpeech)
             }
         }
     }

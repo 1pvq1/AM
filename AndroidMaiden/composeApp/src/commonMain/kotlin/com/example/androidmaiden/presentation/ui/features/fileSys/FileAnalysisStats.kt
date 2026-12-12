@@ -12,6 +12,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.FolderAnalysisStats
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.formatWorkspaceSize
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.formatFileNumber
 import com.example.androidmaiden.presentation.ui.theme.core.*
 import com.example.androidmaiden.presentation.ui.theme.AppTheme
 import com.example.androidmaiden.core.util.*
@@ -45,9 +47,9 @@ fun StatsPopUp(stats: FolderAnalysisStats, onDismiss: () -> Unit) {
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
-                    StatItem(label = "Files", value = stats.fileCount.toString())
-                    StatItem(label = "Folders", value = stats.folderCount.toString())
-                    StatItem(label = "Size", value = formatSize(stats.totalSize))
+                    StatItem(label = "Files", value = formatFileNumber(stats.fileCount))
+                    StatItem(label = "Folders", value = formatFileNumber(stats.folderCount))
+                    StatItem(label = "Size", value = formatWorkspaceSize(stats.totalSize))
                 }
 
                 Spacer(Modifier.height(24.dp))
@@ -78,7 +80,7 @@ fun StatsPopUp(stats: FolderAnalysisStats, onDismiss: () -> Unit) {
 fun StatItem(label: String, value: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
-            text = value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold
+            text = value, style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Bold
         )
         Text(
             text = label,
@@ -133,7 +135,7 @@ fun DistributionBar(distribution: Map<String, Long>, totalSize: Long) {
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "$type: ${formatSize(size)} (${(size * 100 / totalSize)}%)",
+                        text = "$type: ${formatWorkspaceSize(size)} (${(size * 100 / totalSize)}%)",
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }

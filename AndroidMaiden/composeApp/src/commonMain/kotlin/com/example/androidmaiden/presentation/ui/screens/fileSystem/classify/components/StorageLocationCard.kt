@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.components
 
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.formatWorkspaceSize
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -100,9 +101,7 @@ fun ExpandedStorageCard(
                         Text(
                             text = info.name,
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            fontWeight = FontWeight.Bold
                         )
                         Text(
                             text = info.path,
@@ -114,19 +113,7 @@ fun ExpandedStorageCard(
                     }
                 }
 
-                Surface(
-                    color = if (info.isExternalRemovable) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primaryContainer,
-                    shape = MaterialTheme.shapes.extraSmall,
-                    modifier = Modifier.padding(start = 8.dp)
-                ) {
-                    Text(
-                        text = if (info.isExternalRemovable) "External SD" else "Internal",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (info.isExternalRemovable) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        maxLines = 1
-                    )
-                }
+
             }
 
             if (info.totalBytes > 0) {
@@ -146,29 +133,12 @@ fun ExpandedStorageCard(
                     trackColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                 )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Used: ${formatStorageBytes(info.usedBytes)} / ${formatStorageBytes(info.totalBytes)} (${info.usedPercentage.toInt()}%)",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-
-                    Spacer(modifier = Modifier.width(8.dp))
-
-                    Text(
-                        text = "Free: ${formatStorageBytes(info.freeBytes)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.outline,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val numbers = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+                    Text("Used: ${formatWorkspaceSize(info.usedBytes)} / ${formatWorkspaceSize(info.totalBytes)} (${info.usedPercentage.toInt()}%)",
+                        style = numbers, fontWeight = FontWeight.Medium)
+                    Text("Free: ${formatWorkspaceSize(info.freeBytes)}", style = numbers,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -226,16 +196,12 @@ fun CompactStorageCard(
                     Text(
                         text = info.name,
                         style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "Used ${formatStorageBytes(info.usedBytes)} / ${formatStorageBytes(info.totalBytes)}",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        text = "Used ${formatWorkspaceSize(info.usedBytes)} / ${formatWorkspaceSize(info.totalBytes)}",
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -353,17 +319,4 @@ fun PreviewStorageLocationsSection() {
         selectedPath = internal.path,
         isCompactWidth = true
     )
-}
-
-/**
- * Formats byte capacity into human-readable B/KB/MB/GB strings.
- */
-private fun formatStorageBytes(bytes: Long): String {
-    if (bytes <= 0) return "0 B"
-    val gb = bytes.toDouble() / (1024.0 * 1024.0 * 1024.0)
-    if (gb >= 1.0) return "${(gb * 10).toInt() / 10.0} GB"
-    val mb = bytes.toDouble() / (1024.0 * 1024.0)
-    if (mb >= 1.0) return "${mb.toInt()} MB"
-    val kb = bytes.toDouble() / 1024.0
-    return "${kb.toInt()} KB"
 }

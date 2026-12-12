@@ -40,6 +40,7 @@ import com.example.androidmaiden.domain.character.BoundAction
 import com.example.androidmaiden.domain.character.CharacterRenderState
 import com.example.androidmaiden.domain.character.EmotionTag
 import com.example.androidmaiden.domain.model.AvatarGaze
+import com.example.androidmaiden.domain.model.AvatarArtStyle
 import kotlin.math.abs
 import kotlin.math.ceil
 import org.jetbrains.compose.resources.imageResource
@@ -75,7 +76,8 @@ internal fun DetailedAvatar(
     readFrame: () -> CharacterRenderState,
     zoom: Float,
     modifier: Modifier = Modifier,
-    expressionPreview: ExpressionPreviewLayers? = null
+    expressionPreview: ExpressionPreviewLayers? = null,
+    backdrop: Boolean = false
 ) {
     IllustratedAvatarCanvas(
         action, readFrame, zoom, modifier, mapOf(
@@ -98,7 +100,7 @@ internal fun DetailedAvatar(
             IllustrationLayer.WAVE_LEFT_HAND_REST to rigBitmap(Res.drawable.am_detailed_wave_v2_left_hand_rest),
             IllustrationLayer.WAVE_LEFT_HAND_TURN to rigBitmap(Res.drawable.am_detailed_wave_v2_left_hand_turn),
             IllustrationLayer.WAVE_LEFT_HAND_OPEN to rigBitmap(Res.drawable.am_detailed_wave_v2_left_hand_open)
-        ), expressionPreview
+        ), expressionPreview, backdrop
     )
 }
 
@@ -115,7 +117,8 @@ internal fun IllustratedAvatarCanvas(
     zoom: Float,
     modifier: Modifier,
     layers: Map<IllustrationLayer, Painter>,
-    expressionPreview: ExpressionPreviewLayers? = null
+    expressionPreview: ExpressionPreviewLayers? = null,
+    backdrop: Boolean = false
 ) {
     val backHair = layers.getValue(IllustrationLayer.BACK_HAIR)
     val torso = layers.getValue(IllustrationLayer.BODY)
@@ -126,7 +129,7 @@ internal fun IllustratedAvatarCanvas(
     val eyeOpenings = remember { eyeOpenings() }
     Canvas(modifier) {
         if (size.width < 1f || size.height < 1f) return@Canvas
-        val camera = detailedAvatarCamera(size, zoom, DetailedAvatarMargin.toPx())
+        val camera = avatarCamera(AvatarArtStyle.DETAILED_25D, size, zoom, AvatarCameraMargin.toPx(), backdrop)
         val view = camera.viewport
         // Cache SVG layers in quarter-scale steps so zoom can resolve more vector detail.
         val vectorScale = (ceil(camera.scale * 4f) / 4f).coerceIn(0.25f, 2f)

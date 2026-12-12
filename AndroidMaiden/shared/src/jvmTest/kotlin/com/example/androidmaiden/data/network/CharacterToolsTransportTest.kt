@@ -2,11 +2,17 @@ package com.example.androidmaiden.data.network
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.example.androidmaiden.data.repository.SettingsRepository
+import com.example.androidmaiden.data.repository.LocalModelRepositoryImpl
 import com.example.androidmaiden.data.util.DefaultHostResolver
 import com.example.androidmaiden.domain.character.*
 import com.example.androidmaiden.domain.service.LlmTurnEvent
 import com.example.androidmaiden.domain.service.LlmTurnRequest
 import com.example.androidmaiden.domain.model.ChatImage
+import com.example.androidmaiden.domain.model.ChatMessage
+import com.example.androidmaiden.domain.model.LocalAiModel
+import com.example.androidmaiden.domain.repository.LocalModelRepository
+import com.example.androidmaiden.domain.service.ModelScanner
+import com.example.androidmaiden.domain.service.OnDeviceInferenceEngine
 import com.sun.net.httpserver.HttpServer
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.java.Java
@@ -23,6 +29,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -73,18 +80,108 @@ class CharacterToolsTransportTest {
     @Test
     fun providerRejectingToolsRetriesTextOnTheSameEndpoint() = runBlocking {
         val received = mutableListOf<CharacterInput>()
+        val tools = CharacterToolSession(setOf(CharacterIntent.GREET, CharacterIntent.WAVE), controller(received)) {
+            CharacterBackend.PIXEL_ATLAS
+        }
+        withEndpoint(respond = { round, request ->
+            val body = Json.parseToJsonElement(request).jsonObject
+            val system = body.getValue("messages").jsonArray.first().jsonObject
+            assertEquals("system", system.getValue("role").jsonPrimitive.content)
+            assertContains(system.getValue("content").jsonPrimitive.content, "[[avatar:greet]]")
+            if (round == 0) {
+                assertTrue("tools" in body)
+                400 to """{"error":{"message":"The selected model does not support tools"}}"""
+            } else {
+                assertFalse("tools" in body)
+                assertFalse("perform_character_action" in system.getValue("content").jsonPrimitive.content)
+                200 to """
+                    data: {"choices":[{"delta":{"content":"[[ava"}}]}
+
+                    data: {"choices":[{"delta":{"content":"tar:greet]]\r\n[[avatar:👋]]\nHello! 👋"}}]}
+
+                    data: [DONE]
+                """.trimIndent()
+            }
+        }) { service ->
+            val events = service.streamTurn(LlmTurnRequest("Hi", emptyList(), tools)).toList()
+            assertEquals(listOf(LlmTurnEvent.TextDelta("Hello! 👋")), events.filterIsInstance<LlmTurnEvent.TextDelta>())
+            assertEquals(CharacterToolStatus.ACCEPTED, events.filterIsInstance<LlmTurnEvent.ToolFinished>().single().result.status)
+            assertEquals(listOf<CharacterInput>(
+                CharacterInput.Agent(CharacterBackend.PIXEL_ATLAS, ActionTag.GREETING, EmotionTag.WARM, 1f)
+            ), received)
+        }
+    }
+
+    @Test
+    fun nativeCallsAndTextCuesShareOneGestureAndContinuationUsesCleanText() = runBlocking {
+        val received = mutableListOf<CharacterInput>()
         val tools = CharacterToolSession(setOf(CharacterIntent.WAVE), controller(received)) { CharacterBackend.PIXEL_ATLAS }
         withEndpoint(respond = { round, request ->
             if (round == 0) {
-                assertTrue("tools" in Json.parseToJsonElement(request).jsonObject)
-                400 to """{"error":{"message":"The selected model does not support tools"}}"""
+                200 to """
+                    {"choices":[{"message":{"role":"assistant","content":"[[avatar:👋]]\nHello!","tool_calls":[{"id":"native","type":"function","function":{"name":"perform_character_action","arguments":"{\"intent\":\"wave\",\"emotionTag\":\"warm\",\"intensity\":1}"}}]}}]}
+                """.trimIndent()
             } else {
-                assertFalse("tools" in Json.parseToJsonElement(request).jsonObject)
-                200 to """{"choices":[{"message":{"role":"assistant","content":"Text only"}}]}"""
+                val history = Json.parseToJsonElement(request).jsonObject.getValue("messages").jsonArray
+                val assistant = history.single { it.jsonObject.getValue("role").jsonPrimitive.content == "assistant" }.jsonObject
+                assertEquals("Hello!", assistant.getValue("content").jsonPrimitive.content)
+                200 to """{"choices":[{"message":{"role":"assistant","content":"[[avatar:wave]]\n How are you?"}}]}"""
             }
         }) { service ->
-            assertEquals(listOf(LlmTurnEvent.TextDelta("Text only")), service.generateTurn("Hi", emptyList(), tools).toList())
+            val events = service.streamTurn(LlmTurnRequest("Hi", emptyList(), tools)).toList()
+            assertEquals("Hello! How are you?", events.filterIsInstance<LlmTurnEvent.TextDelta>().joinToString("") { it.text })
+            assertEquals(listOf(CharacterToolStatus.ACCEPTED, CharacterToolStatus.TURN_LIMIT),
+                events.filterIsInstance<LlmTurnEvent.ToolFinished>().map { it.result.status })
+            assertEquals(1, received.size)
+        }
+    }
+
+    @Test
+    fun onDeviceTurnUsesASeparateInstructionAndStripsOnlyLeadingCues() = runBlocking {
+        var instruction: String? = null
+        val model = LocalAiModel("fixture", "Fixture", "/unused")
+        val repository = LocalModelRepositoryImpl(object : ModelScanner {
+            override suspend fun scanForModels() = listOf(model)
+            override suspend fun scanFolderTree(treeUriString: String) = emptyList<LocalAiModel>()
+            override suspend fun parseModelFromUri(uriString: String, sourceTag: String) = Result.success(model)
+        })
+        repository.discoverLocalModels()
+        val engine = object : OnDeviceInferenceEngine {
+            override val supportsTurnInstructions = true
+            override suspend fun initialize(model: LocalAiModel) = Result.success(Unit)
+            override fun generateResponseStream(prompt: String, history: List<ChatMessage>) = flowOf("Hi! 👋")
+            override fun generateResponseStream(
+                model: LocalAiModel, prompt: String, history: List<ChatMessage>, turnInstruction: String?
+            ) = if (prompt == "Wave") {
+                flowOf("[[avatar:", "👋]]\nGood to see you.").also { instruction = turnInstruction }
+            } else {
+                flowOf("[[avatar:bo", "w]]\nHello! 👋", " [[avatar:wave]]").also { instruction = turnInstruction }
+            }
+            override fun isReady() = true
+            override suspend fun close() = Unit
+        }
+        val received = mutableListOf<CharacterInput>()
+        val tools = CharacterToolSession(setOf(CharacterIntent.WAVE), controller(received)) { CharacterBackend.LAYERED }
+        withEndpoint(engine = engine, repository = repository, respond = { _, _ -> error("Expected local inference") }) { service ->
+            assertTrue(service.supportsAvatarActions("on_device"))
+            val request = LlmTurnRequest("Hi", emptyList(), tools, providerId = "on_device", modelId = model.id)
+            val events = service.streamTurn(request).toList()
+            assertContains(requireNotNull(instruction), "[[avatar:wave]]")
+            assertFalse("[[avatar:bow]]" in requireNotNull(instruction))
+            assertEquals("Hello! 👋 [[avatar:wave]]", events.filterIsInstance<LlmTurnEvent.TextDelta>().joinToString("") { it.text })
+            assertEquals(CharacterToolStatus.UNSUPPORTED, events.filterIsInstance<LlmTurnEvent.ToolFinished>().single().result.status)
             assertTrue(received.isEmpty())
+
+            val disabled = service.streamTurn(request.copy(tools = null)).toList()
+            assertEquals(null, instruction)
+            assertEquals("[[avatar:bow]]\nHello! 👋 [[avatar:wave]]",
+                disabled.filterIsInstance<LlmTurnEvent.TextDelta>().joinToString("") { it.text })
+            assertEquals(0, disabled.filterIsInstance<LlmTurnEvent.ToolFinished>().size)
+
+            val greeted = service.streamTurn(request.copy(prompt = "Wave")).toList()
+            assertEquals(LlmTurnEvent.TextDelta("Good to see you."), greeted.filterIsInstance<LlmTurnEvent.TextDelta>().single())
+            assertEquals(CharacterToolStatus.ACCEPTED, greeted.filterIsInstance<LlmTurnEvent.ToolFinished>().single().result.status)
+            assertEquals(ActionTag.WAVE, (received.single() as CharacterInput.Agent).tag)
         }
     }
 
@@ -192,6 +289,8 @@ class CharacterToolsTransportTest {
     }
 
     private suspend fun withEndpoint(
+        engine: OnDeviceInferenceEngine? = null,
+        repository: LocalModelRepository? = null,
         respond: (Int, String) -> Pair<Int, String>,
         verify: suspend (LlmServiceImpl) -> Unit
     ) {
@@ -223,7 +322,7 @@ class CharacterToolsTransportTest {
         try {
             settings.saveSelectedProviderId("local")
             settings.saveLocalLlmAddress("http://127.0.0.1:${server.address.port}/v1")
-            HttpClient(Java).use { verify(LlmServiceImpl(it, settings, DefaultHostResolver())) }
+            HttpClient(Java).use { verify(LlmServiceImpl(it, settings, DefaultHostResolver(), engine, repository)) }
         } finally {
             server.stop(0)
             scope.cancel()

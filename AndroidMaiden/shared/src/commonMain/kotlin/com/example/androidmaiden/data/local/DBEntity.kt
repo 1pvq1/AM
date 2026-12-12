@@ -7,7 +7,7 @@ import com.example.androidmaiden.domain.model.*
  * The "Shadow" Database Entity representing a file or folder on the system.
  * Updated to support rich media metadata and deep-scan status.
  */
-@Entity(tableName = "file_metadata")
+@Entity(tableName = "file_metadata", indices = [Index("parentPath")])
 @OptIn(kotlin.time.ExperimentalTime::class)
 data class FileMetadata(
     @PrimaryKey val path: String,     // Absolute path is the unique ID
@@ -106,12 +106,6 @@ data class Tag(
     tableName = "file_tag_xref",
     primaryKeys = ["path", "tagId"],
     foreignKeys = [
-        ForeignKey(
-            entity = FileMetadata::class,
-            parentColumns = ["path"],
-            childColumns = ["path"],
-            onDelete = ForeignKey.CASCADE
-        ),
         ForeignKey(
             entity = Tag::class,
             parentColumns = ["id"],

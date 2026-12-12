@@ -12,6 +12,16 @@ import com.example.androidmaiden.presentation.ui.screens.settings.Language
 import com.example.androidmaiden.presentation.ui.components.*
 import org.jetbrains.compose.ui.tooling.preview.Preview
 
+internal data class AppLanguageSelection(val language: Language, val onChange: (Language) -> Unit)
+
+internal val LocalAppLanguageSelection = compositionLocalOf<AppLanguageSelection?> { null }
+
+@Composable
+internal fun LanguageSettingsGroup() {
+    val selection = LocalAppLanguageSelection.current
+    LanguageSettingsGroup(selection?.language ?: Language.FOLLOW_SYSTEM) { selection?.onChange?.invoke(it) }
+}
+
 /**
  * Preview for the Language settings group.
  */
@@ -47,6 +57,7 @@ fun LanguageSettingsGroup(
                     value = selectedLanguageText,
                     onValueChange = {},
                     readOnly = true,
+                    singleLine = true,
                     label = { Text(stringResource(id = "settings_language_title")) },
                     leadingIcon = {
                         Icon(

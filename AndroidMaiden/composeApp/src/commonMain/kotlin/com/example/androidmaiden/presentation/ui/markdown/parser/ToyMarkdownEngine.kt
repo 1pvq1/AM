@@ -17,7 +17,7 @@ class ToyMarkdownEngine : MarkdownEngine {
 
     override fun parse(content: String, isStreaming: Boolean): List<MarkdownNode> {
         val blocks = mutableListOf<MarkdownNode>()
-        val lines = content.lines()
+        val lines = markdownLines(content)
         var i = 0
         
         while (i < lines.size) {
@@ -56,13 +56,15 @@ class ToyMarkdownEngine : MarkdownEngine {
                     i++
                 }
                 
-                line.startsWith("```") -> {
-                    val language = line.substring(3).trim().ifBlank { null }
+                line.trimStart().startsWith("```") || line.trimStart().startsWith("~~~") -> {
+                    val opening = line.trimStart()
+                    val fence = opening.takeWhile { it == opening.first() }
+                    val language = opening.removePrefix(fence).trim().ifBlank { null }
                     val code = StringBuilder()
                     i++
                     var isComplete = false
                     while (i < lines.size) {
-                        if (lines[i].trim().startsWith("```")) {
+                        if (lines[i].trim().startsWith(fence)) {
                             isComplete = true
                             i++
                             break
@@ -126,10 +128,17 @@ class ToyMarkdownEngine : MarkdownEngine {
         return blocks
     }
 
-    private fun parseInline(text: String) = buildAnnotatedString {
+    private val inlineLink = Regex("""\[([^\]]+)]\((?:[^()]|\([^()]*\))*\)""")
+
+    private fun parseInline(text: String): androidx.compose.ui.text.AnnotatedString = buildAnnotatedString {
         var i = 0
         while (i < text.length) {
+            val link = if (text[i] == '[') inlineLink.matchAt(text, i) else null
             when {
+                link != null -> {
+                    append(parseInline(link.groupValues[1]))
+                    i = link.range.last + 1
+                }
                 text.startsWith("**", i) -> {
                     val end = text.indexOf("**", i + 2)
                     if (end != -1) {

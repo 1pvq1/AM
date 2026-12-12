@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.cells
 
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.formatWorkspaceSize
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
@@ -92,7 +93,7 @@ fun AudioCell(
 
                 val artistText = file.artist ?: subcategory.displayName
                 Text(
-                    text = "$artistText • ${formatSize(file.size)}",
+                    text = "$artistText • ${formatWorkspaceSize(file.size)}",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     color = MaterialTheme.colorScheme.outline,
                     maxLines = 1,
@@ -119,7 +120,7 @@ fun AudioCell(
                 val bitrateText = file.bitrate?.let { " • ${it / 1000}kbps" } ?: ""
                 val durationText = file.duration?.let { " • ${formatDuration(it)}" } ?: ""
                 Text(
-                    text = "$author$albumText$bitrateText$durationText • ${formatSize(file.size)}",
+                    text = "$author$albumText$bitrateText$durationText • ${formatWorkspaceSize(file.size)}",
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )

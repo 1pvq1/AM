@@ -139,14 +139,14 @@ class SvgAvatarTest {
                         }
                     }
                 }
-                val normal = detailedAvatarCamera(stage, 0f, 8f)
+                val normal = avatarCamera(AvatarArtStyle.DETAILED_25D, stage, 0f, 8f)
                 withTimeout(7000) {
                     // SVG loading is asynchronous. Wait until the neutral face is on screen.
                     while (skinPixels(capture(), normal, 222, 315, 141, 205) < 50) delay(20)
                 }
-                for (level in listOf(0f, 1f)) {
+                for (level in listOf(0f, 0.5f)) {
                     zoom.value = level
-                    val camera = detailedAvatarCamera(stage, level, 8f)
+                    val camera = avatarCamera(AvatarArtStyle.DETAILED_25D, stage, level, 8f)
                     frame.value = CharacterRenderState()
                     val still = capture()
                     val rightRest = skinPixels(still, camera, 100, 198, 135, 229)
@@ -169,7 +169,7 @@ class SvgAvatarTest {
         }
     }
 
-    private fun skinPixels(image: BufferedImage, camera: DetailedAvatarCamera, x0: Int, x1: Int, y0: Int, y1: Int): Int {
+    private fun skinPixels(image: BufferedImage, camera: AvatarCamera, x0: Int, x1: Int, y0: Int, y1: Int): Int {
         val topLeft = camera.origin + Offset(x0.toFloat(), y0.toFloat()) * camera.scale
         val bottomRight = camera.origin + Offset(x1.toFloat(), y1.toFloat()) * camera.scale
         var count = 0

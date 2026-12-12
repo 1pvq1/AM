@@ -45,6 +45,7 @@ kotlin {
         androidMain.dependencies {
             implementation(compose.preview)
             implementation(libs.androidx.activity.compose)
+            implementation(libs.androidx.appcompat)
             implementation(libs.androidx.lifecycle.viewmodelCompose)
             implementation(libs.koin.android)
             implementation(libs.androidx.media3.exoplayer)
@@ -115,8 +116,8 @@ android {
         applicationId = "com.example.androidmaiden"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 1
-        versionName = "0.1.0-alpha" // (Developer Preview)
+        versionCode = 2
+        versionName = "0.1.1-alpha" // (Developer Preview)
     }
     packaging {
         resources {

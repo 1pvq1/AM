@@ -10,6 +10,8 @@ import com.example.androidmaiden.domain.model.Tag
 import com.example.androidmaiden.domain.model.StorageLocationInfo
 import kotlinx.coroutines.*
 
+private const val TAG_PATH_BATCH_SIZE = 500
+
 /**
  * Central repository for file metadata management.
  * Uses Room as the single source of truth to avoid re-scanning after restarts.
@@ -49,17 +51,18 @@ class FileRepository(
      * Updates the database, which automatically refreshes all observing UIs.
      */
     fun startIncrementalSync() {
-        if (_isSyncing.value) return
+        if (!_isSyncing.compareAndSet(expect = false, update = true)) return
 
-        repositoryScope.launch(Dispatchers.Default) {
-            _isSyncing.value = true
+        repositoryScope.launch {
             try {
                 scanner.syncRoot()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 // Handle or log synchronization errors
-            } finally {
-                _isSyncing.value = false
             }
+        }.invokeOnCompletion {
+            _isSyncing.value = false
         }
     }
 
@@ -71,6 +74,21 @@ class FileRepository(
             entities.map { it.toDomain() }
         }
     }
+
+    fun observeDirectoryStatus(path: String) = fileDao.observeDirectory(path)
+
+    fun observeSecondLevel(path: String): Flow<List<FileItem>> =
+        fileDao.observeSecondLevel(path).map { entries -> entries.map { it.toDomain() } }
+
+    fun observeChildDirectoryStatuses(path: String) = fileDao.observeChildDirectoryStatuses(path)
+
+    val scanVolumes = fileDao.observeVolumes()
+
+    fun observeFilesWithTags(path: String): Flow<List<FileWithTags>> =
+        fileDao.observeFilesWithTags(path).map { rows -> rows.map { it.toDomain() } }
+
+    fun observeSearchWithTags(query: String): Flow<List<FileWithTags>> =
+        fileDao.observeSearchWithTags(query).map { rows -> rows.map { it.toDomain() } }
 
     /**
      * Lists files directly from the OS file system in real-time.
@@ -146,18 +164,13 @@ class FileRepository(
      * @param path The directory path to list.
      */
     fun getRealTimeFilesWithTags(path: String): Flow<List<FileWithTags>> = flow {
-        // 1. Get real-time file list from the OS
         val realFiles = fileProvider.listFiles(path)
-        
-        // 2. Map files to FileWithTags by looking up tags in the DB for each file
-        val filesWithTags = realFiles.map { file ->
-            val tags = fileDao.getXRefsForFile(file.path).mapNotNull { xref ->
-                fileDao.getAllTags().firstOrNull()?.find { it.id == xref.tagId }?.toDomain()
-            }
-            FileWithTags(file, tags)
-        }
-        emit(filesWithTags)
-    }
+        val tagsByPath = realFiles.map { it.path }
+            .chunked(TAG_PATH_BATCH_SIZE)
+            .flatMap { paths -> fileDao.getTagsForPaths(paths) }
+            .groupBy({ it.path }, { it.tag.toDomain() })
+        emit(realFiles.map { file -> FileWithTags(file, tagsByPath[file.path].orEmpty()) })
+    }.flowOn(Dispatchers.IO)
 
     // --- Tag Operations ---
 

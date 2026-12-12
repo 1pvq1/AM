@@ -168,14 +168,15 @@ private fun ListDetailSettings(
         }
 
         // Detail Pane
-        Box(
+        BoxWithConstraints(
             modifier = Modifier.weight(1f).fillMaxHeight(),
             contentAlignment = Alignment.TopCenter
         ) {
+            val narrowDetail = maxWidth < 360.dp
             Column(
                 modifier = Modifier
-                    .fillMaxWidth(0.9f)
-                    .padding(horizontal = 32.dp, vertical = 24.dp)
+                    .fillMaxWidth(if (narrowDetail) 1f else 0.9f)
+                    .padding(horizontal = if (narrowDetail) 8.dp else 32.dp, vertical = 24.dp)
                     .verticalScroll(rememberScrollState())
             ) {
                 Text(
@@ -199,10 +200,7 @@ private fun ListDetailSettings(
                         )
                     }
                     SettingsSection.LANGUAGE -> {
-                        LanguageSettingsGroup(
-                            language = Language.FOLLOW_SYSTEM,
-                            onLanguageChange = { }
-                        )
+                        LanguageSettingsGroup()
                     }
                     SettingsSection.CHAT -> chatDisplayContent()
                     SettingsSection.DEVELOPER -> developerContent()
@@ -312,10 +310,7 @@ private fun CompactSettings(
             }
             item { Spacer(modifier = Modifier.height(16.dp)) }
             item {
-                LanguageSettingsGroup(
-                    language = Language.FOLLOW_SYSTEM,
-                    onLanguageChange = { }
-                )
+                LanguageSettingsGroup()
             }
             item { Spacer(modifier = Modifier.height(16.dp)) }
             item { chatDisplayContent() }

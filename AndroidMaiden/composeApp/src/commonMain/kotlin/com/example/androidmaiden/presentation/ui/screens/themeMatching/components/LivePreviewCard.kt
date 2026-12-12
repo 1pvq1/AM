@@ -19,7 +19,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,10 +42,10 @@ import com.example.androidmaiden.domain.model.AvatarArtStyle
 import com.example.androidmaiden.domain.model.AvatarChatState
 import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.presentation.ui.features.character.AvatarZoomControl
+import com.example.androidmaiden.presentation.ui.features.character.AvatarFramingState
 import com.example.androidmaiden.presentation.ui.features.character.AvatarZoomInset
 import com.example.androidmaiden.presentation.ui.features.character.CharacterCanvas
 import com.example.androidmaiden.presentation.ui.features.character.ExpressionPreviewLayers
-import com.example.androidmaiden.presentation.ui.features.character.avatarZoomBottomPadding
 import com.example.androidmaiden.presentation.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.ui.tooling.preview.Preview
@@ -63,7 +62,8 @@ internal fun LivePreviewCard(
     expressionPreview: ExpressionPreviewLayers? = null
 ) {
     val detailed = artStyle.usesIllustrationRig
-    var zoom by remember { mutableFloatStateOf(0f) }
+    val framing = remember { AvatarFramingState() }
+    val zoom = framing.cameraZoom()
     var simulatedChat by remember(showDiagnostics) { mutableStateOf(AvatarChatState()) }
     var simulatedReplyId by remember { mutableLongStateOf(0L) }
     val scope = rememberCoroutineScope()
@@ -113,7 +113,7 @@ internal fun LivePreviewCard(
 
             val rendererBounds = when {
                 showDiagnostics -> Modifier.fillMaxSize()
-                detailed -> Modifier.padding(bottom = avatarZoomBottomPadding(maxWidth, maxHeight))
+                detailed -> Modifier.padding(bottom = 48.dp + AvatarZoomInset)
                     .fillMaxSize()
                     .clickable(
                         enabled = isPlaying && plannedAction == null,
@@ -145,14 +145,14 @@ internal fun LivePreviewCard(
                     }
                 } else null
             )
-            if (!showDiagnostics && (detailed || plannedAction != null)) {
+            if (!showDiagnostics) {
                 Column(
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(AvatarZoomInset),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     horizontalAlignment = Alignment.End
                 ) {
                     if (plannedAction != null) PlannedActionBar(plannedAction)
-                    if (detailed) AvatarZoomControl(zoom, { zoom = it })
+                    AvatarZoomControl(framing)
                 }
             }
         }

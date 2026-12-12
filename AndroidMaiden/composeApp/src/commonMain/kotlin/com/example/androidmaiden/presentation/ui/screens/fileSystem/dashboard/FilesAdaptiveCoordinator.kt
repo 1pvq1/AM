@@ -27,7 +27,8 @@ fun FilesAdaptiveCoordinator(
     windowSizeClass: WindowSizeClass,
     features: List<FileFeature>,
     storageStats: StorageStats,
-    onNavigate: (Screen) -> Unit
+    onNavigate: (Screen) -> Unit,
+    statusContent: @Composable () -> Unit = {}
 ) {
     val columns = when (windowSizeClass.widthCategory) {
         WindowSizeCategory.Compact -> 1
@@ -39,7 +40,8 @@ fun FilesAdaptiveCoordinator(
         columns = columns,
         features = features,
         storageStats = storageStats,
-        onNavigate = onNavigate
+        onNavigate = onNavigate,
+        statusContent = statusContent
     )
 }
 

@@ -3,6 +3,7 @@ package com.example.androidmaiden.presentation.ui.screens.settings
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.presentation.ui.adaptive.LocalWindowSizeClass
@@ -73,7 +74,7 @@ fun SettingsScreen(
 
     val networkUiState by advancedLlmViewModel.uiState.collectAsState()
     
-    var selectedSection by remember { mutableStateOf(SettingsSection.APPEARANCE) }
+    var selectedSection by rememberSaveable { mutableStateOf(SettingsSection.APPEARANCE) }
     
     val windowSizeClass = LocalWindowSizeClass.current
 
@@ -102,7 +103,11 @@ fun SettingsScreen(
         onNavigateToAdvancedLlmSettings = onNavigateToAdvancedLlmSettings,
         onNavigateToControlAppearance = onNavigateToControlAppearance,
         chatDisplayContent = {
+            val selectedSpeechEngine by settingsViewModel.chatSpeechEngine.collectAsState()
             ChatPersonalizationSettingsGroup(
+                speechEngine = selectedSpeechEngine,
+                speechEngines = settingsViewModel.availableSpeechEngines(),
+                onSpeechEngineChange = settingsViewModel::setChatSpeechEngine,
                 settings = chatDisplay,
                 onViewChange = settingsViewModel::setChatViewMode,
                 onReadingStyleChange = settingsViewModel::setChatReadingStyle,

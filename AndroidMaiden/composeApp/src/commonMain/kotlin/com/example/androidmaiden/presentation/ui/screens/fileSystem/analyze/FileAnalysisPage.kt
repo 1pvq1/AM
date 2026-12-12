@@ -1,6 +1,12 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.analyze
 
 import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Modifier
+import androidx.compose.material3.*
+import com.example.androidmaiden.data.repository.FileDiagnosticsRepository
+import org.koin.compose.koinInject
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.*
 import com.example.androidmaiden.presentation.ui.adaptive.LocalWindowSizeClass
 import com.example.androidmaiden.presentation.ui.features.fileSys.ViewMode
 import com.example.androidmaiden.domain.filesystem.SortMode
@@ -21,6 +27,10 @@ fun FileAnalysisPage(
     onNavigateUp: () -> Unit = {}
 ) {
     val vm: FileScannerViewModel = koinViewModel()
+    val diagnostics: FileDiagnosticsRepository = koinInject()
+    var summaryPath by remember { mutableStateOf<String?>(null) }
+    val stage = LocalStageFile.current
+    val scanRuns by vm.scanRuns.collectAsState(initial = emptyList())
 
     // --- Interaction State ---
     var viewMode by remember { mutableStateOf(ViewMode.LIST) }
@@ -34,40 +44,57 @@ fun FileAnalysisPage(
     val loadError by vm.error.collectAsState()
     val pathStack = vm.pathStack
 
-    // Start incremental sync when entering the screen to ensure real data is available
-    LaunchedEffect(useMock) {
-        if (!useMock) {
-            vm.startSync()
+    val windowSizeClass = LocalWindowSizeClass.current
+
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f)) {
+            FileAnalysisCoordinator(
+                windowSizeClass = windowSizeClass,
+                root = vm.currentDirectory,
+                stats = stats,
+                isLoading = isLoading,
+                loadError = loadError,
+                pathStack = pathStack,
+                useMock = useMock,
+                viewMode = viewMode,
+                sortMode = sortMode,
+                sortOrder = sortOrder,
+                hiddenFilterMode = vm.hiddenFilterMode,
+                onBack = {
+                    if (!vm.navigateBack()) {
+                        onNavigateUp()
+                    }
+                },
+                onNavigateTo = { vm.navigateTo(it) },
+                onToggleSource = { vm.toggleSource() },
+                onViewModeChange = { viewMode = it },
+                onSortModeChange = { sortMode = it },
+                onSortOrderChange = { sortOrder = it },
+                onHiddenFilterModeChange = { vm.updateHiddenFilterMode(it) },
+                onNavigateToStackIndex = { vm.navigateToStackIndex(it) },
+                onDeleteNode = { vm.deleteNode(it) },
+                onRenameNode = { node, newName -> vm.renameNode(node, newName) },
+                onShowSummary = if (useMock) null else ({ summaryPath = vm.activeDirectory }),
+                statusContent = {
+                    if (!useMock) {
+                        val status = vm.directoryStatus
+                        val path = vm.activeDirectory
+                        val run = scanRuns.filter { it.scope == path }.maxByOrNull { it.startedAt }
+                        val state = if (run?.state == "Running") FileContentState.Scanning
+                            else fileContentState(status?.state, vm.currentDirectory?.children?.size ?: 0,
+                                isLoading, status?.verifiedEntries)
+                        FileContentStatus(state,
+                            status?.state, status?.lastSuccessfulAt, vm::startSync, LocalRequestFileAccess.current,
+                            attemptAt = status?.lastAttemptAt ?: run?.finishedAt, scope = path,
+                            reason = if (run?.state == "Interrupted") "Interrupted" else status?.reason)
+                    }
+                }
+            )
         }
     }
 
-    val windowSizeClass = LocalWindowSizeClass.current
-
-    FileAnalysisCoordinator(
-        windowSizeClass = windowSizeClass,
-        root = vm.currentDirectory,
-        stats = stats,
-        isLoading = isLoading,
-        loadError = loadError,
-        pathStack = pathStack,
-        useMock = useMock,
-        viewMode = viewMode,
-        sortMode = sortMode,
-        sortOrder = sortOrder,
-        hiddenFilterMode = vm.hiddenFilterMode,
-        onBack = {
-            if (!vm.navigateBack()) {
-                onNavigateUp()
-            }
-        },
-        onNavigateTo = { vm.navigateTo(it) },
-        onToggleSource = { vm.toggleSource() },
-        onViewModeChange = { viewMode = it },
-        onSortModeChange = { sortMode = it },
-        onSortOrderChange = { sortOrder = it },
-        onHiddenFilterModeChange = { vm.updateHiddenFilterMode(it) },
-        onNavigateToStackIndex = { vm.navigateToStackIndex(it) },
-        onDeleteNode = { vm.deleteNode(it) },
-        onRenameNode = { node, newName -> vm.renameNode(node, newName) }
-    )
+    summaryPath?.let { path ->
+        AnalysisFolderSheet(path, diagnostics, onDismiss = { summaryPath = null },
+            onJump = { folder -> summaryPath = null; vm.jumpToPath(folder) }, onStage = stage)
+    }
 }

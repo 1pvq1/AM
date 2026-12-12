@@ -35,7 +35,7 @@ val initialCategories =
  * ViewModel for persistent file classification, sub-classification, and management.
  */
 class PersistentFileViewModel(
-    private val repository: FileRepository,
+    val repository: FileRepository,
     private val timeProvider: TimeProvider
 ) : BaseViewModel() {
 
@@ -93,8 +93,9 @@ class PersistentFileViewModel(
     /**
      * Flow of processed file categories with file lists, counts, and smart subcategory breakdowns.
      */
-    val categories: StateFlow<List<FileCategory>> = repository.allFiles
-        .conflate()
+    val categories: StateFlow<List<FileCategory>> = combine(repository.allFiles, selectedStoragePath) { files, path ->
+        if (path == null) files else files.filter { it.path == path || it.path.startsWith(path.trimEnd('/') + "/") }
+    }.conflate()
         .map { metadataList ->
             if (metadataList.isEmpty()) {
                 initialCategories 
@@ -250,7 +251,7 @@ class PersistentFileViewModel(
                 icon = def.icon,
                 type = def.type,
                 count = items.size,
-                totalSizeMb = items.sumOf { it.size } / (1024 * 1024),
+                totalSizeBytes = items.sumOf { it.size },
                 files = items,
                 subcategories = subcategories
             )
@@ -273,7 +274,7 @@ class PersistentFileViewModel(
                 icon = def.icon,
                 type = def.type,
                 count = filteredFiles.size,
-                totalSizeMb = filteredFiles.sumOf { it.size } / (1024 * 1024),
+                totalSizeBytes = filteredFiles.sumOf { it.size },
                 files = filteredFiles,
                 subcategories = emptyList()
             )
