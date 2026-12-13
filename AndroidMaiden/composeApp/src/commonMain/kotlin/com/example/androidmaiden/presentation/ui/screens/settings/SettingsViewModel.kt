@@ -1,6 +1,10 @@
 package com.example.androidmaiden.presentation.ui.screens.settings
 
 import androidx.lifecycle.viewModelScope
+import com.example.androidmaiden.domain.service.SttEngine
+import com.example.androidmaiden.domain.service.VoicePreferences
+import com.example.androidmaiden.domain.service.TodoReminderScheduler
+import com.example.androidmaiden.domain.service.UnsupportedTodoReminderScheduler
 import com.example.androidmaiden.domain.service.SpeechEngine
 import com.example.androidmaiden.domain.service.SYSTEM_SPEECH_ENGINE
 import com.example.androidmaiden.data.repository.SettingsRepository
@@ -19,13 +23,37 @@ import kotlinx.coroutines.launch
  */
 class SettingsViewModel(
     private val repository: SettingsRepository,
-    private val speechEngine: SpeechEngine? = null
+    private val speechEngine: SpeechEngine? = null,
+    private val reminders: TodoReminderScheduler = UnsupportedTodoReminderScheduler,
+    private val stt: SttEngine? = null
 ) : BaseViewModel() {
+
+    val voicePreferences = repository.voicePreferences.stateIn(viewModelScope, SharingStarted.Eagerly, VoicePreferences())
+    fun recognitionEngines() = stt?.engines().orEmpty()
+    fun setVoicePreferences(value: VoicePreferences) {
+        viewModelScope.launch { repository.saveVoicePreferences(value) }
+    }
+
+    val reminderDelivery = reminders.delivery
+
+    fun refreshReminderDelivery() = reminders.refreshDelivery()
+
+    fun manageReminders() = reminders.requestDelivery()
 
     val chatSpeechEngine = repository.chatSpeechEngine
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SYSTEM_SPEECH_ENGINE)
 
     fun availableSpeechEngines() = speechEngine?.engines().orEmpty()
+
+    /** The preview composition owns cancellation, including navigation and engine changes. */
+    internal suspend fun playSpeechSample(engineId: String, text: String) {
+        val session = checkNotNull(speechEngine).open(engineId)
+        try {
+            session.speak(text).collect()
+        } finally {
+            session.close()
+        }
+    }
 
     fun setChatSpeechEngine(id: String) {
         if (availableSpeechEngines().any { it.id == id }) {

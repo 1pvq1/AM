@@ -28,6 +28,7 @@ Welcome to the internal documentation for **AndroidMaiden**. This folder contain
 ### 📊 Project Status
 
 *   **[Development Status](project/DevelopmentStatus.md)** covers Android, Desktop, iOS, and Web.
+*   [Local voice and multimodal release checks](qa/LocalVoiceMultimodal.md) track model fixtures and platform coverage.
 *   **[Roadmap](project/Roadmap.md)** tracks planned features and milestones.
 *   **[KMP AI Companion Plan](project/kmp_ai_companion_codex_plan.md)** records the proposed implementation and acceptance criteria.
 *   [Changelogs](changeLogs/) · [Screenshots](screenshots/) · [Repository snapshot](archive/onefetch1.txt)

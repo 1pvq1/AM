@@ -66,6 +66,8 @@ fun FileClassifyCoordinator(
     onCategoryBack: () -> Unit,
     onStorageSelect: (StorageLocationInfo) -> Unit = {},
     onDeleteFile: (FileItem) -> Unit,
+    categoryContent: (@Composable (FileCategory) -> Unit)? = null,
+    onMoreSearchResults: (() -> Unit)? = null,
     statusContent: @Composable () -> Unit = {}
 ) {
     val isSplitPane = windowSizeClass.widthCategory != WindowSizeCategory.Compact
@@ -92,6 +94,8 @@ fun FileClassifyCoordinator(
         onCategoryBack = onCategoryBack,
         onStorageSelect = onStorageSelect,
         onDeleteFile = onDeleteFile,
+        categoryContent = categoryContent,
+        onMoreSearchResults = onMoreSearchResults,
         statusContent = statusContent
     )
 }

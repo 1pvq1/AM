@@ -85,13 +85,19 @@ internal class ReplyReadAloud(
         _state.value = null
     }
 
+    suspend fun stopAndAwait() {
+        stop()
+        job?.join()
+    }
+
     private fun play(next: Request) {
         val previous = job
         val token = ++generation
-        job = scope.launch {
+        job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             var opened: SpeechSession? = null
             try {
-                previous?.join()
+                withContext(NonCancellable) { previous?.join() }
+                ensureActive()
                 val adapter = engine
                 if (adapter == null || adapter.engines().none { it.id == next.engineId }) {
                     _error.value = SpeechError.UNAVAILABLE

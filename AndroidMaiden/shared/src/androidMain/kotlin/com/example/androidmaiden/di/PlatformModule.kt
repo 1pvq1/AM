@@ -11,6 +11,7 @@ import com.example.androidmaiden.data.repository.FileClearRepository
 import com.example.androidmaiden.data.repository.FileDiagnosticsRepository
 import com.example.androidmaiden.data.repository.FileStorageCoordinator
 import com.example.androidmaiden.data.repository.FileWorkspaceRepository
+import com.example.androidmaiden.data.repository.FileOrganizationRepository
 import com.example.androidmaiden.domain.model.PlatformCapabilities
 import com.example.androidmaiden.platform.*
 import com.example.androidmaiden.platform.job.*
@@ -21,6 +22,8 @@ import org.koin.dsl.module
  * Android-specific dependency injection module.
  */
 val platformModule = module {
+    single { com.example.androidmaiden.data.repository.AttachmentStore(androidContext().filesDir.resolve("chat-media").absolutePath, com.example.androidmaiden.platform.MobileAttachmentProcessor()) }
+    single<SttEngine> { AndroidSttEngine(androidContext()) }
     single<SpeechEngine> { AndroidSpeechEngine(androidContext()) }
     single { PlatformCapabilities(deviceFileManagement = true) }
     // 0. Provide DataStore
@@ -38,7 +41,7 @@ val platformModule = module {
             context = androidContext(),
             name = dbFile.absolutePath
         )
-        .addMigrations(AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_5_6, todoMigration6To7, todoMigration7To8, chatMigration8To9, fileWorkspaceMigration9To10, fileDiagnosticsMigration10To11)
+        .addMigrations(AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_5_6, todoMigration6To7, todoMigration7To8, chatMigration8To9, fileWorkspaceMigration9To10, fileDiagnosticsMigration10To11, fileOrganizationMigration11To12, com.example.androidmaiden.data.local.chatMigration12To13)
         /* Require explicit upgrades so a missing migration cannot clear the database. */
         .setDriver(BundledSQLiteDriver())
         .setQueryCoroutineContext(Dispatchers.IO)
@@ -66,6 +69,7 @@ val platformModule = module {
     single { FileStorageCoordinator() }
     single { FileIndexer(get(), get(), get(), get()) }
     single { FileWorkspaceRepository(get(), get(), get(), get(), get(), get()) }
+    single { FileOrganizationRepository(get(), get(), get(), get()) }
 
     // 6. Provide Local Model Scanner, Repository, and On-Device Inference Engine
     single<ModelScanner> { AndroidModelScanner(androidContext()) }

@@ -1,0 +1,181 @@
+package com.example.androidmaiden.presentation.ui.screens.interaction.components
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import coil3.compose.AsyncImage
+import com.example.androidmaiden.data.local.AttachmentMember
+import com.example.androidmaiden.domain.service.*
+import com.example.androidmaiden.platform.stringResource
+import com.example.androidmaiden.presentation.ui.components.AdaptiveActionButton
+import com.example.androidmaiden.presentation.ui.theme.core.*
+
+@Composable
+internal fun DropNotice() {
+    Surface(Modifier.fillMaxWidth().padding(ChatSpacing.small), color = MaterialTheme.colorScheme.primaryContainer,
+        shape = MaterialTheme.shapes.medium) {
+        Row(Modifier.padding(ChatSpacing.large), horizontalArrangement = Arrangement.spacedBy(ChatSpacing.small, Alignment.CenterHorizontally)) {
+            Icon(Icons.Default.FileDownload, null)
+            Text(stringResource("media_drop"))
+        }
+    }
+}
+
+@Composable
+internal fun AttachmentTray(
+    attachments: List<PreparedAttachment>,
+    compatible: Boolean,
+    audio: Boolean,
+    enabled: Boolean,
+    remove: (AttachmentMember) -> Unit,
+    retry: () -> Unit,
+    extract: (PreparedAttachment, Boolean) -> Unit,
+    chooseModel: () -> Unit,
+    ask: () -> Unit,
+    insertText: (String) -> Unit
+) {
+    var preview by remember { mutableStateOf<String?>(null) }
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().padding(ChatSpacing.small)) {
+        FlowRow(
+            Modifier.fillMaxWidth().heightIn(max = 128.dp).verticalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(ChatSpacing.small),
+            verticalArrangement = Arrangement.spacedBy(ChatSpacing.tiny)
+        ) {
+            attachments.forEach { item ->
+                Surface(shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerHigh) {
+                    FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.clickable { preview = item.member.key }.padding(ChatSpacing.small),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(ChatSpacing.small)) {
+                            val image = item.part as? ChatContentPart.Image
+                            val wave = item.waveform
+                            when {
+                                item.problem != null -> Icon(Icons.Default.ErrorOutline, null, tint = colors.error)
+                                image != null -> AsyncImage(image.value.bytes, null, Modifier.size(44.dp))
+                                wave != null -> AudioVisualizer(rememberUpdatedState(wave), VoiceWaveformStyle.BARS,
+                                    false, Modifier.size(64.dp, 36.dp))
+                                else -> Icon(Icons.Default.Description, null, tint = colors.primary)
+                            }
+                            Column(Modifier.widthIn(max = 160.dp)) {
+                                Text(item.member.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelLarge)
+                                Text(item.problem ?: item.details, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                    color = if (item.problem == null) colors.onSurfaceVariant else colors.error,
+                                    style = MaterialTheme.typography.labelSmall.withTabularFigures())
+                            }
+                        }
+                        if (item.problem != null) AdaptiveActionButton(Icons.Default.Refresh,
+                            stringResource("chat_voice_retry"), retry, enabled = enabled)
+                        AdaptiveActionButton(Icons.Default.Close, stringResource("chat_action_remove"),
+                            onClick = { remove(item.member) }, enabled = enabled)
+                    }
+                }
+            }
+        }
+        if (!compatible && attachments.none { it.problem != null }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val long = audio && attachments.any { it.waveform != null && it.part == null }
+                Text(stringResource(if (long) "media_long" else "media_mismatch"),
+                    Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                if (!long) AdaptiveActionButton(Icons.Default.SwapHoriz, stringResource("media_switch"), onClick = chooseModel)
+            }
+        }
+    }
+    attachments.firstOrNull { it.member.key == preview }?.let { item ->
+        Dialog(onDismissRequest = { preview = null }) {
+            Surface(shape = MaterialTheme.shapes.large) {
+                Column(Modifier.padding(ChatSpacing.medium), verticalArrangement = Arrangement.spacedBy(ChatSpacing.small)) {
+                    Text(item.member.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(item.problem ?: item.details, style = MaterialTheme.typography.labelMedium)
+                    val document = (item.part as? ChatContentPart.Text)?.value
+                    val pages = remember(document) { document?.let(::textPages).orEmpty() }
+                    var page by remember(document) { mutableIntStateOf(0) }
+                    var excerpt by remember(document, page) { mutableStateOf(TextFieldValue(pages.getOrNull(page).orEmpty())) }
+                    when (val part = item.part) {
+                        is ChatContentPart.Image -> {
+                            var scale by remember { mutableFloatStateOf(1f) }
+                            var offset by remember { mutableStateOf(Offset.Zero) }
+                            val transform = rememberTransformableState { zoom, pan, _ ->
+                                scale = (scale * zoom).coerceIn(1f, 6f)
+                                offset = if (scale == 1f) Offset.Zero else offset + pan
+                            }
+                            Box(Modifier.fillMaxWidth().heightIn(max = 380.dp).clipToBounds().transformable(transform)) {
+                                AsyncImage(part.value.bytes, item.member.name, Modifier.fillMaxWidth().height(300.dp)
+                                    .graphicsLayer {
+                                        scaleX = scale
+                                        scaleY = scale
+                                        translationX = offset.x
+                                        translationY = offset.y
+                                    })
+                            }
+                        }
+                        is ChatContentPart.Text -> {
+                            OutlinedTextField(excerpt, { excerpt = it }, readOnly = true,
+                                modifier = Modifier.fillMaxWidth(), maxLines = 8)
+                            if (pages.size > 1) Row(verticalAlignment = Alignment.CenterVertically) {
+                                AdaptiveActionButton(Icons.Default.ChevronLeft, stringResource("media_previous"),
+                                    onClick = { page-- }, enabled = page > 0)
+                                Text("${page + 1} / ${pages.size}", style = MaterialTheme.typography.labelMedium.withTabularFigures())
+                                AdaptiveActionButton(Icons.Default.ChevronRight, stringResource("media_next"),
+                                    onClick = { page++ }, enabled = page < pages.lastIndex)
+                            }
+                            Text(stringResource("media_excerpt"), style = MaterialTheme.typography.bodySmall)
+                        }
+                        else -> item.waveform?.let {
+                            AudioVisualizer(rememberUpdatedState(it), VoiceWaveformStyle.RIBBON, false,
+                                Modifier.fillMaxWidth().height(64.dp))
+                        }
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                        if (document != null) {
+                            val range = excerpt.selection
+                            val chosen = if (range.collapsed) excerpt.text else excerpt.text.substring(range.min, range.max)
+                            AdaptiveActionButton(Icons.Default.TextFields, stringResource("media_insert"),
+                                onClick = {
+                                    preview = null
+                                    insertText(chosen)
+                                    remove(item.member)
+                                }, enabled = enabled && chosen.isNotBlank())
+                        }
+                        if (audio && item.kind == ChatAttachmentKind.AUDIO && item.problem == null) {
+                            AdaptiveActionButton(Icons.Default.Subtitles, stringResource("media_transcribe"),
+                                onClick = { preview = null; extract(item, false) }, enabled = enabled)
+                            AdaptiveActionButton(Icons.Default.Translate, stringResource("media_translate"),
+                                onClick = { preview = null; extract(item, true) }, enabled = enabled)
+                            if (item.part != null) AdaptiveActionButton(Icons.Default.Forum, stringResource("media_ask"),
+                                onClick = {
+                                    preview = null
+                                    ask()
+                                }, enabled = enabled)
+                        }
+                        AdaptiveActionButton(Icons.Default.Close, stringResource("chat_voice_dismiss"), onClick = { preview = null })
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal fun textPages(text: String): List<String> = buildList {
+    var start = 0
+    while (start < text.length) {
+        var end = minOf(start + 2048, text.length)
+        if (end < text.length && text[end - 1].isHighSurrogate()) end--
+        add(text.substring(start, end))
+        start = end
+    }
+}

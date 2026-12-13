@@ -11,7 +11,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.domain.model.*
 import com.example.androidmaiden.presentation.ui.features.fileSys.FileItem
@@ -141,7 +140,7 @@ private fun LivePreviewCard(config: ControlAppearanceConfig) {
 
             // Breadcrumbs Live Preview
             Text(
-                text = "PathBreadcrumbs Control:",
+                text = "Path preview",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.outline
             )
@@ -228,60 +227,33 @@ private fun PathBreadcrumbsConfigCard(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "PathBreadcrumbs Settings",
+                text = "Path breadcrumbs",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
             )
 
             // 1. Separator Display Option
-            Text("Separator Symbol", style = MaterialTheme.typography.bodyMedium)
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                BreadcrumbSeparator.entries.forEachIndexed { index, item ->
-                    SegmentedButton(
-                        selected = config.breadcrumbSeparator == item,
-                        onClick = { onSeparatorChange(item) },
-                        shape = SegmentedButtonDefaults.itemShape(index = index, count = BreadcrumbSeparator.entries.size),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(item.symbol, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
+            AppearanceChoice(
+                "Separator Symbol", Icons.Default.ChevronRight, config.breadcrumbSeparator, onSeparatorChange,
+                BreadcrumbSeparator.entries.map { it to it.label }
+            )
 
             HorizontalDivider()
 
             // 2. Display Path Length Option
-            Text("Visible Path Length", style = MaterialTheme.typography.bodyMedium)
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                BreadcrumbMaxSegments.entries.forEachIndexed { index, item ->
-                    SegmentedButton(
-                        selected = config.breadcrumbMaxSegments == item,
-                        onClick = { onMaxSegmentsChange(item) },
-                        shape = SegmentedButtonDefaults.itemShape(index = index, count = BreadcrumbMaxSegments.entries.size),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(item.label.substringBefore(" "), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
+            AppearanceChoice(
+                "Visible Path Length", Icons.Default.Straighten, config.breadcrumbMaxSegments, onMaxSegmentsChange,
+                BreadcrumbMaxSegments.entries.map { it to it.label }
+            )
 
             HorizontalDivider()
 
             // 3. Root Label Display Option
-            Text("Root Segment Label", style = MaterialTheme.typography.bodyMedium)
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                BreadcrumbRootLabel.entries.forEachIndexed { index, item ->
-                    SegmentedButton(
-                        selected = config.breadcrumbRootLabel == item,
-                        onClick = { onRootLabelChange(item) },
-                        shape = SegmentedButtonDefaults.itemShape(index = index, count = BreadcrumbRootLabel.entries.size),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(item.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
+            AppearanceChoice(
+                "Root Segment Label", Icons.Default.Home, config.breadcrumbRootLabel, onRootLabelChange,
+                BreadcrumbRootLabel.entries.map { it to it.label }
+            )
         }
     }
 }
@@ -310,36 +282,18 @@ private fun FileItemConfigCard(
             )
 
             // 1. Content Description Mode Option
-            Text("Description Display Mode", style = MaterialTheme.typography.bodyMedium)
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                FileItemDescriptionMode.entries.forEachIndexed { index, item ->
-                    SegmentedButton(
-                        selected = config.fileItemDescriptionMode == item,
-                        onClick = { onDescriptionModeChange(item) },
-                        shape = SegmentedButtonDefaults.itemShape(index = index, count = FileItemDescriptionMode.entries.size),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(item.label.substringBefore(" "), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
+            AppearanceChoice(
+                "Description Display Mode", Icons.Default.Description, config.fileItemDescriptionMode, onDescriptionModeChange,
+                FileItemDescriptionMode.entries.map { it to it.label }
+            )
 
             HorizontalDivider()
 
             // 2. Icon Styling Option
-            Text("Icon Theme Style", style = MaterialTheme.typography.bodyMedium)
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                FileItemIconStyle.entries.forEachIndexed { index, item ->
-                    SegmentedButton(
-                        selected = config.fileItemIconStyle == item,
-                        onClick = { onIconStyleChange(item) },
-                        shape = SegmentedButtonDefaults.itemShape(index = index, count = FileItemIconStyle.entries.size),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(item.label.substringBefore(" "), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
+            AppearanceChoice(
+                "Icon Theme Style", Icons.Default.Palette, config.fileItemIconStyle, onIconStyleChange,
+                FileItemIconStyle.entries.map { it to it.label }
+            )
 
             HorizontalDivider()
 
@@ -383,20 +337,10 @@ private fun HiddenFilterConfigCard(
                 color = MaterialTheme.colorScheme.primary
             )
 
-            Text("Hidden Files Filter Mode (e.g., .nomedia, .git, .thumbnails)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
-
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                HiddenFilterMode.entries.forEachIndexed { index, item ->
-                    SegmentedButton(
-                        selected = config.hiddenFilterMode == item,
-                        onClick = { onHiddenFilterModeChange(item) },
-                        shape = SegmentedButtonDefaults.itemShape(index = index, count = HiddenFilterMode.entries.size),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(item.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
+            AppearanceChoice(
+                "Hidden files filter", Icons.Default.Visibility, config.hiddenFilterMode, onHiddenFilterModeChange,
+                HiddenFilterMode.entries.map { it to it.label }
+            )
         }
     }
 }

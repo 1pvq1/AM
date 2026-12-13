@@ -12,9 +12,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
@@ -25,7 +29,12 @@ import com.example.androidmaiden.data.network.LlmProviderType
 import com.example.androidmaiden.domain.model.ButtonDisplayStyle
 import com.example.androidmaiden.domain.model.PromptPreset
 import com.example.androidmaiden.domain.model.PromptPresetType
-import com.example.androidmaiden.platform.rememberChatImagePicker
+import com.example.androidmaiden.domain.service.VoiceState
+import com.example.androidmaiden.domain.service.isCapturing
+import com.example.androidmaiden.platform.rememberAttachmentPicker
+import com.example.androidmaiden.platform.composerDrop
+import com.example.androidmaiden.domain.service.AttachmentState
+import com.example.androidmaiden.platform.rememberDictationAction
 import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.presentation.ui.components.AdaptiveActionButton
 import com.example.androidmaiden.presentation.ui.screens.interaction.ChatProviderIssue
@@ -62,6 +71,21 @@ fun ChatInput(
 ) {
     val workspace = LocalChatWorkspace.current
     val draft = workspace?.composer?.collectAsState()?.value
+    val voiceSettings = workspace?.voicePreferences?.collectAsState()?.value
+    val recording = workspace?.voice?.recording?.collectAsState()?.value == true
+    val voiceState = workspace?.voice?.state?.collectAsState()?.value ?: VoiceState.Idle
+    val focus = remember { FocusRequester() }
+    val dictate = rememberDictationAction { sessionId -> workspace?.startDictation(sessionId) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    val openMic: () -> Unit = {
+        if (workspace != null) {
+            keyboard?.hide()
+            focusManager.clearFocus()
+            if (workspace.supportsDictation()) dictate(workspace.currentSessionId)
+            else workspace.startDictation(workspace.currentSessionId)
+        }
+    }
     val editing = workspace?.editMessage
     val mode = when {
         isSending -> ComposerMode.REPLYING
@@ -80,30 +104,59 @@ fun ChatInput(
         else -> field
     }
 
-    var imageError by remember(draft?.sessionId) { mutableStateOf<String?>(null) }
+    var hovering by remember { mutableStateOf(false) }
     var pickingFor by remember { mutableStateOf<String?>(null) }
-    val picker = if (workspace == null) ({}) else rememberChatImagePicker { result ->
-        val target = pickingFor
+    val picker = rememberAttachmentPicker { files ->
+        pickingFor?.let { workspace?.importFiles(it, files) }
         pickingFor = null
-        if (target != null && target == workspace.currentSessionId) {
-            result.onSuccess { workspace.attachImage(target, it) }.onFailure { imageError = it.message }
-        }
     }
-    val canAttach = workspace?.capabilities?.collectAsState()?.value?.supportsImages == true
+    val intake = workspace?.attachmentProgress
+    val enabled = workspace != null && mode == ComposerMode.DRAFT && intake == null && !voiceState.isCapturing
+    val caps = workspace?.capabilities?.collectAsState()?.value?.inputs
+    val batch = workspace?.attachments?.collectAsState()?.value
+    val items = batch?.takeIf { it.first == (draft?.sessionId to draft?.attachmentId) }?.second.orEmpty()
+    val preparing = draft?.attachmentId != null && items.isEmpty()
+    val stage = when {
+        intake != null -> AttachmentState.IMPORTING
+        preparing -> AttachmentState.PROCESSING
+        else -> null
+    }
+    val compatible = caps == null || (items.all { it.state(caps) == AttachmentState.READY } &&
+        caps.accepts(items.map { it.kind }))
+    val audioQuestion = stringResource("media_question")
+    val drop = if (enabled && workspace != null) Modifier.composerDrop({ hovering = it }) {
+        workspace.importFiles(workspace.currentSessionId, it)
+    } else Modifier
     val providerIssue = workspace?.providerIssue
     val modelName = selectedModel?.let { modelLabels[it] ?: it }
     val colors = MaterialTheme.colorScheme
     val panelColor = colors.chatPanel.copy(alpha = if (useTransparentStyle) ChatOpacity.overlay else 1f)
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().then(drop),
         shape = MaterialTheme.shapes.large,
-        border = BorderStroke(ChatSpacing.hairline, if (editing != null || fieldFocused) colors.primary else colors.chatOutline),
+        border = BorderStroke(ChatSpacing.hairline, if (hovering || editing != null || fieldFocused) colors.primary else colors.chatOutline),
         color = panelColor,
         contentColor = colors.onSurface
     ) {
         Column(if (useTransparentStyle) Modifier.verticalScroll(rememberScrollState()) else Modifier) {
             ReadAloudDock(workspace)
+            if (workspace != null) {
+                VoiceComposerPanel(
+                    state = voiceState,
+                    recording = recording,
+                    visualization = voiceSettings?.visualization ?: "bars",
+                    frames = workspace.voice.waveform,
+                    retry = if (recording) workspace::recordAttachment else openMic,
+                    finish = workspace.voice::finish,
+                    discard = workspace.voice::discard,
+                    keyboard = {
+                        workspace.voice.finish()
+                        focus.requestFocus()
+                        keyboard?.show()
+                    }
+                )
+            }
             if (editing != null) {
                 Surface(color = colors.primaryContainer.copy(alpha = ChatOpacity.selected), contentColor = colors.onSurface) {
                     ComposerNotice(
@@ -118,7 +171,7 @@ fun ChatInput(
                     }
                 }
             }
-            val error = imageError ?: generationError
+            val error = generationError
             if (error != null) {
                 ComposerNotice(Icons.Default.ErrorOutline, error, critical = true)
             } else if (providerIssue != null) {
@@ -127,12 +180,32 @@ fun ChatInput(
                     critical = providerIssue != ChatProviderIssue.LOADING
                 )
             }
-            if (editing == null && draft?.attachmentId != null) {
-                ComposerNotice(Icons.Default.Image, stringResource("chat_attachment_added")) {
-                    AdaptiveActionButton(
-                        Icons.Default.Close, stringResource("chat_action_remove"),
-                        onClick = { workspace?.removeImage() }, tooltip = stringResource("chat_remove_image")
-                    )
+            if (workspace != null && editing == null) {
+                if (hovering) DropNotice()
+                if (stage != null) {
+                    ComposerNotice(Icons.Default.HourglassTop, intake ?: stringResource("media_processing")) {
+                        if (intake != null) AdaptiveActionButton(Icons.Default.Close, stringResource("chat_action_cancel"),
+                            onClick = workspace::cancelIntake)
+                    }
+                }
+                for ((file, reason) in workspace.importFailures) {
+                    ComposerNotice(Icons.Default.ErrorOutline, file.name, detail = reason, critical = true) {
+                        AdaptiveActionButton(Icons.Default.Refresh, stringResource("chat_voice_retry"), onClick = {
+                            workspace.dismissFailure(file)
+                            workspace.importFiles(workspace.currentSessionId, listOf(file))
+                        }, enabled = enabled)
+                        AdaptiveActionButton(Icons.Default.Close, stringResource("chat_voice_dismiss"),
+                            onClick = { workspace.dismissFailure(file) })
+                    }
+                }
+                if (items.isNotEmpty()) {
+                    AttachmentTray(items, compatible, caps?.audio != 0, enabled, workspace::removeFile,
+                        workspace::retryPreparation, workspace::extractAudio,
+                        if (availableModels.size > 1) onModelClick else onProviderClick,
+                        ask = {
+                            if (composeText.isBlank()) workspace.onTextChanged(audioQuestion)
+                            focus.requestFocus()
+                        }, insertText = workspace::insertDictation)
                 }
             }
 
@@ -148,6 +221,7 @@ fun ChatInput(
                     }
                 },
                 modifier = Modifier.fillMaxWidth()
+                    .focusRequester(focus)
                     .onFocusChanged { fieldFocused = it.isFocused }
                     .semantics { contentDescription = placeholder },
                 cursorBrush = SolidColor(colors.primary),
@@ -177,16 +251,19 @@ fun ChatInput(
                         availableProviders, onProviderSelect
                     )
                     ModelPicker(showModelPicker, onDismissModelPicker, onModelClick, availableModels, modelLabels, onModelSelect)
-                    if (canAttach && editing == null && draft != null) {
+                    if (workspace != null && editing == null && draft != null) {
                         AdaptiveActionButton(
                             Icons.Default.AttachFile, stringResource("chat_action_attach"),
-                            tooltip = stringResource("chat_attach_image"),
+                            tooltip = stringResource("media_attach"), enabled = enabled && items.size < 8,
                             onClick = {
                                 pickingFor = draft.sessionId
-                                imageError = null
                                 picker()
                             }
                         )
+                    }
+                    if (workspace != null && workspace.voice.canRecord && caps?.audio == 1 && enabled && !voiceState.isCapturing) {
+                        AdaptiveActionButton(Icons.Default.FiberManualRecord, stringResource("media_record"),
+                            onClick = workspace::recordAttachment, enabled = items.size < 8)
                     }
                     if (composerPresets.isNotEmpty() && editing == null) {
                         ComposerPresetMenu(composerPresets) { preset ->
@@ -195,10 +272,17 @@ fun ChatInput(
                     }
                 },
                 actions = {
+                    if (workspace != null && mode == ComposerMode.DRAFT && intake == null && voiceSettings?.engine != "off" && !voiceState.isCapturing && voiceState !is VoiceState.Error) {
+                        AdaptiveActionButton(
+                            Icons.Default.Mic, stringResource("chat_voice_dictate"),
+                            tooltip = stringResource("chat_voice_dictate_tooltip"), onClick = openMic
+                        )
+                    }
                     ChatContextButton(selectedProvider, selectedModel, modelName)
                     ComposerSubmit(
                         mode,
-                        canSend = providerIssue == null &&
+                        canSend = providerIssue == null && !voiceState.isCapturing && intake == null &&
+                            (editing != null || (!preparing && compatible)) &&
                             (composeText.isNotBlank() || (editing?.hasImage ?: (draft?.attachmentId != null))),
                         onSendMessage,
                         onStopMessage
@@ -261,7 +345,7 @@ private fun ComposerSubmit(mode: ComposerMode, canSend: Boolean, onSend: () -> U
 }
 
 @Composable
-private fun ComposerNotice(
+internal fun ComposerNotice(
     icon: ImageVector,
     title: String,
     detail: String? = null,

@@ -9,6 +9,13 @@ import kotlinx.coroutines.flow.*
  * Abstracts low-level runtime engines (e.g., MediaPipe LLM Inference, TFLite) in platform-neutral domain code.
  */
 interface OnDeviceInferenceEngine {
+    suspend fun inputs(model: LocalAiModel): ModelInputCapabilities = ModelInputCapabilities()
+
+    fun streamContent(model: LocalAiModel, request: LlmTurnRequest, instruction: String?): Flow<String> {
+        require(request.parts.isEmpty() && request.history.none { it.parts.isNotEmpty() })
+        return generateResponseStream(model, request.prompt, request.history, instruction)
+    }
+
     val providesModelResponses: Boolean get() = true
     val supportsTurnInstructions: Boolean get() = false
 

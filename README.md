@@ -1,5 +1,5 @@
 # AndroidMaiden (AM)
-An android secreatary, assistanat.
+
 
 **AndroidMaiden** is a modern, cross-platform assistant application built with **Kotlin Multiplatform (KMP)** and **Compose Multiplatform**. It combines an AI-powered character interaction system with powerful system utilities like file management and task tracking, aiming to be your "Digital Maiden" on Android, Desktop, and beyond.
 
@@ -17,7 +17,7 @@ An android secreatary, assistanat.
 ## ✨ Key Features
 
 ### 💬 AI Character Interaction
-- **Gemini Powered:** Real-time conversations using Google's Gemini LLM (1.5 Pro/Flash).
+- **Local chat** supports Gallery Gemma on Apple Silicon and configured LM Studio models.
 - **Dual View Modes:** Seamlessly switch between a standard chat interface and an immersive "Virtual View".
 - **Advanced Settings:** Fine-tune AI behavior, safety settings, and API configurations.
 
@@ -43,10 +43,10 @@ The project follows a **Clean Architecture** approach with **MVVM** (Model-View-
 
 - **UI:** [Compose Multiplatform](https://www.jetbrains.com/lp/compose-multiplatform/)
 - **Core Logic:** Kotlin Multiplatform (CommonMain)
-- **AI Engine:** Gemini API via Ktor/REST
+- **AI Engine:** LiteRT-LM and Ktor
 - **Dependency Injection:** Koin (Modular DI)
 - **Concurrency:** Kotlin Coroutines & Flow
-- **Data Persistence:** SQLDelight (Planned) / Settings Serialization
+- **Data Persistence:** Room and DataStore
 - **Platform Modules:**
     - `:composeApp`: UI and platform-specific entry points.
     - `:shared`: Common business logic and abstractions.
@@ -56,12 +56,7 @@ The project follows a **Clean Architecture** approach with **MVVM** (Model-View-
 
 ## 🗺️ Roadmap & TODO
 
-Current Phase: **v0.1.0 Foundation** 🏗️
-
-### High Priority (v0.2.0)
-- [ ] **Data Persistence:** Implement Room/SQLDelight for offline task and chat history.
-- [ ] **Desktop Parity:** Bring full LLM support to the JVM Desktop target.
-- [ ] **Voice Support:** Integrate STT/TTS for natural voice chat.
+The **v0.2.0 Local Intelligence & Voice** macOS candidate is packaged. The **v0.3.0 Multimodal Composer** preview uses an isolated desktop profile. See the [feature matrix and outstanding release checks](Docs/qa/LocalVoiceMultimodal.md).
 
 ### Future Vision (v1.0.0+)
 - [ ] **Plugin System:** Allow users to add custom "Skills".
@@ -75,7 +70,7 @@ Current Phase: **v0.1.0 Foundation** 🏗️
 ## 🛠️ Development Setup
 
 1. **Clone the Repo:** `git clone https://github.com/your-repo/AndroidMaiden.git`
-2. **Configure API Key:** Add your Gemini API key in the app's Advanced Settings.
+2. Follow the [platform and model setup guide](AndroidMaiden/README.md) from the AndroidMaiden directory.
 3. **Build:**
     - **Android:** `./gradlew :composeApp:assembleDebug`
     - **Desktop:** `./gradlew :composeApp:run`

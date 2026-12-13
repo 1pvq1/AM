@@ -10,6 +10,9 @@ plugins {
     alias(libs.plugins.composeHotReload)
 }
 
+val releaseName = "0.3.0-alpha04"
+val previewBuild = '-' in releaseName
+
 kotlin {
     androidTarget {
         compilerOptions {
@@ -116,8 +119,8 @@ android {
         applicationId = "com.example.androidmaiden"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 2
-        versionName = "0.1.1-alpha" // (Developer Preview)
+        versionCode = 4
+        versionName = releaseName
     }
     packaging {
         resources {
@@ -163,11 +166,39 @@ val prepareGlbViewer by tasks.registering(Exec::class) {
     outputs.dir(destination.map { it.dir("glb-viewer") })
     commandLine("/bin/bash", script, destination.get().asFile)
 }
+val macHost = System.getProperty("os.name").startsWith("Mac")
+val macResourceFolder = if (appleSilicon) "macos-arm64" else "macos-x64"
+val prepareSpeechInput by tasks.registering(Exec::class) {
+    enabled = macHost
+    val script = rootProject.file("scripts/build-speech-input.sh")
+    val destination = usbResourceDirectory.map { it.dir("$macResourceFolder/speech-input") }
+    inputs.file(script)
+    inputs.dir("src/jvmMain/native/speech-input")
+    outputs.dir(destination)
+    commandLine("/bin/bash", script, destination.get().asFile)
+}
 tasks.matching { it.name == "prepareAppResources" }.configureEach {
-    dependsOn(prepareUsbTransfer, prepareGlbViewer)
+    dependsOn(prepareUsbTransfer, prepareGlbViewer, prepareSpeechInput)
 }
 tasks.matching { it.name == "run" }.configureEach {
-    dependsOn(prepareGlbViewer)
+    dependsOn(prepareGlbViewer, prepareSpeechInput)
+}
+tasks.withType<JavaExec>().matching { it.name == "run" && macHost }.configureEach {
+    systemProperty("maiden.speech.helper",
+        usbResourceDirectory.get().file("$macResourceFolder/speech-input/maiden-speech-input").asFile)
+}
+if (macHost) {
+    val packagedSpeech = layout.buildDirectory.file(
+        "compose/binaries/main/app/AndroidMaiden.app/Contents/app/resources/speech-input/maiden-speech-input"
+    )
+    tasks.matching { it.name == "createDistributable" }.configureEach {
+        doLast {
+            val helper = packagedSpeech.get().asFile
+            check(helper.isFile && helper.setExecutable(true, false)) {
+                "The packaged speech input helper is missing or could not be made executable."
+            }
+        }
+    }
 }
 if (appleSilicon) {
     val packagedResources = layout.buildDirectory.dir(
@@ -193,11 +224,12 @@ compose.desktop {
     application {
         mainClass = "com.example.androidmaiden.MainKt"
 
+        if (previewBuild) jvmArgs("-Dandroidmaiden.preview=true")
         nativeDistributions {
             appResourcesRootDir.set(usbResourceDirectory)
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "AndroidMaiden"
-            packageVersion = "1.0.0"
+            packageVersion = "1.3.0" // jpackage requires a positive major version on macOS
             // Retain the JDK modules used by desktop dependencies in the packaged runtime.
             modules("java.compiler", "java.instrument", "java.management", "java.net.http",
                 "java.sql", "jdk.crypto.ec", "jdk.management", "jdk.unsupported")
@@ -212,7 +244,17 @@ compose.desktop {
 //                iconFile.set(project.file("icons/windows.ico"))
 //            }
             macOS {
-                bundleID = "com.example.androidmaiden"
+                bundleID = if (previewBuild) "com.example.androidmaiden.preview" else "com.example.androidmaiden"
+                infoPlist {
+                    extraKeysRawXml = """
+                        <key>AndroidMaidenRelease</key>
+                        <string>$releaseName</string>
+                        <key>NSMicrophoneUsageDescription</key>
+                        <string>Dictate text or record audio for a chat draft.</string>
+                        <key>NSSpeechRecognitionUsageDescription</key>
+                        <string>Transcribe audio on this Mac.</string>
+                    """.trimIndent()
+                }
                 iconFile.set(project.file("icons/AndroidMaiden.icns"))
                 // Optional: set icon via JVM argument for macOS dock
 //                freeCompilerArgs += listOf("-Xdock:icon=icons/macos.icns")

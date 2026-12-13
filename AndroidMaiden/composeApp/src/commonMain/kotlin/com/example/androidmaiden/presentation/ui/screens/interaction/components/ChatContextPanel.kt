@@ -140,6 +140,27 @@ private fun ChatContextPanel(
                     verticalArrangement = Arrangement.spacedBy(ChatSpacing.medium)
                 ) {
                     ContextWindowCard(metrics)
+                    if (developer) LocalChatWorkspace.current?.let { workspace ->
+                        val support = workspace.capabilities.collectAsState().value.inputs
+                        val draft = workspace.composer.collectAsState().value
+                        val files = workspace.attachments.collectAsState().value
+                            .takeIf { it.first == (draft.sessionId to draft.attachmentId) }?.second.orEmpty()
+                        MiniView(Icons.Default.Layers, stringResource("media_files"), Modifier.fillMaxWidth()) {
+                            workspace.encoderStatus?.collectAsState()?.value?.let {
+                                MetricLine(stringResource("media_engine"), listOfNotNull(it.backend?.name, it.activity.name).joinToString(" · "))
+                                if (it.encoders.isNotEmpty()) MetricLine(stringResource("media_encoder"),
+                                    it.encoders.joinToString { kind -> kind.name.lowercase() })
+                            }
+                            MetricLine(stringResource("media_model"), stringResource("media_limits", support.images, support.audio))
+                            MetricLine(stringResource("media_draft"), "${files.size}/${support.maximumFiles} · ${files.sumOf { it.member.size } / 1024} KiB")
+                            files.forEach { item ->
+                                val details = if (item.waveform != null) "${item.details} · 16 kHz" else item.details
+                                MetricLine(item.member.name, item.problem ?: details)
+                            }
+                            workspace.preparationMillis?.takeIf { files.isNotEmpty() }?.let { MetricLine(stringResource("media_preparation"), "$it ms") }
+                            workspace.attachmentProgress?.let { DetailNote(it) }
+                        }
+                    }
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
                         if (maxWidth >= ChatLayout.detailGridWidth) {
                             Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(ChatSpacing.medium)) {

@@ -1,6 +1,8 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem
 
 import androidx.compose.foundation.layout.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -27,7 +29,9 @@ internal val LocalFileWorkspace = staticCompositionLocalOf<FileWorkspaceReposito
 internal val LocalStageFile = compositionLocalOf<((String) -> Unit)?> { null }
 internal val LocalRequestFileAccess = compositionLocalOf<(() -> Unit)?> { null }
 
-private enum class WorkspaceSheet { Tray, Destination, TransferReview, Tags, History }
+internal val LocalOpenOrganizationRules = compositionLocalOf<((SuggestionScope, Boolean) -> Unit)?> { null }
+
+private enum class WorkspaceSheet { Tray, Destination, TransferReview, Tags, History, Rules }
 
 @Composable
 private fun describeBatch(count: Int, bytes: Long) =
@@ -37,6 +41,7 @@ private fun describeBatch(count: Int, bytes: Long) =
 @Composable
 internal fun FileWorkspaceHost(content: @Composable () -> Unit) {
     val workspace: FileWorkspaceRepository = koinInject()
+    val rules: FileOrganizationRepository = koinInject()
     val repository: FileRepository = koinInject()
     val scope = rememberCoroutineScope()
     val tray by workspace.tray.collectAsState(initial = emptyList())
@@ -48,6 +53,8 @@ internal fun FileWorkspaceHost(content: @Composable () -> Unit) {
     val requestAccess = rememberStoragePermissionRequest(repository::startIncrementalSync)
     val snackbar = remember { SnackbarHostState() }
     var sheet by rememberSaveable { mutableStateOf<WorkspaceSheet?>(null) }
+    var ruleScope by remember { mutableStateOf(SuggestionScope()) }
+    var manageRules by remember { mutableStateOf(false) }
     var kind by rememberSaveable { mutableStateOf(FileOperationKind.Move) }
     var review by remember { mutableStateOf<TransferReview?>(null) }
     var approval by remember { mutableStateOf<String?>(null) }
@@ -62,6 +69,8 @@ internal fun FileWorkspaceHost(content: @Composable () -> Unit) {
         sheet = null
     }
 
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { scope.launch { workspace.checkStorageAccess() } }
+
     LaunchedEffect(Unit) {
         val saved = workspace.settings.first()
         if (saved["tray_collapsed"] == "false" && workspace.tray.first().isNotEmpty()) sheet = WorkspaceSheet.Tray
@@ -73,7 +82,12 @@ internal fun FileWorkspaceHost(content: @Composable () -> Unit) {
     CompositionLocalProvider(
         LocalFileWorkspace provides workspace,
         LocalStageFile provides { path -> scope.launch { workspace.stage(path) }; Unit },
-        LocalRequestFileAccess provides requestAccess
+        LocalRequestFileAccess provides requestAccess,
+        LocalOpenOrganizationRules provides { selectedScope, manage ->
+            ruleScope = selectedScope
+            manageRules = manage
+            sheet = WorkspaceSheet.Rules
+        }
     ) {
         Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
@@ -98,6 +112,8 @@ internal fun FileWorkspaceHost(content: @Composable () -> Unit) {
             ModalBottomSheet(onDismissRequest = ::closeSheet) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).heightIn(max = 560.dp)) {
                     when (current) {
+                        WorkspaceSheet.Rules -> FileOrganizationPanel(rules, workspace, ruleScope, manageRules, tags, busy,
+                            settings["last_destination"], requestAccess) { sheet = WorkspaceSheet.History }
                         WorkspaceSheet.Tray -> {
                             TrayContents(tray, busy, onRemove = { path -> scope.launch { workspace.unstage(path) } },
                                 onTransfer = { selected -> kind = selected; sheet = WorkspaceSheet.Destination },
@@ -181,21 +197,25 @@ private fun TrayContents(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DestinationPicker(
+internal fun DestinationPicker(
     workspace: FileWorkspaceRepository,
     initialFolder: String?,
     kind: FileOperationKind,
     requestAccess: () -> Unit,
+    chooseLabel: String? = null,
     onChoose: (String) -> Unit
 ) {
     var folder by rememberSaveable { mutableStateOf(initialFolder) }
     var volumes by remember { mutableStateOf<List<StorageLocationInfo>>(emptyList()) }
     var listing by remember { mutableStateOf<DirectoryListing?>(null) }
+    var capability by remember { mutableStateOf<com.example.androidmaiden.domain.service.StorageCapability?>(null) }
     val scanVolumes by workspace.volumes.collectAsState(initial = emptyList())
     LaunchedEffect(folder, scanVolumes) {
         listing = null
+        capability = null
         volumes = workspace.volumesNow()
         listing = folder?.let { workspace.browse(it) }
+        capability = folder?.let { workspace.capability(it) }
     }
     Text("Choose destination", style = MaterialTheme.typography.titleLarge)
     FlowRow {
@@ -209,8 +229,11 @@ private fun DestinationPicker(
     val result = listing ?: return
     if (result.access != FileAccess.Ready) {
         FileContentStatus(FileContentState.PermissionLimited, result.access.name, null, requestAccess = requestAccess)
+    } else if (capability?.write != FileAccess.Ready) {
+        FileContentStatus(FileContentState.PermissionLimited, capability?.write?.name, null,
+            requestAccess = requestAccess, scope = selected, reason = capability?.issue?.name)
     } else {
-        Button(onClick = { onChoose(selected) }) { Text(if (kind == FileOperationKind.Move) "Move here" else "Copy here") }
+        Button(onClick = { onChoose(selected) }) { Text(chooseLabel ?: if (kind == FileOperationKind.Move) "Move here" else "Copy here") }
     }
     LazyColumn {
         items(result.entries.filter { it.isDirectory }.sortedBy { it.name.lowercase() }, key = { it.path }) { directory ->
@@ -221,7 +244,7 @@ private fun DestinationPicker(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TransferConfirmation(
+internal fun TransferConfirmation(
     review: TransferReview,
     kind: FileOperationKind,
     busy: Boolean,
@@ -236,6 +259,10 @@ private fun TransferConfirmation(
     LazyColumn {
         items(review.conflicts, key = { it.source }) { conflict ->
             Text(conflict.destination.substringAfterLast('/'), style = MaterialTheme.typography.titleSmall)
+            conflict.issue?.let {
+                Text(it, color = MaterialTheme.colorScheme.error)
+                return@items
+            }
             val selected = decisions[conflict.source]?.policy ?: FileConflictPolicy.Skip
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (policy in FileConflictPolicy.entries) {
@@ -252,7 +279,7 @@ private fun TransferConfirmation(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TagBatchPicker(tags: List<Tag>, busy: Boolean, onApply: (Set<Long>, Set<Long>) -> Unit) {
+internal fun TagBatchPicker(tags: List<Tag>, busy: Boolean, onApply: (Set<Long>, Set<Long>) -> Unit) {
     val changes = remember { mutableStateMapOf<Long, Boolean>() }
     Text("Batch tags", style = MaterialTheme.typography.titleLarge)
     if (tags.isEmpty()) Text("Create tags in Organize.")
@@ -291,7 +318,7 @@ private fun HistoryContents(
         for (batch in history) {
             item(key = batch.operation.id) {
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("${batch.operation.kind} · ${formatDateTime(batch.operation.startedAt)}",
+                    Text(listOfNotNull(batch.operation.kind, batch.operation.ruleName, formatDateTime(batch.operation.startedAt)).joinToString(" · "),
                         style = MaterialTheme.typography.titleSmall)
                     if (batch.items.any { it.state == "Succeeded" || it.state == "UndoConflict" }) {
                         TextButton(onClick = { onUndo(batch.operation.id) }, enabled = !busy) { Text("Undo") }

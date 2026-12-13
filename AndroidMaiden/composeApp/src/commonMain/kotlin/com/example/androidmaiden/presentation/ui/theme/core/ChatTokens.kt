@@ -5,15 +5,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 
-internal object ChatSpacing {
-    val hairline = 1.dp
-    val tiny = 4.dp
-    val small = 8.dp
-    val medium = 12.dp
-    val large = 16.dp
-    val section = 24.dp
-    val ringStroke = 2.dp
-}
+internal typealias ChatSpacing = AppSpacing
 
 internal object ChatLayout {
     val readingWidth = 840.dp

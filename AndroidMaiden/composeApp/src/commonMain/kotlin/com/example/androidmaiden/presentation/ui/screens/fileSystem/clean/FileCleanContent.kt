@@ -52,7 +52,8 @@ internal fun FileCleanContent(
     onAddPath: (String) -> Unit,
     onProtectApp: (String) -> Unit,
     onRemoveRule: (String) -> Unit,
-    onStageForOrganize: ((String) -> Unit)?
+    onStageForOrganize: ((String) -> Unit)?,
+    onAnalyze: ((String) -> Unit)? = null
 ) {
     var tab by rememberSaveable { mutableStateOf(CleanTab.Review) }
     var selected by remember { mutableStateOf(setOf<String>()) }
@@ -63,6 +64,20 @@ internal fun FileCleanContent(
     var addProtection by remember { mutableStateOf<ProtectionTarget?>(null) }
     var ruleValue by remember { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf("") }
+    var appClutterOnly by rememberSaveable { mutableStateOf(false) }
+    val matching = remember(state.findings, filter) {
+        val query = filter.trim()
+        state.findings.filter {
+            it.file.path.contains(query, ignoreCase = true) ||
+                it.app?.packageName?.contains(query, ignoreCase = true) == true ||
+                it.app?.label?.contains(query, ignoreCase = true) == true
+        }
+    }
+    val groups = remember(matching, appClutterOnly) {
+        if (appClutterOnly) matching.filter { it.appClutter }.groupBy {
+            (it.app?.let { app -> app.label ?: app.packageName } ?: "Unknown source") to it.reason
+        } else mapOf((null to null) to matching)
+    }
     val requestAccess = LocalRequestFileAccess.current
     val coverage = when {
         state.busy -> FileContentState.Scanning
@@ -100,31 +115,45 @@ internal fun FileCleanContent(
                 when (tab) {
                     CleanTab.Review -> {
                         item {
-                            OutlinedButton(onClick = onVerify, enabled = !state.busy) { Text("Verify duplicates") }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(appClutterOnly, { appClutterOnly = !appClutterOnly }, label = { Text("App clutter") })
+                                if (!appClutterOnly) OutlinedButton(onClick = onVerify, enabled = !state.busy) {
+                                    Text("Verify duplicates")
+                                }
+                            }
                             OutlinedTextField(filter, { filter = it }, Modifier.fillMaxWidth(),
                                 label = { Text("Filter findings") }, singleLine = true)
-                            if (state.findings.isEmpty() && !state.busy) Text("No cleanup findings")
+                            if (groups.values.all { it.isEmpty() } && !state.busy) {
+                                Text(if (appClutterOnly) "No matching app clutter" else "No matching cleanup findings")
+                            }
                         }
-                        items(state.findings.filter { it.file.path.contains(filter.trim(), ignoreCase = true) }, key = { it.file.path }) { item ->
-                            ListItem(
-                                headlineContent = { Text(item.file.name) },
-                                supportingContent = { Column {
-                                    Text(cleanupReason(item.reason))
-                                    Text(item.protection ?: formatWorkspaceSize(item.file.size),
-                                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"))
-                                } },
-                                leadingContent = {
-                                    if (item.eligible) Checkbox(
-                                        checked = item.file.path in selected,
-                                        modifier = Modifier.semantics { contentDescription = "Select ${item.file.name}" },
-                                        enabled = !state.busy,
-                                        onCheckedChange = { checked ->
-                                            selected = if (checked) selected + item.file.path else selected - item.file.path
-                                        })
-                                    else Icon(Icons.Default.Shield, null)
-                                },
-                                trailingContent = { TextButton(onClick = { details = item }) { Text("Details") } }
-                            )
+                        for ((group, findings) in groups) {
+                            if (group.first != null) item(key = "group:${group.first}:${group.second}") {
+                                Text("${group.first} · ${group.second?.let(::cleanupReason).orEmpty()}",
+                                    Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall)
+                            }
+                            items(findings, key = { it.file.path }) { item ->
+                                ListItem(
+                                    headlineContent = { Text(item.file.name) },
+                                    supportingContent = { Column {
+                                        if (!appClutterOnly) Text(cleanupReason(item.reason))
+                                        if (item.appClutter) Text(item.evidence, style = MaterialTheme.typography.bodySmall)
+                                        Text(item.protection ?: formatWorkspaceSize(item.file.size),
+                                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"))
+                                    } },
+                                    leadingContent = {
+                                        if (item.eligible) Checkbox(
+                                            checked = item.file.path in selected,
+                                            modifier = Modifier.semantics { contentDescription = "Select ${item.file.name}" },
+                                            enabled = !state.busy,
+                                            onCheckedChange = { checked ->
+                                                selected = if (checked) selected + item.file.path else selected - item.file.path
+                                            })
+                                        else Icon(Icons.Default.Shield, null)
+                                    },
+                                    trailingContent = { TextButton(onClick = { details = item }) { Text("Details") } }
+                                )
+                            }
                         }
                     }
                     CleanTab.Bin -> {
@@ -206,13 +235,23 @@ internal fun FileCleanContent(
                 Text(cleanupReason(item.reason))
                 Text("${formatWorkspaceSize(item.file.size)} · ${formatFileNumber(item.file.size)} bytes",
                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"))
-                item.app?.let { Text("${it.label ?: it.packageName} · ${it.source}") }
+                if (item.file.lastModified > 0) Text("Modified ${formatDateTime(item.file.lastModified)}",
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"))
+                if (item.appClutter) {
+                    Text("Evidence · ${item.evidence}")
+                    Text(if (item.app?.installed == true) "App installation visible" else "Install status unknown")
+                    if (item.reviewed == null) Text("Cached finding · current access could not be verified")
+                }
+                item.app?.let { Text(listOfNotNull(it.label, it.packageName).joinToString(" · ")) }
                 item.keeper?.let { Text("Verified keeper: $it") }
                 item.protection?.let { Text(it) }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { onProtectPath(item); details = null }, enabled = !state.busy) { Text("Protect path") }
                     item.app?.let { app ->
                         TextButton(onClick = { onProtectApp(app.packageName); details = null }, enabled = !state.busy) { Text("Protect app") }
+                    }
+                    if (item.appClutter && onAnalyze != null) {
+                        TextButton(onClick = { onAnalyze(item.file.path.substringBeforeLast('/')); details = null }) { Text("Open in Analyze") }
                     }
                     if (!item.file.isDirectory && item.reviewed?.ownedCache != true && onStageForOrganize != null) {
                         TextButton(onClick = { onStageForOrganize(item.file.path); details = null }) { Text("Stage for Organize") }

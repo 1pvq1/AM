@@ -2,6 +2,10 @@ package com.example.androidmaiden.presentation.ui.screens.fileSystem.organize
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.example.androidmaiden.data.repository.SuggestionScope
+import com.example.androidmaiden.domain.service.DirectoryIssue
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,16 +22,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.data.repository.FileRepository
-import com.example.androidmaiden.domain.model.FileWithTags
 import com.example.androidmaiden.domain.model.StorageLocationInfo
 import com.example.androidmaiden.domain.model.Tag
 import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.*
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.organize.components.CreateTagDialog
 import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
@@ -37,11 +37,6 @@ private data class TagQuery(
     val untagged: Boolean = false
 ) {
     val active get() = untagged || includes.isNotEmpty() || excludes.isNotEmpty()
-
-    fun matches(file: FileWithTags): Boolean {
-        val ids = file.tags.mapTo(mutableSetOf()) { it.id }
-        return if (untagged) ids.isEmpty() else ids.containsAll(includes) && ids.none(excludes::contains)
-    }
 
     fun encode() = "${includes.joinToString(",")}|${excludes.joinToString(",")}|$untagged"
 
@@ -59,6 +54,7 @@ private data class TagQuery(
 fun FileOrganizePage(onBack: () -> Unit) {
     val workspace = requireNotNull(LocalFileWorkspace.current)
     val stage = LocalStageFile.current
+    val openRules = LocalOpenOrganizationRules.current
     val access = LocalRequestFileAccess.current
     val repository: FileRepository = koinInject()
     val scope = rememberCoroutineScope()
@@ -80,26 +76,30 @@ fun FileOrganizePage(onBack: () -> Unit) {
     var editTag by remember { mutableStateOf<Tag?>(null) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf<Tag?>(null) }
-    var refresh by remember { mutableIntStateOf(0) }
+    var readOnly by remember(folder) { mutableStateOf(false) }
     var volumes by remember { mutableStateOf<List<StorageLocationInfo>>(emptyList()) }
     val global = filter.active || settledSearch.length >= 2
+    val pageSize = 100
+    var limit by key(folder, global, settledSearch, filter) { rememberSaveable { mutableIntStateOf(pageSize) } }
     val indexed by key(folder, global, settledSearch, filter) {
-        remember {
-            val source = if (global) repository.observeSearchWithTags(settledSearch).map { files -> files.filter(filter::matches) }
-            else repository.observeFilesWithTags(folder)
-            source.map { files ->
-                files.sortedWith(compareBy<FileWithTags> { !it.file.isDirectory }.thenBy { it.file.name.lowercase() })
-            }.flowOn(Dispatchers.Default)
+        remember(limit) {
+            repository.organizePage(folder.takeUnless { global }, settledSearch.takeIf { global }.orEmpty(),
+                filter.includes, filter.excludes, filter.untagged, limit + 1)
         }.collectAsState(initial = emptyList())
     }
     val directory by key(folder) { repository.observeDirectoryStatus(folder).collectAsState(initial = null) }
     val listState = key(folder, global, settledSearch, filter) { rememberLazyListState() }
     val volume = volumes.firstOrNull { folder == it.path || folder.startsWith(it.path + "/") }
 
-    LaunchedEffect(folder, refresh, settings != null) {
+    suspend fun updateStorage() {
+        volumes = workspace.volumesNow()
+        readOnly = workspace.capability(folder).issue == DirectoryIssue.ReadOnlyMount
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { scope.launch { updateStorage() } }
+    LaunchedEffect(folder, settings != null) {
         if (settings != null) {
-            volumes = workspace.volumesNow()
-            workspace.refreshDirectory(folder)
+            updateStorage()
+            workspace.refreshDirectory(folder, force = false)
         }
     }
     fun openFolder(path: String) { scope.launch { workspace.saveSetting("organize_folder", path) } }
@@ -112,6 +112,12 @@ fun FileOrganizePage(onBack: () -> Unit) {
                 Box {
                     IconButton(onClick = { overflow = true }) { Icon(Icons.Default.MoreVert, "Organize actions") }
                     DropdownMenu(overflow, onDismissRequest = { overflow = false }) {
+                        openRules?.let { open ->
+                            DropdownMenuItem(text = { Text("Rules") }, onClick = {
+                                overflow = false
+                                open(SuggestionScope(folder), true)
+                            })
+                        }
                         DropdownMenuItem(text = { Text("Manage tags") }, onClick = { overflow = false; showTags = true })
                     }
                 }
@@ -121,7 +127,7 @@ fun FileOrganizePage(onBack: () -> Unit) {
         Column(Modifier.fillMaxSize().padding(padding)) {
             FileContentStatus(fileContentState(directory?.state, indexed.size, settings == null, directory?.verifiedEntries),
                 directory?.state, directory?.lastSuccessfulAt,
-                onRefresh = { refresh++ }, requestAccess = access, attemptAt = directory?.lastAttemptAt,
+                onRefresh = { scope.launch { updateStorage(); workspace.refreshDirectory(folder) } }, requestAccess = access, attemptAt = directory?.lastAttemptAt,
                 scope = folder, reason = directory?.reason)
             LazyColumn(Modifier.fillMaxSize(), state = listState,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
@@ -163,9 +169,10 @@ fun FileOrganizePage(onBack: () -> Unit) {
                         FilterChip(selected = selecting, onClick = { selecting = !selecting },
                             label = { Text(if (selecting) "Done selecting" else "Select") })
                     }
+                    if (readOnly) Text("Read-only storage", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (global) Text("Matching indexed files", Modifier.padding(vertical = 8.dp))
                 }
-                items(indexed, key = { it.file.path }) { row ->
+                items(indexed.take(limit), key = { it.file.path }) { row ->
                     val file = row.file
                     val already = file.path in stagedPaths
                     val toggleStage: (() -> Unit)? = stage?.let { add ->
@@ -182,6 +189,9 @@ fun FileOrganizePage(onBack: () -> Unit) {
                         onTags = { expandedTags = row.tags }
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                }
+                if (indexed.size > limit) item(key = "more-organize-files") {
+                    TextButton(onClick = { limit += pageSize }) { Text("Load more files") }
                 }
             }
         }

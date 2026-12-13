@@ -1,5 +1,7 @@
 package com.example.androidmaiden.presentation.ui.screens.settings.llm
 
+import com.example.androidmaiden.presentation.ui.screens.settings.SettingRow
+import com.example.androidmaiden.presentation.ui.screens.settings.SettingTarget
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
@@ -112,16 +114,22 @@ fun LlmSettingsContent(
     onNavigateToAdvancedLlmSettings: () -> Unit,
 ) {
     SettingsGroup(title = stringResource(id = "settings_llm_title")) {
-        ModelSelectionSetting()
-        ApiKeySetting(
-            apiKey = apiKey,
-            onApiKeyChange = onApiKeyChange
-        )
+        SettingRow(SettingTarget.MODEL) {
+            ModelSelectionSetting()
+        }
+        SettingRow(SettingTarget.API_KEY) {
+            ApiKeySetting(
+                apiKey = apiKey,
+                onApiKeyChange = onApiKeyChange
+            )
+        }
 
-        LocalLlmAddressSetting(
-            address = localLlmAddress,
-            onAddressChange = onLocalLlmAddressChange
-        )
+        SettingRow(SettingTarget.ADDRESS) {
+            LocalLlmAddressSetting(
+                address = localLlmAddress,
+                onAddressChange = onLocalLlmAddressChange
+            )
+        }
 
         // Temporarily disabled while transitioning to Hybrid Markdown System
         /*
@@ -131,11 +139,13 @@ fun LlmSettingsContent(
         )
         */
 
-        AboutSetting(
-            icon = Icons.Default.Tune,
-            title = stringResource(id = "settings_advanced_title"),
-            value = "",
-            onClick = onNavigateToAdvancedLlmSettings
-        )
+        SettingRow(SettingTarget.ADVANCED) {
+            AboutSetting(
+                icon = Icons.Default.Tune,
+                title = stringResource(id = "settings_advanced_title"),
+                value = "",
+                onClick = onNavigateToAdvancedLlmSettings
+            )
+        }
     }
 }

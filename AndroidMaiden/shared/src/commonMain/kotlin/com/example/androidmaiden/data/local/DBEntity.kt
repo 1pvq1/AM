@@ -1,13 +1,14 @@
 package com.example.androidmaiden.data.local
 
 import androidx.room.*
+import com.example.androidmaiden.core.util.FileTypeUtils
 import com.example.androidmaiden.domain.model.*
 
 /**
  * The "Shadow" Database Entity representing a file or folder on the system.
  * Updated to support rich media metadata and deep-scan status.
  */
-@Entity(tableName = "file_metadata", indices = [Index("parentPath")])
+@Entity(tableName = "file_metadata", indices = [Index("parentPath"), Index(value = ["category", "path"])])
 @OptIn(kotlin.time.ExperimentalTime::class)
 data class FileMetadata(
     @PrimaryKey val path: String,     // Absolute path is the unique ID
@@ -32,7 +33,12 @@ data class FileMetadata(
     // --- State Management ---
     val metadataStatus: Int = 0,     // 0: Pending, 1: Extracted, 2: Failed
     val isFavorite: Boolean = false,
-    val isTrash: Boolean = false     // New field for trash status
+    val isTrash: Boolean = false,
+    @ColumnInfo(defaultValue = "'Other'")
+    val category: String = FileTypeUtils.getExtensionType(name),
+    @ColumnInfo(defaultValue = "''")
+    val subcategory: String = if (isDirectory) "" else FileTypeUtils.subcategory(category,
+        FileItem(path, name, false, lastModified, size, parentPath, duration = duration, artist = artist))
 ) {
     val extension: String get() = name.substringAfterLast('.', "").lowercase()
     val isFile: Boolean get() = !isDirectory

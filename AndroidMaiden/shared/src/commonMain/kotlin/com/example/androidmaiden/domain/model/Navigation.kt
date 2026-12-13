@@ -12,6 +12,7 @@ sealed class Screen(val title: String) {
     data object UsbFileTransfer : Screen("USB File Transfer")
     data object Files : Screen("File Management")
     data object FileAnalysis : Screen("File Analysis")
+    data class AnalyzeFolder(val path: String) : Screen("File Analysis")
     data object FileClassify : Screen("File Classify")
     data object FileOrganize : Screen("File Organize")
     data object FileClean : Screen("File Cleanup")

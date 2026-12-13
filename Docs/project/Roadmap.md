@@ -4,10 +4,22 @@ Welcome to the development journey of **AndroidMaiden**! This roadmap outlines o
 
 ---
 
-## 🚀 Current Status: Foundation (v0.1.0)
-*Status: In Progress* 🏗️
+## Local intelligence and voice
 
-Focusing on the core Android experience and basic cross-platform architecture.
+The [release matrix](../qa/LocalVoiceMultimodal.md) tracks evidence and remaining checks.
+
+| Milestone | Status | Next acceptance check |
+| --- | --- | --- |
+| v0.2.0 RC1 | Packaged on macOS | Verify live dictation and permission recovery |
+| v0.2.0 | Release candidate | Complete voice checks and document device coverage |
+| v0.3.0 Alpha 1 | Ordered draft and message attachments | Exercise termination during large imports |
+| Alpha 2 | Shared tray, desktop drops and native pickers | Check Finder drag and paste, mobile document access and accessibility |
+| Alpha 3 | Local image and follow-up verified | Evaluate distinct images, OCR and translation with labeled fixtures |
+| Alpha 4 | Audio questions, transcription and translation | Compare vocals and window boundaries with reference annotations |
+| Beta | Mixed Gemma input and versioned history | Test long conversations, model switches and provider limits |
+| v0.3.0 | Pending | Complete performance, accessibility and release checks |
+
+## Foundation
 
 - [x] **Core UI Framework:** Jetpack Compose Multiplatform integration.
 - [x] **Android File System:** Explorer, storage analysis, smart sub-classification (Audio, Documents, APKs, Archives, Images, Videos).
@@ -19,7 +31,7 @@ Focusing on the core Android experience and basic cross-platform architecture.
 ---
 
 ## 🛤️ Short-Term: Enhancement & Polish (v0.2.0 - v0.5.0)
-*Timeline: Next 3-6 Months* ⏳
+
 
 ### 📁 File Management 2.0
 - [ ] **Real-time Sync:** Functional `FileSyncManager` for cross-device consistency.
@@ -27,9 +39,9 @@ Focusing on the core Android experience and basic cross-platform architecture.
 - [ ] **Deep Analysis:** Visual storage charts (Pie/Bar) for file distribution.
 
 ### 💬 Character & AI
-- [ ] **Multi-Model Support:** Native integration for Desktop/iOS (moving beyond mocks).
+- [ ] Extend verified model capabilities on mobile.
 - [ ] **Memory System:** Long-term conversation memory for the AI character.
-- [ ] **Voice Interaction:** Basic STT (Speech-to-Text) and TTS (Text-to-Speech).
+- [x] Integrate system dictation and reply speech with shared chat controls.
 
 ### 🛠️ Utilities
 - [ ] **Hardware Monitor:** Real-time CPU/GPU/Battery status dashboard.
@@ -52,18 +64,3 @@ Focusing on the core Android experience and basic cross-platform architecture.
 - [ ] **Plugin System:** Allow 3rd party developers to add new "Skills" or file analysis modules.
 
 ---
-
-## 📊 Visual Progress Tracker
-
-```mermaid
-pie title "Feature Completion"
-    "File System" : 45
-    "AI Interaction" : 60
-    "System Monitoring" : 20
-    "Cross-Platform Parity" : 30
-```
-
-> **Note:** This roadmap is a living document. Priorities may shift based on user feedback and technological advancements.
-
----
-*Last Updated: Feb 2025*

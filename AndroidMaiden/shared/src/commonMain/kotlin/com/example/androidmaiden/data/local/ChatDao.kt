@@ -69,6 +69,27 @@ interface ChatDao {
     @Query("DELETE FROM ChatDraft WHERE sessionId = :sessionId AND revision = :revision")
     suspend fun clearDraft(sessionId: String, revision: String)
 
+    @Query("""SELECT m.* FROM AttachmentMember m INNER JOIN ChatAttachment a ON m.setId = a.id
+        WHERE a.sessionId = :session AND a.id = :id ORDER BY m.position""")
+    suspend fun members(session: String, id: Long): List<AttachmentMember>
+
+    @Query("SELECT DISTINCT `key` FROM AttachmentMember WHERE legacy IS NULL")
+    suspend fun referencedFiles(): List<String>
+
+    @Insert
+    suspend fun insertMembers(items: List<AttachmentMember>)
+
+    @Transaction
+    suspend fun replaceMembers(draft: ChatDraft, time: Long, items: List<AttachmentMember>): ChatDraft {
+        require(items.size <= 8)
+        if (items.isEmpty()) return saveDraft(draft.copy(attachmentId = null), time)
+        if (getSessionById(draft.sessionId) == null) upsertSession(ChatSession(draft.sessionId, "", time))
+        val id = insertAttachment(ChatAttachment(sessionId = draft.sessionId, name = items.first().name,
+            mimeType = "application/vnd.maiden.attachments", bytes = byteArrayOf()))
+        insertMembers(items.mapIndexed { index, item -> item.copy(setId = id, position = index) })
+        return saveDraft(draft.copy(attachmentId = id), time)
+    }
+
     @Insert
     suspend fun insertAttachment(attachment: ChatAttachment): Long
 
@@ -141,6 +162,11 @@ interface ChatDao {
             upsertSession(ChatSession(draft.sessionId, "", time))
         }
         val savedDraft = if (attachment == null) draft else draft.copy(attachmentId = insertAttachment(attachment))
+        if (attachment != null) {
+            val id = requireNotNull(savedDraft.attachmentId)
+            insertMembers(listOf(AttachmentMember(id, 0, "legacy-$id", attachment.name, attachment.mimeType,
+                attachment.bytes.size.toLong(), "PICKER", attachment.bytes)))
+        }
         upsertDraft(savedDraft)
         discardUnreferencedAttachments(draft.sessionId)
         return savedDraft

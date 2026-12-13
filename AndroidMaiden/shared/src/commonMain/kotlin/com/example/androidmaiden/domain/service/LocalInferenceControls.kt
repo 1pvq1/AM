@@ -8,6 +8,9 @@ interface LocalInferenceControls {
     val status: StateFlow<LocalInferenceStatus>
     val latestBenchmark: StateFlow<CompletedLocalBenchmark?>
 
+    /** Prepares the selected model without generating text or running a benchmark. */
+    suspend fun initialize(model: LocalAiModel): Result<Unit>
+
     /** Runs the fixed prompt and returns native measurements for the selected configuration. */
     suspend fun benchmark(model: LocalAiModel): LocalBenchmarkResult
 

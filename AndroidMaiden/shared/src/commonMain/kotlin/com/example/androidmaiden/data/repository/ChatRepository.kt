@@ -6,7 +6,7 @@ import com.example.androidmaiden.domain.model.*
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
-class ChatRepository(private val dao: ChatDao, private val clock: TimeProvider) {
+class ChatRepository(private val dao: ChatDao, private val clock: TimeProvider, val files: AttachmentStore? = null) {
     fun getAllSessions() = dao.getAllSessions().distinctUntilChanged()
     fun observeFolders() = dao.observeFolders().distinctUntilChanged()
     fun observeMessages(sessionId: String, limit: Int) = dao.observePath(sessionId, null, limit)
@@ -20,6 +20,16 @@ class ChatRepository(private val dao: ChatDao, private val clock: TimeProvider) 
     suspend fun saveDraft(draft: ChatDraft, image: ChatImage? = null): ChatDraft {
         val attachment = image?.let { ChatAttachment(sessionId = draft.sessionId, name = it.name, mimeType = it.mimeType, bytes = it.bytes) }
         return dao.saveDraft(draft, clock.nowMillis(), attachment)
+    }
+
+    suspend fun members(session: String, id: Long?) = id?.let { dao.members(session, it) }.orEmpty()
+
+    suspend fun replaceMembers(draft: ChatDraft, items: List<AttachmentMember>) =
+        dao.replaceMembers(draft, clock.nowMillis(), items)
+
+    suspend fun parts(row: ChatMessageEntity) = members(row.sessionId, row.attachmentId).map {
+        val prepared = checkNotNull(files).prepare(it)
+        checkNotNull(prepared.part) { prepared.problem ?: "Transcribe long recordings before sending." }
     }
 
     suspend fun startAttempt(draft: ChatDraft, editId: Long? = null, replyTo: Long? = null) =
@@ -44,7 +54,20 @@ class ChatRepository(private val dao: ChatDao, private val clock: TimeProvider) 
     suspend fun finish(sessionId: String, id: Long, text: String, status: ReplyStatus) =
         dao.finishAttempt(sessionId, id, text, status.name)
 
-    suspend fun recover() = dao.interruptUnfinishedAttempts()
+    private val recovery = kotlinx.coroutines.sync.Mutex()
+    private var cleaned = false
+    suspend fun recover() {
+        recovery.lock()
+        try {
+            if (!cleaned) {
+                dao.interruptUnfinishedAttempts()
+                files?.collectOrphans(dao.referencedFiles().toSet())
+                cleaned = true
+            }
+        } finally {
+            recovery.unlock()
+        }
+    }
     suspend fun deleteSession(id: String) = dao.deleteSession(id)
     suspend fun renameSession(id: String, title: String) = dao.renameChat(id, title)
     suspend fun togglePinSession(id: String) = dao.togglePin(id)

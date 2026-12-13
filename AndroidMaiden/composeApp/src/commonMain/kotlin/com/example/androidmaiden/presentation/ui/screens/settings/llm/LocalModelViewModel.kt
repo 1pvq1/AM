@@ -32,11 +32,20 @@ data class LocalModelUiState(
     val presets: List<PromptPreset> = emptyList(),
     val logicalProcessors: Int = 1,
     val runtimeStatus: LocalInferenceStatus = LocalInferenceStatus(),
+    val runtimeCommand: RuntimeCommand? = null,
+    val runtimeError: String? = null,
     val isBenchmarking: Boolean = false,
     val isSavingProfile: Boolean = false,
     val benchmark: CompletedLocalBenchmark? = null,
     val canDiscoverModels: Boolean = true
-)
+) {
+    val runtimeBusy get() = runtimeCommand != null || isBenchmarking || isSavingProfile ||
+        runtimeStatus.activity != LocalInferenceActivity.IDLE
+    val canRun get() = !runtimeBusy && !isScanning && activeModel?.isAvailable == true
+    val selectedLoaded get() = activeModel != null && runtimeStatus.backend != null && runtimeStatus.modelId == activeModel.id
+}
+
+enum class RuntimeCommand { LOAD, UNLOAD }
 
 /** Manages local file registrations and runtime actions from the settings screen. */
 class LocalModelViewModel(
@@ -83,7 +92,8 @@ class LocalModelViewModel(
         }
         combine(repo.activeModel, profiles.configuration, profiles.defaults) { model, config, default ->
             _uiState.update {
-                it.copy(activeModel = model, profile = config.profiles[model?.id] ?: default, presets = config.presets)
+                it.copy(activeModel = model, profile = config.profiles[model?.id] ?: default, presets = config.presets,
+                    runtimeError = if (model?.id == it.activeModel?.id) it.runtimeError else null)
             }
         }.launchIn(viewModelScope)
     }
@@ -133,15 +143,41 @@ class LocalModelViewModel(
         profiles.deletePreset(id)
     }
 
-    /** Unloads the native engine from memory. */
-    fun unloadModel() = launchAction { controls?.unload() }
+    fun loadModel() {
+        val state = uiState.value
+        val model = state.activeModel ?: return
+        if (!state.canRun || state.selectedLoaded) return
+        runtimeCommand(RuntimeCommand.LOAD) { initialize(model).getOrThrow() }
+    }
+
+    fun unloadModel() {
+        if (uiState.value.runtimeStatus.backend == null) return
+        runtimeCommand(RuntimeCommand.UNLOAD) { unload() }
+    }
+
+    private fun runtimeCommand(command: RuntimeCommand, action: suspend LocalInferenceControls.() -> Unit) {
+        val runtime = controls ?: return
+        if (uiState.value.runtimeBusy) return
+        _uiState.update { it.copy(runtimeCommand = command, runtimeError = null) }
+        viewModelScope.launch {
+            try {
+                runtime.action()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                _uiState.update { it.copy(runtimeError = failure.message ?: "Model operation failed. Try again.") }
+            } finally {
+                _uiState.update { it.copy(runtimeCommand = null, runtimeStatus = runtime.status.value) }
+            }
+        }
+    }
 
     /** Runs one benchmark using the currently selected model. */
     fun runBenchmark() {
         val runtime = controls ?: return
         val model = _uiState.value.activeModel ?: return
-        if (benchmarkJob?.isActive == true || _uiState.value.isSavingProfile) return
-        _uiState.update { it.copy(isBenchmarking = true, errorMessage = null) }
+        if (benchmarkJob?.isActive == true || !uiState.value.canRun) return
+        _uiState.update { it.copy(isBenchmarking = true, errorMessage = null, runtimeError = null) }
         benchmarkJob = launchAction {
             try {
                 runtime.benchmark(model)

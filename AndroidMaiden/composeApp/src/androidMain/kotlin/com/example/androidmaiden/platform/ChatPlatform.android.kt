@@ -14,37 +14,37 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
+
+import com.example.androidmaiden.domain.service.AttachmentInput
+import com.example.androidmaiden.domain.service.AttachmentSource
+import androidx.compose.ui.Modifier
+import okio.source
+import android.provider.OpenableColumns
 
 @Composable
-internal actual fun rememberChatImagePicker(onResult: (Result<com.example.androidmaiden.domain.model.ChatImage>) -> Unit): () -> Unit {
-    val context = LocalContext.current
-    val callback by rememberUpdatedState(onResult)
+internal actual fun rememberAttachmentPicker(onFiles: (List<AttachmentInput>) -> Unit): () -> Unit {
+    val resolver = LocalContext.current.contentResolver
+    val callback by rememberUpdatedState(onFiles)
     val scope = rememberCoroutineScope()
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val source = checkNotNull(context.contentResolver.openInputStream(uri)) { "Could not open the image." }
-                    val bytes = source.use {
-                        val output = ByteArrayOutputStream()
-                        val buffer = ByteArray(8192)
-                        while (output.size() <= MAX_CHAT_IMAGE_BYTES) {
-                            val count = it.read(buffer)
-                            if (count < 0) break
-                            output.write(buffer, 0, count)
+            callback(withContext(Dispatchers.IO) {
+                uris.map { uri ->
+                    val name = runCatching {
+                        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                            if (it.moveToFirst()) it.getString(0) else null
                         }
-                        output.toByteArray()
-                    }
-                    readChatImage(uri.lastPathSegment?.substringAfterLast('/') ?: "Image", bytes).getOrThrow()
+                    }.getOrNull() ?: uri.lastPathSegment.orEmpty().substringAfterLast('/')
+                    AttachmentInput(name, AttachmentSource.PICKER) { checkNotNull(resolver.openInputStream(uri)).source() }
                 }
-            }
-            callback(result)
+            })
         }
     }
-    return { launcher.launch(arrayOf("image/png", "image/jpeg")) }
+    return { launcher.launch(arrayOf("*/*")) }
 }
+
+@Composable
+internal actual fun Modifier.composerDrop(onHover: (Boolean) -> Unit, onFiles: (List<AttachmentInput>) -> Unit): Modifier = this
 
 @Composable
 internal actual fun rememberChatHardware(): kotlinx.coroutines.flow.Flow<ChatHardwareSample> {

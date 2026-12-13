@@ -114,6 +114,7 @@ class FileScannerViewModel(
     init {
         viewModelScope.launch {
             val saved = workspace?.settings?.first()
+            if (initialized) return@launch
             useMock = saved?.get("analyze_simulated") != "false"
             val path = if (useMock) mockRootPath else saved?.get("analyze_folder") ?: defaultRoot
             if (!useMock && path.startsWith(defaultRoot.trimEnd('/') + "/")) {
@@ -224,6 +225,12 @@ class FileScannerViewModel(
      *
      * @param path The absolute path or simulated path to load.
      */
+    fun openRealFolder(path: String) {
+        initialized = true
+        useMock = false
+        jumpToPath(path)
+    }
+
     fun jumpToPath(path: String) {
         val target = path.trimEnd('/').ifEmpty { "/" }
         _pathStack.clear()
@@ -300,10 +307,7 @@ class FileScannerViewModel(
     }
 
     private fun loadRealDirectory(path: String) = viewModelScope.launch {
-        launch {
-            val saved = repository.observeDirectoryStatus(path).first()
-            if (saved?.lastSuccessfulAt == null || saved.state != "Ready") workspace?.refreshDirectory(path)
-        }
+        launch { workspace?.refreshDirectory(path, force = false) }
         combine(
             repository.getFilesByParent(path).distinctUntilChanged(),
             repository.observeSecondLevel(path).distinctUntilChanged(),

@@ -3,8 +3,9 @@ package com.example.androidmaiden.presentation.ui.screens.fileSystem
 import androidx.lifecycle.viewModelScope
 import com.example.androidmaiden.core.experimental.time.TimeProvider
 import com.example.androidmaiden.core.util.FileTypeUtils
-import com.example.androidmaiden.core.util.FileTypeUtils.getExtensionType
+import com.example.androidmaiden.data.local.FileCategoryTotals
 import com.example.androidmaiden.data.repository.FileRepository
+import com.example.androidmaiden.domain.model.SubcategoryInfo
 import com.example.androidmaiden.domain.model.FileItem
 import com.example.androidmaiden.domain.model.StorageLocationInfo
 import com.example.androidmaiden.presentation.ui.features.fileSys.ViewMode
@@ -76,39 +77,20 @@ class PersistentFileViewModel(
     /**
      * Flow of calculated storage statistics.
      */
-    val storageStats: StateFlow<StorageStats> = repository.allFiles
-        .map { list ->
-            StorageStats(
-                totalSize = list.sumOf { it.size },
-                fileCount = list.count { !it.isDirectory },
-                folderCount = list.count { it.isDirectory }
-            )
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = StorageStats()
-        )
+    val storageStats: StateFlow<StorageStats> = repository.indexTotals
+        .map { StorageStats(it.bytes, it.files, it.folders) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), StorageStats())
 
-    /**
-     * Flow of processed file categories with file lists, counts, and smart subcategory breakdowns.
-     */
-    val categories: StateFlow<List<FileCategory>> = combine(repository.allFiles, selectedStoragePath) { files, path ->
-        if (path == null) files else files.filter { it.path == path || it.path.startsWith(path.trimEnd('/') + "/") }
-    }.conflate()
-        .map { metadataList ->
-            if (metadataList.isEmpty()) {
-                initialCategories 
-            } else {
-                processMetadata(metadataList)
-            }
-        }
-        .flowOn(Dispatchers.Default)
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = initialCategories 
-        )
+    private val recentSince = timeProvider.nowMillis() - 7.days.inWholeMilliseconds
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val categories: StateFlow<List<FileCategory>> = selectedStoragePath
+        .flatMapLatest { repository.categoryTotals(it, recentSince) }
+        .map(::processTotals)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), initialCategories)
+
+    fun page(volume: String?, category: String?, subcategory: String?, search: String, sort: String, limit: Int) =
+        repository.classifyPage(volume, category, subcategory, recentSince, search, sort, limit)
 
     private val _searchQuery = MutableStateFlow("")
 
@@ -116,22 +98,6 @@ class PersistentFileViewModel(
      * Current search query string.
      */
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
-
-    /**
-     * Flow of search results from the repository.
-     */
-    @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
-    val searchResults: StateFlow<List<FileItem>> = _searchQuery
-        .debounce(300)
-        .flatMapLatest { query ->
-            if (query.length < 2) flowOf(emptyList())
-            else repository.searchFiles(query)
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = emptyList()
-        )
 
     /**
      * Flow of the current base path being scanned.
@@ -147,25 +113,6 @@ class PersistentFileViewModel(
      */
     val selectedCategory: StateFlow<FileCategory?> = _selectedCategory.asStateFlow()
 
-    private val _selectedSubcategoryId = MutableStateFlow<String?>(null)
-
-    /**
-     * Active subcategory filter ID (e.g., "audio_music", "doc_pdf").
-     */
-    val selectedSubcategoryId: StateFlow<String?> = _selectedSubcategoryId.asStateFlow()
-
-    /**
-     * Flow of files in the selected category filtered by the active subcategory.
-     */
-    val filteredCategoryFiles: StateFlow<List<FileItem>> = combine(selectedCategory, selectedSubcategoryId) { category, subId ->
-        if (category == null) emptyList()
-        else FileTypeUtils.filterFilesBySubcategory(category.type, subId, category.files)
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList()
-    )
-
     private val _viewMode = MutableStateFlow(ViewMode.GRID)
 
     /**
@@ -178,7 +125,6 @@ class PersistentFileViewModel(
      */
     fun selectCategory(category: FileCategory?) {
         _selectedCategory.value = category
-        _selectedSubcategoryId.value = null
     }
 
     /**
@@ -188,13 +134,6 @@ class PersistentFileViewModel(
      */
     fun selectStorageLocation(path: String?) {
         _selectedStoragePath.value = path
-    }
-
-    /**
-     * Selects an active subcategory filter ID for the current category.
-     */
-    fun selectSubcategory(subcategoryId: String?) {
-        _selectedSubcategoryId.value = subcategoryId
     }
 
     /**
@@ -236,50 +175,28 @@ class PersistentFileViewModel(
         }
     }
 
-    /**
-     * Processes raw metadata into categorized lists with calculated subcategories.
-     */
-    private fun processMetadata(list: List<FileItem>): List<FileCategory> {
-        val allFilesOnly = list.filter { !it.isDirectory }
-        val groups = allFilesOnly.groupBy { getExtensionType(it.name) }
-
-        val classificationCategories = FileCategoryDefinitions.categoryDefinitions.map { def ->
-            val items = groups[def.type] ?: emptyList()
-            val subcategories = FileTypeUtils.calculateSubcategoriesForCategory(def.type, items)
-            FileCategory(
-                name = def.name,
-                icon = def.icon,
-                type = def.type,
-                count = items.size,
-                totalSizeBytes = items.sumOf { it.size },
-                files = items,
-                subcategories = subcategories
-            )
-        }
-
-        val nowMillis = timeProvider.nowMillis()
-        val sevenDaysAgo = nowMillis - 7.days.inWholeMilliseconds
-        val largeFileThreshold = 50 * 1024 * 1024L
-
-        val analysisCategories = FileCategoryDefinitions.analysisDefinitions.map { def ->
-            val filteredFiles = when (def.type) {
-                "LargeFiles" -> allFilesOnly.filter { it.size > largeFileThreshold }
-                "RecentFiles" -> allFilesOnly.filter { it.lastModified > sevenDaysAgo }
-                "Other" -> groups["Other"] ?: emptyList()
-                else -> emptyList()
+    private fun processTotals(totals: List<FileCategoryTotals>): List<FileCategory> {
+        val byCategory = totals.groupBy { it.category }
+        return (FileCategoryDefinitions.categoryDefinitions + FileCategoryDefinitions.analysisDefinitions).map { definition ->
+            val category = definition.type
+            val rows = byCategory[category].orEmpty()
+            val count = when (category) {
+                "LargeFiles" -> totals.sumOf { it.largeCount }
+                "RecentFiles" -> totals.sumOf { it.recentCount }
+                else -> rows.sumOf { it.count }
             }
-
-            FileCategory(
-                name = def.name,
-                icon = def.icon,
-                type = def.type,
-                count = filteredFiles.size,
-                totalSizeBytes = filteredFiles.sumOf { it.size },
-                files = filteredFiles,
-                subcategories = emptyList()
-            )
+            val bytes = when (category) {
+                "LargeFiles" -> totals.sumOf { it.largeBytes }
+                "RecentFiles" -> totals.sumOf { it.recentBytes }
+                else -> rows.sumOf { it.bytes }
+            }
+            val subcategories = FileTypeUtils.subcategories(category).map { subcategory ->
+                val detail = rows.firstOrNull { it.subcategory == subcategory.id }
+                val all = subcategory.id.endsWith("_all")
+                SubcategoryInfo(subcategory.id, subcategory.displayName, if (all) count else detail?.count ?: 0,
+                    (if (all) bytes else detail?.bytes ?: 0) / (1024 * 1024))
+            }
+            FileCategory(definition.name, definition.icon, category, count, bytes, subcategories = subcategories)
         }
-
-        return classificationCategories + analysisCategories
     }
 }

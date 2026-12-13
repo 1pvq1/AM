@@ -7,6 +7,7 @@ import com.example.androidmaiden.domain.character.MAX_CHARACTER_ARGUMENT_LENGTH
 import com.example.androidmaiden.domain.model.ChatMessage
 import com.example.androidmaiden.domain.model.ChatImage
 import com.example.androidmaiden.domain.model.Sender
+import com.example.androidmaiden.domain.service.ChatContentPart
 import com.example.androidmaiden.domain.service.LlmTurnEvent
 import com.example.androidmaiden.domain.service.LlmUsage
 import com.example.androidmaiden.domain.service.LlmModelCapabilities
@@ -57,13 +58,14 @@ internal fun LlmServiceImpl.streamOpenAiTurn(
     usage: Boolean = false,
     image: ChatImage? = null,
     historyImages: Map<Long, ChatImage> = emptyMap(),
-    maxReplyTokens: Int? = null
+    maxReplyTokens: Int? = null,
+    parts: List<ChatContentPart> = emptyList()
 ): Flow<LlmTurnEvent> = channelFlow {
     try {
         val url = "${baseUrl.trimEnd('/')}/chat/completions"
         val messages = history.filter { it.sender != Sender.CONTEXT_BOUNDARY }.map { message ->
-            openAiMessage(if (message.sender == Sender.USER) "user" else "assistant", message.message, historyImages[message.id])
-        } + openAiMessage("user", prompt, image)
+            openAiMessage(if (message.sender == Sender.USER) "user" else "assistant", message.message, historyImages[message.id], message.parts)
+        } + openAiMessage("user", prompt, image, parts)
         val definitions = tools?.let { listOf(CharacterAgentTools.definition(it.offeredIntents)) }
 
         suspend fun round(request: OpenAiChatRequest, allowCue: Boolean) = client.preparePost(url) {
@@ -146,19 +148,32 @@ private class OpenAiHttpFailure(
     val status: HttpStatusCode, val toolsRejected: Boolean, val canRetryWithoutUsage: Boolean
 ) : Exception("Model request failed (HTTP ${status.value}).")
 
-private fun openAiMessage(role: String, text: String, image: ChatImage?): OpenAiMessage {
-    if (image == null) return OpenAiMessage(role, JsonPrimitive(text))
+private fun openAiMessage(
+    role: String, text: String, image: ChatImage?, parts: List<ChatContentPart> = emptyList()
+): OpenAiMessage {
+    val ordered = if (parts.isNotEmpty()) parts + ChatContentPart.Text(text)
+        else listOfNotNull(ChatContentPart.Text(text), image?.let { ChatContentPart.Image(it) })
+    require(ordered.none { it is ChatContentPart.Audio }) { "Audio is unavailable for this provider." }
+    val images = ordered.count { it is ChatContentPart.Image }
+    require(images <= 1) { "Only one image per message is supported." }
+    if (images == 0) return OpenAiMessage(role, JsonPrimitive(
+        ordered.joinToString("\n") { (it as ChatContentPart.Text).value }
+    ))
     return OpenAiMessage(role, buildJsonArray {
-        if (text.isNotBlank()) add(buildJsonObject {
-            put("type", "text")
-            put("text", text)
-        })
-        add(buildJsonObject {
-            put("type", "image_url")
-            putJsonObject("image_url") {
-                put("url", "data:${image.mimeType};base64,${Base64.encode(image.bytes)}")
-            }
-        })
+        for (part in ordered) when (part) {
+            is ChatContentPart.Text -> if (part.value.isNotBlank()) add(buildJsonObject {
+                put("type", "text")
+                put("text", part.value)
+            })
+            is ChatContentPart.Image -> add(buildJsonObject {
+                val media = part.value
+                put("type", "image_url")
+                putJsonObject("image_url") {
+                    put("url", "data:${media.mimeType};base64,${Base64.encode(media.bytes)}")
+                }
+            })
+            is ChatContentPart.Audio -> error("Audio is unavailable for this provider.")
+        }
     })
 }
 

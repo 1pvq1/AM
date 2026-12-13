@@ -239,6 +239,144 @@ class FileWorkspaceTest {
         }
     }
 
+    @Test
+    fun suggestionReviewScopesSelectionAndJournaledStageUndoPreservesExistingTray() = fixture { dao, storage, indexer, workspace ->
+        val folder = "/internal/Download"
+        val existing = "$folder/existing.txt"
+        val new = "$folder/new.txt"
+        val foreign = "/internal/existing.txt"
+        storage.put(folder, directory = true)
+        for (path in listOf(existing, new, foreign)) storage.put(path)
+        indexer.refresh()
+        workspace.stage(existing)
+        workspace.stage(foreign)
+        val alreadyStaged = dao.stagedFiles()
+        val clock = SystemTimeProvider()
+        val organization = FileOrganizationRepository(dao, storage, workspace, clock)
+        val rule = FileOrganizationRepository.newRule().copy(name = "Downloads", category = "Documents", minimumBytes = 5)
+        organization.saveRule(rule)
+        organization.start(rule.id, SuggestionScope(folder, "Documents"))
+        val preview = organization.preview()
+        assertEquals(setOf(existing, new), preview.files.map { it.path }.toSet())
+        for (file in preview.files) organization.select(preview, file, true)
+
+        val reopened = FileOrganizationRepository(dao, storage, workspace, clock)
+        val restored = reopened.preview()
+        assertEquals(setOf(existing, new), restored.selected.map { it.path }.toSet())
+        reopened.apply(restored, OrganizationAction.Stage)
+        idle(workspace)
+        val history = workspace.history.first().single()
+        assertEquals("Downloads", history.operation.ruleName)
+        assertEquals(mapOf(existing to "Skipped", new to "Succeeded"), history.items.associate { it.source to it.state })
+        assertEquals(listOf(existing, foreign, new).sorted(), dao.stagedFiles().map { it.path }.sorted())
+
+        workspace.undo(history.operation.id)
+        idle(workspace)
+        assertEquals(alreadyStaged, dao.stagedFiles())
+
+        reopened.deleteRule(rule.id)
+        assertNull(dao.suggestionDraft())
+        assertTrue(dao.suggestionSelection().isEmpty())
+        assertEquals("Downloads", workspace.history.first().single().operation.ruleName)
+    }
+
+    @Test
+    fun changedRuleRejectsStaleReviewAndChangedFileDoesNotBlockSibling() = fixture { dao, storage, indexer, workspace ->
+        val changed = "/internal/test-a.txt"
+        val sibling = "/internal/test-b.txt"
+        val other = "/internal/existing.txt"
+        for (file in listOf(changed, sibling, other)) storage.put(file)
+        indexer.refresh()
+        val tag = dao.insertTag(Tag(0, "Reviewed", "#000000"))
+        workspace.stage(other)
+        val organization = FileOrganizationRepository(dao, storage, workspace, SystemTimeProvider())
+        val rule = FileOrganizationRepository.newRule().copy(name = "Review text files")
+        organization.saveRule(rule)
+        organization.start(rule.id, SuggestionScope("/internal", search = "test-"))
+        var preview = organization.preview()
+        for (file in preview.files) organization.select(preview, file, true)
+        preview = organization.preview()
+        organization.saveRule(rule.copy(name = "Updated"))
+        organization.apply(preview, OrganizationAction.Tags(setOf(tag), emptySet()))
+        idle(workspace)
+        assertTrue(workspace.history.first().isEmpty())
+        assertTrue(dao.tagIds(changed).isEmpty())
+
+        organization.start(rule.id, SuggestionScope("/internal", search = "test-"))
+        preview = organization.preview()
+        for (file in preview.files) organization.select(preview, file, true)
+        storage.put(changed, contents = "new content")
+        preview = organization.preview()
+        assertEquals(setOf(changed), preview.exclusions.keys)
+        organization.apply(preview, OrganizationAction.Tags(setOf(tag), emptySet()))
+        idle(workspace)
+        assertTrue(dao.tagIds(changed).isEmpty())
+        assertEquals(listOf(tag), dao.tagIds(sibling))
+        assertTrue(dao.tagIds(other).isEmpty())
+        assertEquals(other, dao.stagedFiles().single().path)
+        assertEquals(setOf("Succeeded", "Failed"), workspace.history.first().single().items.map { it.state }.toSet())
+    }
+
+    @Test
+    fun reviewsOnlySelectedMoveAndRecoversFromReadOnlyDestination() = fixture { dao, storage, indexer, workspace ->
+        val file = "/internal/a.txt"
+        val unrelated = "/internal/other.txt"
+        storage.put(file)
+        storage.put(unrelated)
+        storage.put("/sd/a.txt", contents = "original")
+        indexer.refresh()
+        workspace.stage(unrelated)
+        val organization = FileOrganizationRepository(dao, storage, workspace, SystemTimeProvider())
+        val rule = FileOrganizationRepository.newRule().copy(name = "Archive")
+        organization.saveRule(rule)
+        organization.start(rule.id, SuggestionScope("/internal", search = "a.txt"))
+        val preview = organization.preview()
+        organization.select(preview, preview.files.single(), true)
+        val selected = organization.preview()
+        val transfer = organization.reviewMove(selected, "/sd")
+        assertEquals(listOf(file), transfer.entries.map { it.path })
+        storage.readOnly = true
+        organization.apply(selected, OrganizationAction.Move(transfer, emptyMap()))
+        idle(workspace)
+        assertEquals("Failed", workspace.history.first().single().items.single().state)
+        assertEquals("original", storage.files["/sd/a.txt"]?.contents)
+
+        storage.readOnly = false
+        organization.apply(selected, OrganizationAction.Move(transfer,
+            mapOf(file to FileConflictDecision(FileConflictPolicy.KeepBoth, null))))
+        idle(workspace)
+        assertNull(storage.files[file])
+        assertEquals("test bytes", storage.files["/sd/a (1).txt"]?.contents)
+        assertEquals(unrelated, dao.stagedFiles().single().path)
+    }
+
+    @Test
+    fun largeIndexUsesBoundedProjectionsAndStablePages() = fixture { dao, _, _, _ ->
+        val folder = "/internal/fixture"
+        for (base in 0 until 100_000 step 1_000) {
+            dao.upsertFiles(List(1_000) { offset ->
+                val name = "fixture-${(base + offset).toString().padStart(6, '0')}.txt"
+                FileMetadata("$folder/$name", name, false, 100, 25, folder)
+            })
+        }
+        val report = dao.folderReport(folder)
+        assertEquals(100_000, report.totals.files)
+        assertEquals(2_500_000L, report.totals.bytes)
+        assertEquals(8, report.largest.size)
+        assertEquals("Documents", report.types.single().category)
+        val totals = dao.observeCategoryTotals("$folder/", "${folder}0", 1).first().single()
+        assertEquals(100_000, totals.recentCount)
+        assertEquals("doc_code", totals.subcategory)
+        val first = dao.suggestionPage("$folder/", "${folder}0", "Documents", null, 0, null, null, "", "", 60)
+        val second = dao.suggestionPage("$folder/", "${folder}0", "Documents", null, 0, null, null, "", first.last().path, 60)
+        assertEquals(60, first.size)
+        assertEquals(60, second.size)
+        assertTrue(first.last().path < second.first().path)
+        val organized = dao.observeOrganizePage(folder, "", emptySet(), emptySet(), 0, true, 101).first()
+        assertEquals(101, organized.size)
+        assertEquals(first.first().path, organized.first().file.path)
+    }
+
     private fun fixture(block: suspend (FileMetadataDao, FakeStorage, FileIndexer, FileWorkspaceRepository) -> Unit) = runBlocking {
         val database = Room.inMemoryDatabaseBuilder<AppDatabase>(factory = ::AppDatabase_Impl)
             .setDriver(BundledSQLiteDriver()).build()
@@ -270,6 +408,11 @@ class FileWorkspaceTest {
         val unreadable = mutableSetOf<String>()
         val partial = mutableSetOf<String>()
         val fullDestinations = mutableSetOf<String>()
+        var readOnly = false
+        override suspend fun capability(path: String) = if (readOnly && path.startsWith("/sd")) {
+            StorageCapability(FileAccess.Ready, FileAccess.Restricted, DirectoryIssue.ReadOnlyMount)
+        } else StorageCapability(FileAccess.Ready, FileAccess.Ready)
+
         private var next = 0
 
         init {

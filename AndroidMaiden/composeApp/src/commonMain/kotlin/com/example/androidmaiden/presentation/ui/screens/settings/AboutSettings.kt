@@ -21,11 +21,13 @@ import com.example.androidmaiden.presentation.ui.components.*import org.jetbrain
 @Composable
 fun AboutSettingsGroup() {
     SettingsGroup(title = stringResource(id = "settings_about_title")) {
-        AboutSetting(
-            icon = Icons.Default.Info,
-            title = stringResource(id = "settings_about_app_version"),
-            value = "1.0.0-alpha01"
-        )
+        SettingRow(SettingTarget.VERSION) {
+            AboutSetting(
+                icon = Icons.Default.Info,
+                title = stringResource(id = "settings_about_app_version"),
+                value = "0.3.0-alpha04"
+            )
+        }
         AboutSetting(
             icon = Icons.Default.Security,
             title = stringResource(id = "settings_about_privacy_policy"),

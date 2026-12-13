@@ -16,6 +16,12 @@ Use JDK 21 and run Gradle from `AndroidMaiden/`. Set up the Android SDK for Andr
 
 Follow the official Kotlin style with four-space indentation. Use PascalCase for types and single-type filenames, camelCase for functions and variables, and names such as `TodoViewModel` and `TodoUiState`. Keep screen state with its feature. Expose immutable UI state through read-only `StateFlow` and inject shared interfaces through constructors. [Coding guidelines](Docs/architecture/Coding_Guidelines.md)
 
+## UI/UX Design Guidance
+
+For UI design, implementation, refinement, or visual review, read `Private/UI-UX/ui-ux-global-charter.md` first. Skip these guides for non-UI work.
+
+In the same directory, read each affected module’s `<module>-ui-ux-charter.md` (e.g. `home`, `chat`, `settings`), then relevant `<module>-*.md` specifications. Include all affected modules for shared components and connected workflows. If any private guide is missing, use the available guidance, repository rules, shared theme, and established UI patterns.
+
 ## Testing and UI Verification
 
 Use `kotlin.test` in `commonTest` for portable behavior and `jvmTest` for JVM checks, including Room migrations. Use Ktor’s `testApplication` for server routes in `server/src/test`. Mirror the source package and use `<Subject>Test` classes with descriptive test names. Run affected suites and compile affected platform targets when the host toolchain supports them.

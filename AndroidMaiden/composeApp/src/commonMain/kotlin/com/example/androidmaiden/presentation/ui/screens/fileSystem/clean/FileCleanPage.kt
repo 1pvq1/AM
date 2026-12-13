@@ -8,7 +8,7 @@ import com.example.androidmaiden.presentation.ui.screens.fileSystem.LocalStageFi
 import org.koin.compose.viewmodel.koinViewModel
 
 @Composable
-fun FileCleanPage(onBack: () -> Unit) {
+fun FileCleanPage(onBack: () -> Unit, onAnalyze: ((String) -> Unit)? = null) {
     val viewModel: FileClearViewModel = koinViewModel()
     val state by viewModel.state.collectAsState()
     val rules by viewModel.rules.collectAsState(emptyList())
@@ -24,5 +24,5 @@ fun FileCleanPage(onBack: () -> Unit) {
         onAddPath = viewModel::protectPath,
         onProtectApp = viewModel::protectApp,
         onRemoveRule = viewModel::removeRule,
-        onStageForOrganize = LocalStageFile.current)
+        onStageForOrganize = LocalStageFile.current, onAnalyze = onAnalyze)
 }

@@ -60,7 +60,7 @@ private class FileActionState(
  * @param onDelete Callback when requesting file deletion.
  * @param onRename Callback when requesting file rename.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalTime::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalTime::class, ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun FilesListPage(
     categoryName: String, 
@@ -70,7 +70,11 @@ fun FilesListPage(
     selectedSubcategoryId: String? = null,
     onSelectSubcategory: (String?) -> Unit = {},
     onDelete: (FileItem) -> Unit = {},
-    onRename: (FileItem, String) -> Unit = { _, _ -> }
+    onRename: (FileItem, String) -> Unit = { _, _ -> },
+    pagedSort: SortBy? = null,
+    onSortChange: (SortBy) -> Unit = {},
+    onMore: (() -> Unit)? = null,
+    onSuggestions: (() -> Unit)? = null
 ) {
     val categoryType = remember(categoryName) {
         when {
@@ -113,7 +117,8 @@ fun FilesListPage(
     // Local subcategory selection state if controlled internally or synced externally
     var internalSubcategoryId by remember(selectedSubcategoryId) { mutableStateOf(selectedSubcategoryId) }
 
-    val displayedFiles = remember(files, categoryType, internalSubcategoryId, sortOrder) {
+    val displayedFiles = remember(files, categoryType, internalSubcategoryId, sortOrder, pagedSort) {
+        if (pagedSort != null) return@remember files
         val filtered = FileTypeUtils.filterFilesBySubcategory(categoryType, internalSubcategoryId, files)
         when (sortOrder) {
             SortBy.NAME -> filtered.sortedBy { it.name }
@@ -141,17 +146,17 @@ fun FilesListPage(
                             onDismissRequest = { showSortMenu = false }) {
                             DropdownMenuItem(
                                 text = { Text("Sort by Name") },
-                                onClick = { sortOrder = SortBy.NAME; showSortMenu = false },
+                                onClick = { sortOrder = SortBy.NAME; onSortChange(sortOrder); showSortMenu = false },
                                 leadingIcon = { Icon(Icons.Default.SortByAlpha, null) }
                             )
                             DropdownMenuItem(
                                 text = { Text("Sort by Size") },
-                                onClick = { sortOrder = SortBy.SIZE; showSortMenu = false },
+                                onClick = { sortOrder = SortBy.SIZE; onSortChange(sortOrder); showSortMenu = false },
                                 leadingIcon = { Icon(Icons.Default.Straighten, null) }
                             )
                             DropdownMenuItem(
                                 text = { Text("Sort by Date") },
-                                onClick = { sortOrder = SortBy.DATE; showSortMenu = false },
+                                onClick = { sortOrder = SortBy.DATE; onSortChange(sortOrder); showSortMenu = false },
                                 leadingIcon = { Icon(Icons.Default.CalendarToday, null) }
                             )
                         }
@@ -224,6 +229,12 @@ fun FilesListPage(
                 )
             }
 
+            if (onSuggestions != null || onMore != null) {
+                androidx.compose.foundation.layout.FlowRow {
+                    if (onSuggestions != null) TextButton(onClick = onSuggestions) { Text("Suggestions") }
+                    if (onMore != null) TextButton(onClick = onMore) { Text("Load more files") }
+                }
+            }
             if (displayedFiles.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(

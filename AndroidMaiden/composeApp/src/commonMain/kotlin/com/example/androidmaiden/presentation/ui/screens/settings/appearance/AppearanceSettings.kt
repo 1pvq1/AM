@@ -1,6 +1,13 @@
 package com.example.androidmaiden.presentation.ui.screens.settings.appearance
 
+import com.example.androidmaiden.presentation.ui.screens.settings.SettingRow
+import com.example.androidmaiden.presentation.ui.screens.settings.SettingTarget
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import com.example.androidmaiden.presentation.ui.screens.settings.RichPicker
+import com.example.androidmaiden.presentation.ui.theme.resolvedColorScheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -8,8 +15,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.platform.*
 import com.example.androidmaiden.presentation.ui.screens.*
@@ -56,26 +63,40 @@ fun AppearanceSettingsGroup(
     onNavigateToControlAppearance: () -> Unit = {}
 ) {
     SettingsGroup(title = stringResource(id = "settings_appearance_title")) {
-        ThemeModeSetting(previewThemeMode, onThemePreview)
+        SettingRow(SettingTarget.THEME) {
+            ThemeModeSetting(previewThemeMode, onThemePreview)
+        }
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
         
-        val themePaletteEnabled = !useDynamicColor || !isDynamicColorSupported
-        ThemeTypeSetting(
-            currentThemeType = currentThemeType,
-            onThemeTypeChange = onThemeTypeChange,
-            enabled = themePaletteEnabled
-        )
-        
+        val dynamic = useDynamicColor && isDynamicColorSupported
+        SettingRow(SettingTarget.PALETTE) {
+            ThemeTypeSetting(currentThemeType, onThemeTypeChange, previewThemeMode, dynamic)
+        }
+        PalettePreview(MaterialTheme.colorScheme, buttonDisplayStyle)
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-        DynamicColorSetting(useDynamicColor, onDynamicColorChange)
+        SettingRow(SettingTarget.DYNAMIC_COLOR) {
+            DynamicColorSetting(useDynamicColor, onDynamicColorChange)
+        }
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-        ButtonDisplayStyleSetting(buttonDisplayStyle, onButtonDisplayStyleChange)
+        SettingRow(SettingTarget.BUTTONS) {
+            ButtonDisplayStyleSetting(buttonDisplayStyle, onButtonDisplayStyleChange)
+        }
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-        LocalAppIconSelection.current?.let { selection ->
-            AppIconSetting(selection.icon, selection.choose)
+        LocalImmersiveDisplay.current?.let { display ->
+            SettingRow(SettingTarget.IMMERSIVE) {
+                ImmersiveDisplaySetting(display)
+            }
             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
         }
-        ControlAppearanceNavigationSetting(onNavigateToControlAppearance = onNavigateToControlAppearance)
+        LocalAppIconSelection.current?.let { selection ->
+            SettingRow(SettingTarget.APP_ICON) {
+                AppIconSetting(selection.icon, selection.choose)
+            }
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+        }
+        SettingRow(SettingTarget.CONTROLS) {
+            ControlAppearanceNavigationSetting(onNavigateToControlAppearance = onNavigateToControlAppearance)
+        }
     }
 }
 
@@ -101,11 +122,11 @@ private fun ControlAppearanceNavigationSetting(
         )
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "Control Appearance Options",
+                text = stringResource("settings_controls"),
                 style = MaterialTheme.typography.bodyLarge
             )
             Text(
-                text = "Customize PathBreadcrumbs separators, display length & FileItem descriptions",
+                text = stringResource("settings_controls_summary"),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -131,8 +152,7 @@ private fun DynamicColorSetting(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .alpha(if (supported) 1f else 0.5f),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
@@ -147,7 +167,7 @@ private fun DynamicColorSetting(
             )
             Text(
                 if (supported) stringResource(id = "settings_appearance_dynamic_color_desc")
-                else "Not supported on this device/version",
+                else stringResource("settings_color_unavailable"),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -160,205 +180,122 @@ private fun DynamicColorSetting(
     }
 }
 
-/**
- * Composable for selecting a specific theme palette.
- */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ThemeTypeSetting(
-    currentThemeType: AppThemeType,
-    onThemeTypeChange: (AppThemeType) -> Unit,
-    enabled: Boolean
-) {
-    val options = listOf(
-        AppThemeType.DEFAULT to "Default",
-        AppThemeType.MAIDEN to "Maiden",
-        AppThemeType.TOKYO_NIGHT to "Tokyo Night"
-    )
+internal fun AppThemeType.displayName() = when (this) {
+    AppThemeType.DEFAULT -> stringResource("settings_palette_default")
+    AppThemeType.MAIDEN -> "Maiden"
+    AppThemeType.TOKYO_NIGHT -> "Tokyo Night"
+    AppThemeType.CUSTOM_ONE -> stringResource("settings_palette_custom")
+}
 
-    var expanded by remember { mutableStateOf(false) }
-    val currentLabel = options.find { it.first == currentThemeType }?.second ?: "Select Theme"
+@Composable
+private fun ThemeTypeSetting(type: AppThemeType, onChange: (AppThemeType) -> Unit, mode: ThemeMode, dynamic: Boolean) {
+    Column {
+        RichPicker(
+            title = stringResource("settings_palette"),
+            icon = Icons.Default.Brush,
+            selected = type,
+            options = listOf(AppThemeType.DEFAULT, AppThemeType.MAIDEN, AppThemeType.TOKYO_NIGHT)
+                .map { it to it.displayName() },
+            onSelect = onChange,
+            enabled = !dynamic,
+            fallback = type.displayName()
+        ) { option ->
+            val scheme = resolvedColorScheme(option, mode)
+            Swatches(listOf(scheme.primary, scheme.secondary, scheme.tertiary))
+        }
+        if (dynamic) {
+            Text(stringResource("settings_palette_disabled"), Modifier.padding(horizontal = AppSpacing.large),
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .alpha(if (enabled) 1f else 0.5f)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth()
+@Composable
+private fun Swatches(colors: List<androidx.compose.ui.graphics.Color>, large: Boolean = false) {
+    Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.tiny)) {
+        colors.forEach { color ->
+            Box(Modifier.size(if (large) 22.dp else 16.dp).background(color, CircleShape)
+                .border(AppSpacing.hairline, MaterialTheme.colorScheme.outlineVariant, CircleShape))
+        }
+    }
+}
+
+@Composable
+private fun PalettePreview(colors: ColorScheme, style: ButtonDisplayStyle) {
+    val label = stringResource("settings_preview")
+    Surface(Modifier.fillMaxWidth().padding(horizontal = AppSpacing.large), shape = MaterialTheme.shapes.medium,
+        color = colors.surface, contentColor = colors.onSurface) {
+        FlowRow(
+            Modifier.padding(AppSpacing.medium),
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.small),
+            itemVerticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                Icons.Default.Brush,
-                contentDescription = null,
-                modifier = Modifier.padding(end = 16.dp)
-            )
-            Text(
-                "Theme Palette", 
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.weight(1f)
-            )
-            
-            Box {
-                OutlinedCard(
-                    onClick = { if (enabled) expanded = true },
-                    enabled = enabled,
-                    modifier = Modifier.widthIn(min = 120.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = currentLabel,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        Icon(
-                            if (expanded) Icons.Default.ArrowDropUp else Icons.Default.ArrowDropDown,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
+            Swatches(listOf(colors.surface, colors.surfaceContainerHigh, colors.primary, colors.secondary, colors.tertiary), true)
+            Surface(shape = CircleShape, color = colors.primary, contentColor = colors.onPrimary) {
+                Row(Modifier.padding(horizontal = AppSpacing.medium, vertical = AppSpacing.small),
+                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.small), verticalAlignment = Alignment.CenterVertically) {
+                    if (style != ButtonDisplayStyle.TEXT_ONLY) {
+                        Icon(Icons.Default.Check, if (style == ButtonDisplayStyle.ICON_ONLY) label else null,
+                            Modifier.size(18.dp))
                     }
-                }
-
-                DropdownMenu(
-                    expanded = expanded && enabled,
-                    onDismissRequest = { expanded = false }
-                ) {
-                    options.forEach { (type, label) ->
-                        DropdownMenuItem(
-                            text = { Text(label) },
-                            onClick = {
-                                onThemeTypeChange(type)
-                                expanded = false
-                            },
-                            trailingIcon = {
-                                if (currentThemeType == type) {
-                                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                                }
-                            }
-                        )
-                    }
-                }
-            }
-        }
-        if (!enabled && isDynamicColorSupported) {
-            Text(
-                "Disabled while Dynamic Color is active",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = 40.dp, top = 4.dp)
-            )
-        }
-    }
-}
-
-/**
- * Composable for selecting the theme mode (Light, Dark, or System).
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ThemeModeSetting(previewThemeMode: ThemeMode, onThemePreview: (ThemeMode) -> Unit) {
-    val options = listOf(
-        ThemeMode.LIGHT to stringResource(id = "settings_appearance_theme_light"),
-        ThemeMode.DARK to stringResource(id = "settings_appearance_theme_dark"),
-        ThemeMode.SYSTEM to stringResource(id = "settings_appearance_theme_system")
-    )
-
-    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                Icons.Default.Palette,
-                contentDescription = stringResource(id = "settings_appearance_theme"),
-                modifier = Modifier.padding(end = 16.dp)
-            )
-            Text(stringResource(id = "settings_appearance_theme"), style = MaterialTheme.typography.bodyLarge)
-        }
-        Spacer(modifier = Modifier.height(12.dp))
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            options.forEachIndexed { index, (mode, label) ->
-                SegmentedButton(
-                    selected = previewThemeMode == mode,
-                    onClick = { onThemePreview(mode) },
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = when (mode) {
-                                ThemeMode.LIGHT -> Icons.Filled.LightMode
-                                ThemeMode.DARK -> Icons.Filled.DarkMode
-                                ThemeMode.SYSTEM -> Icons.Filled.SettingsBrightness
-                            },
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp).padding(end = 4.dp)
-                        )
-                        Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+                    if (style != ButtonDisplayStyle.ICON_ONLY) Text(label, style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
     }
 }
 
-/**
- * Composable for choosing how buttons are displayed (Icon only, Text only, or Both).
- */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ButtonDisplayStyleSetting(
-    currentStyle: ButtonDisplayStyle,
-    onStyleChange: (ButtonDisplayStyle) -> Unit
+private fun ThemeModeSetting(mode: ThemeMode, onChange: (ThemeMode) -> Unit) {
+    AppearanceChoice(stringResource("settings_appearance_theme"), Icons.Default.Palette, mode, onChange, listOf(
+        ThemeMode.LIGHT to stringResource("settings_appearance_theme_light"),
+        ThemeMode.DARK to stringResource("settings_appearance_theme_dark"),
+        ThemeMode.SYSTEM to stringResource("settings_appearance_theme_system")
+    ))
+}
+
+@Composable
+private fun ButtonDisplayStyleSetting(style: ButtonDisplayStyle, onChange: (ButtonDisplayStyle) -> Unit) {
+    AppearanceChoice(stringResource("settings_appearance_button_style"), Icons.Default.Apps, style, onChange, listOf(
+        ButtonDisplayStyle.ICON_AND_TEXT to stringResource("settings_appearance_button_style_both"),
+        ButtonDisplayStyle.ICON_ONLY to stringResource("settings_appearance_button_style_icon_only"),
+        ButtonDisplayStyle.TEXT_ONLY to stringResource("settings_appearance_button_style_text_only")
+    ))
+}
+
+/** Reserve room for the selection mark even on options that are currently unselected. */
+@Composable
+internal fun <T> AppearanceChoice(
+    title: String,
+    icon: ImageVector,
+    selected: T,
+    onChange: (T) -> Unit,
+    options: List<Pair<T, String>>,
 ) {
-    val options = listOf(
-        ButtonDisplayStyle.ICON_AND_TEXT to stringResource(id = "settings_appearance_button_style_both"),
-        ButtonDisplayStyle.ICON_ONLY to stringResource(id = "settings_appearance_button_style_icon_only"),
-        ButtonDisplayStyle.TEXT_ONLY to stringResource(id = "settings_appearance_button_style_text_only")
-    )
-
-    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                Icons.Default.Apps,
-                contentDescription = stringResource(id = "settings_appearance_button_style"),
-                modifier = Modifier.padding(end = 16.dp)
-            )
-            Text(stringResource(id = "settings_appearance_button_style"), style = MaterialTheme.typography.bodyLarge)
+    val measure = rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelLarge
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val widest = options.maxOf { measure.measure(it.second, style, softWrap = false).size.width }
+        val fits = with(androidx.compose.ui.platform.LocalDensity.current) {
+            (widest + 64.dp.roundToPx()) * options.size <= constraints.maxWidth - (AppSpacing.large * 2).roundToPx()
         }
-        Spacer(modifier = Modifier.height(12.dp))
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-            options.forEachIndexed { index, (style, label) ->
-                SegmentedButton(
-                    selected = currentStyle == style,
-                    onClick = { onStyleChange(style) },
-                    shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
-                    modifier = Modifier
-                        .height(48.dp)
-                        .weight(1f) // Distribute evenly
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = when (style) {
-                                ButtonDisplayStyle.ICON_AND_TEXT -> Icons.Filled.Apps
-                                ButtonDisplayStyle.ICON_ONLY -> Icons.Filled.Star // pick suitable icon
-                                ButtonDisplayStyle.TEXT_ONLY -> Icons.Filled.FontDownload
-                            },
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp).padding(end = 4.dp)
-                        )
-                        Text(
-                            text = label,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
+        if (fits && options.any { it.first == selected }) {
+            Column(Modifier.padding(horizontal = AppSpacing.large, vertical = AppSpacing.small), verticalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium)) {
+                    Icon(icon, null)
+                    Text(title, style = MaterialTheme.typography.bodyLarge)
+                }
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    options.forEachIndexed { index, (value, label) ->
+                        SegmentedButton(selected == value, { onChange(value) },
+                            SegmentedButtonDefaults.itemShape(index, options.size)) { Text(label, style = style) }
                     }
                 }
             }
+        } else {
+            RichPicker(title, icon, selected, options, onChange)
         }
     }
 }

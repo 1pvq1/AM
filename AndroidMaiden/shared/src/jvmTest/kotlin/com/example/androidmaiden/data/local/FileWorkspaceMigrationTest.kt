@@ -12,35 +12,47 @@ import kotlin.test.*
 
 class FileWorkspaceMigrationTest {
     @Test
-    fun upgradesExportedSchemasThroughV11AndKeepsUserAssociationsWhenIndexRowsArePruned() = runBlocking {
-        for (version in listOf(8, 9, 10)) {
+    fun upgradesExportedSchemasThroughV13AndKeepsUserAssociationsWhenIndexRowsArePruned() = runBlocking {
+        for (version in listOf(8, 9, 10, 11, 12)) {
             val folder = createTempDirectory("file-workspace-migration").toFile()
             val file = folder.resolve("test.db")
             try {
                 createFixture(file, version)
                 val database = Room.databaseBuilder<AppDatabase>(file.path, factory = ::AppDatabase_Impl)
                     .setDriver(BundledSQLiteDriver())
-                    .addMigrations(chatMigration8To9, fileWorkspaceMigration9To10, fileDiagnosticsMigration10To11)
+                    .addMigrations(chatMigration8To9, fileWorkspaceMigration9To10, fileDiagnosticsMigration10To11, fileOrganizationMigration11To12, com.example.androidmaiden.data.local.chatMigration12To13)
                     .build()
                 try {
+                    if (version == 12) {
+                        val old = database.chatDao().members("legacy-chat", 42).single()
+                        assertEquals("one.png", old.name)
+                        assertTrue(old.legacy!!.contentEquals(byteArrayOf(1, 2)))
+                    }
                     val dao = database.fileMetadataDao()
-                    assertEquals("document.txt", dao.metadata("/root/document.txt")?.name)
+                    val document = assertNotNull(dao.metadata("/root/document.txt"))
+                    assertEquals("document.txt", document.name)
+                    assertEquals("Documents", document.category)
+                    assertEquals("doc_code", document.subcategory)
                     assertEquals("Retain", dao.getAllTags().first().single().name)
                     assertEquals(listOf(1L), dao.tagIds("/root/document.txt"))
                     assertEquals("trashed.txt", dao.getAllTrashEntries().first().single().fileName)
                     dao.deleteByPath("/root/document.txt")
                     assertEquals(listOf(1L), dao.tagIds("/root/document.txt"))
                     val existingDirectory = dao.scanDirectory("/root")
-                    assertEquals(if (version == 10) 17L else null, existingDirectory?.lastSuccessfulAt)
+                    assertEquals(if (version >= 10) 17L else null, existingDirectory?.lastSuccessfulAt)
                     assertNull(existingDirectory?.lastAttemptAt)
                     assertNull(existingDirectory?.verifiedEntries)
-                    if (version == 10) {
+                    if (version >= 10) {
                         assertEquals("/root/staged.txt", dao.observeTray().first().single().path)
                         assertEquals("old-operation", dao.observeOperations().first().single().operation.id)
                     } else {
                         assertTrue(dao.observeTray().first().isEmpty())
                     }
-                    assertTrue(dao.observeCleanupRules().first().isEmpty())
+                    assertEquals(if (version >= 11) listOf("existing-rule") else emptyList(),
+                        dao.observeCleanupRules().first().map { it.id })
+                    assertEquals(if (version == 11) FileDirtyDirectory("/root", true) else null, dao.dirtyDirectory("/root"))
+                    assertTrue(dao.organizationRules().first().isEmpty())
+                    assertNull(dao.suggestionDraft())
                     assertTrue(dao.observeRecycleBin().first().isEmpty())
                     dao.saveSetting(FileWorkspaceSetting("organize_folder", "/root"))
                     assertEquals("/root", dao.observeWorkspace().first().single().value)
@@ -85,10 +97,19 @@ class FileWorkspaceMigrationTest {
             connection.execSQL("INSERT INTO trash_metadata VALUES ('/root/trashed.txt','/trash/trashed.txt',1,'trashed.txt',5,0)")
             connection.execSQL("INSERT INTO ChatSession (id,title,lastMessageAt,isPinned) VALUES ('legacy-chat','Keep',1,0)")
             connection.execSQL("INSERT INTO todos (id,text,isChecked,category,priority,createdAt,orderIndex,reminderFrequency) VALUES (2,'Keep me',0,'Home','HIGH',1,0,'ONCE')")
-            if (version == 10) {
-                connection.execSQL("INSERT INTO file_scan_directories VALUES ('/root','/root','Ready',17)")
-                connection.execSQL("INSERT INTO file_tray VALUES ('/root/staged.txt','staged.txt',4,'stamp',18,NULL)")
-                connection.execSQL("INSERT INTO file_operations VALUES ('old-operation','Copy',19)")
+            if (version == 12) {
+                connection.execSQL("UPDATE file_metadata SET category='Documents',subcategory='doc_code'")
+                connection.execSQL("INSERT INTO ChatAttachment VALUES (42,'legacy-chat','one.png','image/png',X'0102')")
+                connection.execSQL("INSERT INTO ChatDraft VALUES ('legacy-chat','image',5,5,'old',42)")
+            }
+            if (version >= 10) {
+                connection.execSQL("INSERT INTO file_scan_directories (path,volume,state,lastSuccessfulAt) VALUES ('/root','/root','Ready',17)")
+                connection.execSQL("INSERT INTO file_tray (path,name,size,stamp,addedAt,issue) VALUES ('/root/staged.txt','staged.txt',4,'stamp',18,NULL)")
+                connection.execSQL("INSERT INTO file_operations (id,kind,startedAt) VALUES ('old-operation','Copy',19)")
+            }
+            if (version >= 11) {
+                connection.execSQL("INSERT INTO cleanup_rules VALUES ('existing-rule','App','com.example.app',NULL)")
+                connection.execSQL("INSERT INTO file_scan_runs VALUES ('ongoing','/root',1,20,NULL,'Running')")
             }
             connection.execSQL("PRAGMA user_version = $version")
         } finally {

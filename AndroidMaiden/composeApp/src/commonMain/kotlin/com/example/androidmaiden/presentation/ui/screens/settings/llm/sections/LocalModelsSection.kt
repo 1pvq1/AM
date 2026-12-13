@@ -4,7 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import com.example.androidmaiden.presentation.ui.screens.settings.llm.ProbeState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -24,10 +24,9 @@ import org.jetbrains.compose.ui.tooling.preview.Preview
 fun LocalModelsSection(
     localLlmAddress: String,
     localApiKey: String,
-    localLlmStatus: String,
-    localHelpText: String,
-    localHelpLink: String,
-    isCheckingLocalLlm: Boolean,
+    probe: ProbeState,
+    refreshing: Boolean,
+    refreshFailed: Boolean,
     onLocalLlmAddressChange: (String) -> Unit,
     onLocalApiKeyChange: (String) -> Unit,
     onConnect: () -> Unit,
@@ -42,38 +41,13 @@ fun LocalModelsSection(
         SettingsSectionHeader(title = "Local Models")
 
         if (localModelUiState.canDiscoverModels) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Local Device",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.secondary
-                )
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-                ) {
-                    Text(
-                        text = if (localModelUiState.hasDesktopRuntime) {
-                            "Run a local model in Character Chat with the On-device provider."
-                        } else {
-                            "Used to download and use its small-sized models, such as 4B/E4B and below"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(12.dp)
-                    )
-                }
-
-                LocalModelPickerSection(
-                    uiState = localModelUiState,
-                    onScanClick = onScanLocalModels,
-                    onSelectModel = onSelectLocalModel,
-                    onImportClick = onImportLocalModel,
-                    onAddFolderClick = onAddFolderClick
-                )
-            }
+            LocalModelPickerSection(
+                uiState = localModelUiState,
+                onScanClick = onScanLocalModels,
+                onSelectModel = onSelectLocalModel,
+                onImportClick = onImportLocalModel,
+                onAddFolderClick = onAddFolderClick
+            )
         }
 
         // --- LAN Subsection ---
@@ -93,10 +67,9 @@ fun LocalModelsSection(
                 LocalProviderFields(
                     address = localLlmAddress,
                     apiKey = localApiKey,
-                    status = localLlmStatus,
-                    helpText = localHelpText,
-                    helpLink = localHelpLink,
-                    isConnecting = isCheckingLocalLlm,
+                    probe = probe,
+                    refreshing = refreshing,
+                    refreshFailed = refreshFailed,
                     onAddressChange = onLocalLlmAddressChange,
                     onApiKeyChange = onLocalApiKeyChange,
                     onConnect = onConnect,
@@ -116,10 +89,9 @@ fun LocalModelsSectionPreview() {
     LocalModelsSection(
         localLlmAddress = "http://192.168.1.100:1234",
         localApiKey = "",
-        localLlmStatus = "Connected",
-        localHelpText = "",
-        localHelpLink = "",
-        isCheckingLocalLlm = false,
+        probe = ProbeState.Http(200, 42),
+        refreshing = false,
+        refreshFailed = false,
         onLocalLlmAddressChange = {},
         onLocalApiKeyChange = {},
         onConnect = {},

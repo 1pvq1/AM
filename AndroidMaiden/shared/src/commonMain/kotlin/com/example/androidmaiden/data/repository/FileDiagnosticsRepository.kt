@@ -32,25 +32,16 @@ class FileDiagnosticsRepository(
     private val cleanup: FileClearRepository
 ) {
     suspend fun summarize(path: String): FolderDiagnosticSummary = withContext(Dispatchers.Default) {
-        val snapshot = dao.folderIndex(path)
-        val files = snapshot.entries.filterNot { it.isDirectory }
-        val root = snapshot.directories.firstOrNull { it.path == path }
+        val snapshot = dao.folderReport(path)
+        val root = snapshot.root
         val coverage = when {
             root == null -> "Cached"
             root.state != "Ready" -> root.state
             root.lastAttemptAt == null -> "Cached"
-            snapshot.directories.any { it.state != "Ready" || it.lastAttemptAt == null } -> "Partial"
+            snapshot.incomplete -> "Partial"
             root.verifiedEntries == 0 -> "Empty"
             else -> "Ready"
         }
-        val prefix = path.trimEnd('/') + "/"
-        val childBytes = files.groupBy { it.path.removePrefix(prefix).substringBefore('/') }
-            .mapValues { (_, entries) -> entries.sumOf { it.size } }
-        val biggest = snapshot.entries.asSequence().filter { !it.path.removePrefix(prefix).contains('/') }
-            .map { FolderSummaryItem(it, childBytes[it.name] ?: 0) }
-            .sortedByDescending { it.bytes }.take(8).toList()
-        val types = files.groupBy { typeOf(it.name) }.mapValues { (_, entries) -> entries.sumOf { it.size } }
-            .entries.sortedByDescending { it.value }.associate { it.toPair() }
         val app = try {
             storage.contextFor(path)
         } catch (error: CancellationException) {
@@ -58,8 +49,9 @@ class FileDiagnosticsRepository(
         } catch (_: Exception) {
             null
         }
-        FolderDiagnosticSummary(path, files.size, snapshot.entries.count { it.isDirectory }, files.sumOf { it.size },
-            types, snapshot.entries.maxOfOrNull { it.lastModified }?.takeIf { it > 0 }, biggest, app, coverage)
+        FolderDiagnosticSummary(path, snapshot.totals.files, snapshot.totals.folders, snapshot.totals.bytes,
+            snapshot.types.associate { it.category to it.bytes },
+            snapshot.totals.latestModified, snapshot.largest.map { FolderSummaryItem(it.entry, it.indexedBytes) }, app, coverage)
     }
 
     suspend fun query(path: String, query: FolderQuery): List<FolderQueryResult> = withContext(Dispatchers.Default) {
@@ -72,13 +64,4 @@ class FileDiagnosticsRepository(
             .map { FolderQueryResult(it) }.toList()
     }
 
-    private fun typeOf(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
-        "jpg", "jpeg", "png", "gif", "webp", "svg", "heic", "bmp", "avif" -> "Images"
-        "mp4", "mkv", "mov", "avi", "webm", "3gp" -> "Video"
-        "mp3", "m4a", "wav", "flac", "ogg", "aac", "opus" -> "Audio"
-        "pdf", "txt", "doc", "docx", "csv", "xls", "xlsx", "ppt", "pptx", "epub" -> "Documents"
-        "zip", "gz", "rar", "7z", "tar" -> "Archives"
-        "apk", "apks", "xapk" -> "App packages"
-        else -> "Other"
-    }
 }

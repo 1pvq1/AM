@@ -29,10 +29,10 @@ internal val presentationModule = module {
     factory { FileOrganizeViewModel(get()) }
     factory { FileClearViewModel(get()) }
     factory { TodoViewModel(get(), get(), get(), getOrNull() ?: UnsupportedTodoReminderScheduler) }
-    factory { CharacterInteractionViewModel(get(), get(), get(), get(), getOrNull(), getOrNull(), get(), get(), get()) }
+    factory { CharacterInteractionViewModel(get(), get(), get(), get(), getOrNull(), getOrNull(), get(), get(), get(), get()) }
     factory { AdvancedLlmSettingsViewModel(get(), get(), get()) }
     factory { LocalModelViewModel(getOrNull(), getOrNull(), getOrNull(), get(), getOrNull()) }
     factory { ThemeMatchingViewModel(get(), get()) }
     factory { HardwareViewModel(get(), getOrNull(), getOrNull(), get()) }
-    single { SettingsViewModel(get(), get()) }
+    single { SettingsViewModel(get(), get(), getOrNull() ?: UnsupportedTodoReminderScheduler, get()) }
 }

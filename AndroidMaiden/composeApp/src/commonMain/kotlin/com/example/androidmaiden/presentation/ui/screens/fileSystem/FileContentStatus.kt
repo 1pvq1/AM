@@ -50,7 +50,7 @@ fun FileContentStatus(
     }
     val canRequest = requestAccess != null &&
         (status == null || status == "Pending" || status == "Partial" || status == "Restricted") &&
-        reason != "ProtectedPath"
+        reason !in setOf("ProtectedPath", "ReadOnlyMount", "VolumeUnavailable")
     Surface(color = MaterialTheme.colorScheme.surfaceContainerLow) {
         Row(
             Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp),
@@ -82,7 +82,8 @@ fun FileContentStatus(
                 Text(label)
                 scope?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                 Text(when (reason ?: status) {
-                    "ProtectedPath" -> "Android protects this path from shared-storage access."
+                    "ProtectedPath" -> "Android protects private system paths and other apps’ Android/data and Android/obb folders."
+                    "ReadOnlyMount" -> "This volume is mounted read-only. Files can be browsed."
                     "PermissionRequired", "Restricted" -> "Android is limiting storage access."
                     "IncompleteListing", "Partial" -> "Some paths could not be read. Previously indexed files may still appear."
                     "VolumeUnavailable", "Unavailable" -> "Reconnect the original storage volume to read this path."

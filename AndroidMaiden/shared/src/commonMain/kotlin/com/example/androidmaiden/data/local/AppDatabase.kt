@@ -25,6 +25,10 @@ expect object AppDatabaseConstructor : RoomDatabaseConstructor<AppDatabase> {
         FileTrayEntry::class,
         FileOperation::class,
         FileOperationItem::class,
+        FileOrganizationRule::class,
+        FileSuggestionDraft::class,
+        FileSuggestionSelection::class,
+        FileDirtyDirectory::class,
         FileScanRun::class,
         CleanupRule::class,
         CleanupFingerprint::class,
@@ -34,10 +38,11 @@ expect object AppDatabaseConstructor : RoomDatabaseConstructor<AppDatabase> {
         ChatFolder::class,
         ChatDraft::class,
         ChatAttachment::class,
+        AttachmentMember::class,
         TodoEntity::class,
         TodoReminderChange::class,
     ],
-    version = 11,
+    version = 13,
     exportSchema = true,
 )
 @ConstructedBy(AppDatabaseConstructor::class)

@@ -90,6 +90,24 @@ class FileRepository(
     fun observeSearchWithTags(query: String): Flow<List<FileWithTags>> =
         fileDao.observeSearchWithTags(query).map { rows -> rows.map { it.toDomain() } }
 
+    val indexTotals = fileDao.observeIndexTotals().distinctUntilChanged()
+
+    fun categoryTotals(volume: String?, recentSince: Long) = fileDao.observeCategoryTotals(
+        volume?.trimEnd('/')?.plus("/") ?: "", volume?.trimEnd('/')?.plus("0"), recentSince
+    ).distinctUntilChanged()
+
+    fun classifyPage(volume: String?, category: String?, subcategory: String?, recentSince: Long,
+        search: String, sort: String, limit: Int): Flow<List<FileItem>> =
+        fileDao.observeClassifyPage(volume?.trimEnd('/')?.plus("/") ?: "", volume?.trimEnd('/')?.plus("0"),
+            category?.takeUnless { it == "LargeFiles" || it == "RecentFiles" },
+            subcategory?.takeUnless { it.endsWith("_all") }, recentSince.takeIf { category == "RecentFiles" },
+            category == "LargeFiles", search, sort, limit)
+            .distinctUntilChanged().map { rows -> rows.map { it.toDomain() } }.flowOn(Dispatchers.Default)
+
+    fun organizePage(folder: String?, search: String, include: Set<Long>, exclude: Set<Long>, untagged: Boolean, limit: Int) =
+        fileDao.observeOrganizePage(folder, search, include, exclude, include.size, untagged, limit)
+            .distinctUntilChanged().map { rows -> rows.map { it.toDomain() } }.flowOn(Dispatchers.Default)
+
     /**
      * Lists files directly from the OS file system in real-time.
      *
@@ -133,6 +151,7 @@ class FileRepository(
             // Path is the primary key, so we delete old and let sync handle the new one,
             // or we could manually trigger a folder re-sync.
             fileDao.deleteByPath(oldPath)
+            fileDao.addDirtyDirectory(FileDirtyDirectory(oldPath.substringBeforeLast('/').ifEmpty { "/" }, false))
             // Note: The new file will be picked up by the next incremental sync of its parent.
         }
         return success

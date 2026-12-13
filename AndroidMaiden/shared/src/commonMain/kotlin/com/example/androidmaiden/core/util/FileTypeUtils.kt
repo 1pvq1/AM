@@ -11,28 +11,40 @@ object FileTypeUtils {
     /**
      * Determines the general category (e.g., "Images", "Videos") based on the file extension.
      */
-    fun getExtensionType(fileName: String): String {
-        val ext = fileName.substringAfterLast('.', "").lowercase()
-        return when (ext) {
-            // Images
-            "jpg", "jpeg", "png", "webp", "gif", "bmp", "heic" -> "Images"
+    fun getExtensionType(fileName: String): String =
+        categoryByExtension[fileName.substringAfterLast('.', "").lowercase()] ?: "Other"
 
-            // Videos
-            "mp4", "mkv", "mov", "avi", "wmv", "webm" -> "Videos"
+    internal val categoryExtensions = mapOf(
+        "Images" to setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "heic"),
+        "Videos" to setOf("mp4", "mkv", "mov", "avi", "wmv", "webm"),
+        "Audio" to setOf("mp3", "wav", "flac", "aac", "m4a", "ogg", "amr", "3gp"),
+        "Documents" to setOf("pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "md", "json", "xml", "html", "csv"),
+        "APKs" to setOf("apk", "aab", "apks", "xapk"),
+        "Archives" to setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz", "iso", "img"),
+    )
+    val categories: Set<String> = categoryExtensions.keys + "Other"
+    private val categoryByExtension = categoryExtensions.flatMap { (category, extensions) ->
+        extensions.map { it to category }
+    }.toMap()
 
-            // Audio
-            "mp3", "wav", "flac", "aac", "m4a", "ogg", "amr", "3gp" -> "Audio"
+    fun subcategory(category: String, file: FileItem): String = when (category) {
+        "Audio" -> getAudioSubcategory(file).id
+        "Documents" -> getDocumentSubcategory(file).id
+        "Archives" -> getArchiveSubcategory(file).id
+        "APKs" -> getApkSubcategory(file).id
+        "Images" -> getImageSubcategory(file).id
+        "Videos" -> getVideoSubcategory(file).id
+        else -> ""
+    }
 
-            // Documents
-            "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "md", "json", "xml", "html", "csv" -> "Documents"
-
-            // Application packages
-            "apk", "aab", "apks", "xapk" -> "APKs"
-
-            // Archives
-            "zip", "rar", "7z", "tar", "gz", "bz2", "xz", "iso", "img" -> "Archives"
-            else -> "Other"
-        }
+    fun subcategories(category: String): List<FileSubcategory> = when (category) {
+        "Audio" -> AudioSubcategory.entries
+        "Documents" -> DocumentSubcategory.entries
+        "Archives" -> ArchiveSubcategory.entries
+        "APKs" -> ApkSubcategory.entries
+        "Images" -> ImageSubcategory.entries
+        "Videos" -> VideoSubcategory.entries
+        else -> emptyList()
     }
 
     /**

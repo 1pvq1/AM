@@ -10,10 +10,8 @@ import kotlinx.coroutines.flow.StateFlow
 data class AdvancedLlmSettingsUiState(
     val localLlmAddress: String = "http://127.0.0.1:1234",
     val localLlmStatus: String = "",
-    val isCheckingLocalLlm: Boolean = false,
     val localApiKey: String = "",
-    val localHelpLink: String = "https://lmstudio.ai/docs",
-    val localHelpText: String = "",
+    val modelRefreshFailed: Boolean = false,
     
     // Online Providers
     val geminiApiKey: String = "",
@@ -23,13 +21,16 @@ data class AdvancedLlmSettingsUiState(
     
     // General Network Check
     val onlineCheckUrl: String = "https://www.google.com",
-    val onlineCheckStatus: String = "",
-    val isCheckingOnline: Boolean = false,
+    val probes: Map<NetworkProbe, ProbeState> = emptyMap(),
 
     // Model Management
     val discoveredModels: List<com.example.androidmaiden.data.network.ModelConfig> = emptyList(),
     val isFetchingModels: Boolean = false
-)
+) {
+    fun probe(target: NetworkProbe) = probes[target] ?: ProbeState.Idle
+    val isCheckingLocalLlm get() = probe(NetworkProbe.LOCAL) == ProbeState.Checking
+    val isCheckingOnline get() = probes.any { (target, state) -> target != NetworkProbe.LOCAL && state == ProbeState.Checking }
+}
 
 @Composable
 expect fun rememberAdvancedLlmSettingsViewModel(): AdvancedLlmSettingsViewModel
@@ -52,6 +53,7 @@ expect class AdvancedLlmSettingsViewModel(
 
     fun onOnlineCheckUrlChange(url: String)
     fun checkOnlineConnection()
+    fun checkPreset(target: NetworkProbe?)
 
     fun fetchAvailableModels()
     fun toggleModelEnabled(modelId: String)

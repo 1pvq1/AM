@@ -11,6 +11,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.core.os.LocaleListCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.lifecycleScope
+import com.example.androidmaiden.data.repository.SettingsRepository
+import com.example.androidmaiden.presentation.ui.screens.settings.appearance.ImmersiveDisplay
+import com.example.androidmaiden.presentation.ui.screens.settings.appearance.LocalImmersiveDisplay
+import kotlinx.coroutines.launch
+import org.koin.core.context.GlobalContext
 import com.example.androidmaiden.presentation.ui.screens.settings.Language
 import com.example.androidmaiden.presentation.ui.screens.settings.general.AppLanguageSelection
 import com.example.androidmaiden.presentation.ui.screens.settings.general.LocalAppLanguageSelection
@@ -23,6 +32,9 @@ class MainActivity : AppCompatActivity() {
     private var openTaskId by mutableStateOf<Long?>(null)
     private var language by mutableStateOf(Language.FOLLOW_SYSTEM)
 
+    private val settings by lazy { GlobalContext.get().get<SettingsRepository>() }
+    private var immersiveEnabled by mutableStateOf(false)
+
     /** Creates the app content and reads any notification launch request. */
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -32,9 +44,18 @@ class MainActivity : AppCompatActivity() {
         /* Koin is initialized by MaidenApplication before Compose resolves ViewModels. */
         readTaskRequest(intent)
         refreshLanguageSelection()
+        lifecycleScope.launch {
+            settings.immersiveDisplay.collect { enabled ->
+                immersiveEnabled = enabled
+                applySystemBars()
+            }
+        }
         setContent {
             CompositionLocalProvider(
-                LocalAppLanguageSelection provides AppLanguageSelection(language, ::setAppLanguage)
+                LocalAppLanguageSelection provides AppLanguageSelection(language, ::setAppLanguage),
+                LocalImmersiveDisplay provides ImmersiveDisplay(immersiveEnabled) { enabled ->
+                    lifecycleScope.launch { settings.saveImmersiveDisplay(enabled) }
+                }
             ) {
                 App(taskToOpen = openTaskId, onTaskOpened = {
                     openTaskId = null
@@ -47,6 +68,23 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshLanguageSelection()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applySystemBars()
+    }
+
+    private fun applySystemBars() {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        val bars = WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.navigationBars()
+        if (immersiveEnabled) {
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(bars)
+        } else {
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+            controller.show(bars)
+        }
     }
 
     private fun setAppLanguage(selection: Language) {

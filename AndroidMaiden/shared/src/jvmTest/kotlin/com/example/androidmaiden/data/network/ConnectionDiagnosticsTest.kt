@@ -61,11 +61,24 @@ class ConnectionDiagnosticsTest {
             "CLEARTEXT communication blocked" to FailureKind.CLEARTEXT_BLOCKED,
             "Connection refused" to FailureKind.CONNECTION_REFUSED,
             "Network unavailable" to FailureKind.OTHER,
+            "UnknownHostException" to FailureKind.DNS,
+            "TLS handshake" to FailureKind.TLS,
+            "Request timed out" to FailureKind.TIMEOUT,
         )
         for ((message, kind) in cases) {
             HttpClient(MockEngine { throw IllegalStateException(message) }).use { client ->
                 val result = NetworkManager(client, unchangedHost).checkLocal("http://localhost:1234", "")
                 assertEquals(ConnectionCheckResult.Failure(kind, message), result)
+            }
+        }
+    }
+
+    @Test
+    fun invalidAddressesNeverReachTheClient() = runTest {
+        HttpClient(MockEngine { error("Unexpected request") }).use { client ->
+            val diagnostics = NetworkManager(client, unchangedHost)
+            for (url in listOf("", "missing.scheme", "https://", "ftp://example.test", "https://name:key@example.test")) {
+                assertEquals(FailureKind.INVALID_URL, (diagnostics.checkOnline(url) as ConnectionCheckResult.Failure).kind)
             }
         }
     }

@@ -6,16 +6,23 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+
+internal val LocalSettingsHeaderProvided = compositionLocalOf { false }
 
 /**
  * A container for grouping related settings together with a title.
  */
 @Composable
 fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+    if (LocalSettingsHeaderProvided.current) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), content = content)
+        return
+    }
     Column(modifier = Modifier.padding(horizontal = 16.dp)) {
         Text(
             text = title,

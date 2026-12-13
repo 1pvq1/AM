@@ -34,14 +34,17 @@ data class FileTrayEntry(
     val size: Long,
     val stamp: String,
     val addedAt: Long,
-    val issue: String?
+    val issue: String?,
+    val stagingOperationId: String? = null
 )
 
 @Entity(tableName = "file_operations")
 data class FileOperation(
     @PrimaryKey val id: String,
     val kind: String,
-    val startedAt: Long
+    val startedAt: Long,
+    val ruleId: String? = null,
+    val ruleName: String? = null
 )
 
 @Entity(

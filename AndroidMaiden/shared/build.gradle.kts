@@ -37,6 +37,7 @@ kotlin {
     
     sourceSets {
         commonMain.dependencies {
+            api("com.squareup.okio:okio:3.9.1")
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.kotlinx.datetime)
             implementation(libs.kotlinx.serialization.json)
@@ -65,10 +66,10 @@ kotlin {
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
+            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:${libs.versions.kotlinx.coroutines.get()}")
         }
         jvmTest.dependencies {
             implementation(libs.ktor.client.mock)
-            implementation("org.jetbrains.kotlinx:kotlinx-coroutines-test-jvm:${libs.versions.kotlinx.coroutines.get()}")
         }
     }
 }
@@ -116,5 +117,27 @@ android {
     }
     defaultConfig {
         minSdk = libs.versions.android.minSdk.get().toInt()
+    }
+}
+
+// Opt-in development harness. Audio and reports remain on the developer's machine.
+val voiceFile = providers.gradleProperty("voiceFile")
+val voiceLocale = providers.gradleProperty("voiceLocale")
+val voiceHelper = providers.gradleProperty("voiceHelper")
+tasks.named<Test>("jvmTest") {
+    voiceFile.orNull?.let {
+        val input = rootProject.file(it)
+        inputs.file(input)
+        systemProperty("maiden.voice.file", input.absolutePath)
+        systemProperty("maiden.voice.locale", voiceLocale.orElse("").get())
+        voiceHelper.orNull?.let { helper -> systemProperty("maiden.speech.helper", rootProject.file(helper).absolutePath) }
+        providers.gradleProperty("voiceModel").orNull?.let { path ->
+            val model = rootProject.file(path)
+            systemProperty("maiden.voice.model", model.absolutePath)
+            systemProperty("maiden.voice.model.modified", model.lastModified())
+            for (option in listOf("voiceStartSeconds", "voiceMaxSeconds", "voiceTranslationLocale")) {
+                providers.gradleProperty(option).orNull?.let { value -> systemProperty("maiden.$option", value) }
+            }
+        }
     }
 }

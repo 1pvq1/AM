@@ -10,6 +10,11 @@ import com.example.androidmaiden.domain.service.ConnectionDiagnostics
 import com.example.androidmaiden.domain.service.LlmService
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
+import kotlin.time.TimeSource
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.encodeToString
 
@@ -22,12 +27,20 @@ class NetworkLlmSettingsViewModel(
     private val _uiState = MutableStateFlow(AdvancedLlmSettingsUiState())
     val uiState = _uiState.asStateFlow()
 
+    private val checks = mutableMapOf<NetworkProbe, Job>()
+    private var refresh: Job? = null
     private val json = Json { ignoreUnknownKeys = true }
 
     init {
         // Collect all settings from repository
-        settingsRepository.localLlmAddress.onEach { v -> _uiState.update { it.copy(localLlmAddress = v) } }.launchIn(viewModelScope)
-        settingsRepository.localApiKey.onEach { v -> _uiState.update { it.copy(localApiKey = v) } }.launchIn(viewModelScope)
+        combine(settingsRepository.localLlmAddress, settingsRepository.localApiKey) { address, key ->
+            address to key
+        }.distinctUntilChanged().onEach { (address, key) ->
+            checks.remove(NetworkProbe.LOCAL)?.cancel()
+            refresh?.cancel()
+            _uiState.update { it.copy(localLlmAddress = address, localApiKey = key,
+                localLlmStatus = "", modelRefreshFailed = false, probes = it.probes - NetworkProbe.LOCAL) }
+        }.launchIn(viewModelScope)
         settingsRepository.geminiApiKey.onEach { v -> _uiState.update { it.copy(geminiApiKey = v) } }.launchIn(viewModelScope)
         settingsRepository.openaiApiKey.onEach { v -> _uiState.update { it.copy(openaiApiKey = v) } }.launchIn(viewModelScope)
         settingsRepository.customProviderUrl.onEach { v -> _uiState.update { it.copy(customProviderUrl = v) } }.launchIn(viewModelScope)
@@ -46,49 +59,74 @@ class NetworkLlmSettingsViewModel(
         }
     }
 
-    fun checkLocalLlmConnection() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isCheckingLocalLlm = true, localLlmStatus = "", localHelpText = "") }
-            try {
-                val (address, key) = _uiState.value.let { it.localLlmAddress to it.localApiKey }
-                when (val result = diagnostics.checkLocal(address, key)) {
-                    is ConnectionCheckResult.Response -> {
-                        _uiState.update { it.copy(localLlmStatus = "Successfully connected. Status: ${result.status}") }
-                        fetchAvailableModels()
+    fun checkLocalLlmConnection() = startCheck(NetworkProbe.LOCAL)
+
+    fun checkOnlineConnection() = startCheck(NetworkProbe.CUSTOM)
+
+    /** Test All only includes public presets. Local credentials stay on the local check. */
+    fun checkPreset(target: NetworkProbe?) {
+        NetworkProbe.presets.filter { target == null || it == target }.forEach(::startCheck)
+    }
+
+    private fun startCheck(target: NetworkProbe) {
+        if (checks[target]?.isActive == true) return
+        val snapshot = uiState.value
+        val local = target == NetworkProbe.LOCAL
+        _uiState.update { it.copy(probes = it.probes + (target to ProbeState.Checking),
+            localLlmStatus = if (local) "" else it.localLlmStatus,
+            modelRefreshFailed = if (local) false else it.modelRefreshFailed) }
+        checks[target] = viewModelScope.launch {
+            val start = TimeSource.Monotonic.markNow()
+            val result = try {
+                withTimeoutOrNull(10_000L) {
+                    when (target) {
+                        NetworkProbe.LOCAL -> diagnostics.checkLocal(snapshot.localLlmAddress, snapshot.localApiKey)
+                        NetworkProbe.CUSTOM -> diagnostics.checkOnline(snapshot.onlineCheckUrl)
+                        else -> diagnostics.checkOnline("https://${target.host}/")
                     }
-                    is ConnectionCheckResult.Failure -> {
-                        val (status, help) = when (result.kind) {
-                            FailureKind.CLEARTEXT_BLOCKED ->
-                                "Security Policy Blocked" to "Android blocks cleartext (HTTP) by default for security. Ensure your local server is using HTTPS or check our guide for local networking."
-                            FailureKind.CONNECTION_REFUSED ->
-                                "Connection Refused" to "Ensure LM Studio is running and 'Server' is active. Also check that your computer's firewall isn't blocking incoming connections on this port."
-                            FailureKind.OTHER ->
-                                "Connection Failed" to (result.detail ?: "Unknown error occurred while connecting.")
-                        }
-                        _uiState.update { it.copy(localLlmStatus = status, localHelpText = help) }
-                    }
-                }
-            } finally {
-                _uiState.update { it.copy(isCheckingLocalLlm = false) }
+                } ?: ConnectionCheckResult.Failure(FailureKind.TIMEOUT, null)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                ConnectionCheckResult.Failure(FailureKind.OTHER, null)
+            }
+            ensureActive()
+            val millis = start.elapsedNow().inWholeMilliseconds
+            val state = when (result) {
+                is ConnectionCheckResult.Response -> result.status.substringBefore(' ').toIntOrNull()
+                    ?.let { ProbeState.Http(it, millis) } ?: ProbeState.Failed(FailureKind.OTHER, millis)
+                is ConnectionCheckResult.Failure -> ProbeState.Failed(result.kind, millis)
+            }
+            _uiState.update { it.copy(probes = it.probes + (target to state)) }
+            if (local) {
+                val success = state is ProbeState.Http && state.success
+                _uiState.update { it.copy(localLlmStatus = (result as? ConnectionCheckResult.Response)?.status.orEmpty()) }
+                if (success) fetchAvailableModels()
             }
         }
     }
 
     fun fetchAvailableModels() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isFetchingModels = true) }
-            val providerId = settingsRepository.selectedProviderId.first()
-            val rawModels = llmService.getAvailableModels()
-            val currentConfigs = _uiState.value.discoveredModels.toMutableList()
-
-            // Merge new models with existing configurations
-            val updatedConfigs = rawModels.mapIndexed { index, modelId ->
-                currentConfigs.find { it.id == modelId && it.providerId == providerId }
-                    ?: ModelConfig(id = modelId, providerId = providerId, order = index)
+        if (refresh?.isActive == true) return
+        refresh = viewModelScope.launch {
+            _uiState.update { it.copy(isFetchingModels = true, modelRefreshFailed = false) }
+            try {
+                val providerId = settingsRepository.selectedProviderId.first()
+                val rawModels = llmService.getAvailableModels()
+                ensureActive()
+                val current = uiState.value.discoveredModels
+                val updated = rawModels.mapIndexed { index, id ->
+                    current.find { it.id == id && it.providerId == providerId }
+                        ?: ModelConfig(id = id, providerId = providerId, order = index)
+                }
+                saveModelConfigs(updated)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _uiState.update { it.copy(modelRefreshFailed = true) }
+            } finally {
+                _uiState.update { it.copy(isFetchingModels = false) }
             }
-
-            saveModelConfigs(updatedConfigs)
-            _uiState.update { it.copy(isFetchingModels = false) }
         }
     }
 
@@ -118,6 +156,7 @@ class NetworkLlmSettingsViewModel(
     private suspend fun saveModelConfigs(configs: List<ModelConfig>) {
         val jsonString = json.encodeToString(configs)
         settingsRepository.saveModelConfigsJson(jsonString)
+        _uiState.update { it.copy(discoveredModels = configs) }
     }
 
     fun onGeminiApiKeyChange(key: String) {
@@ -137,21 +176,8 @@ class NetworkLlmSettingsViewModel(
     }
 
     fun onOnlineCheckUrlChange(url: String) {
-        _uiState.update { it.copy(onlineCheckUrl = url) }
-    }
-
-    fun checkOnlineConnection() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isCheckingOnline = true, onlineCheckStatus = "") }
-            try {
-                val status = when (val result = diagnostics.checkOnline(_uiState.value.onlineCheckUrl)) {
-                    is ConnectionCheckResult.Response -> "Online Connection OK. Status: ${result.status}"
-                    is ConnectionCheckResult.Failure -> "Online Connection Failed: ${result.detail}"
-                }
-                _uiState.update { it.copy(onlineCheckStatus = status) }
-            } finally {
-                _uiState.update { it.copy(isCheckingOnline = false) }
-            }
-        }
+        if (url == uiState.value.onlineCheckUrl) return
+        checks.remove(NetworkProbe.CUSTOM)?.cancel()
+        _uiState.update { it.copy(onlineCheckUrl = url, probes = it.probes - NetworkProbe.CUSTOM) }
     }
 }

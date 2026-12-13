@@ -1,5 +1,15 @@
 package com.example.androidmaiden.presentation.ui.screens.settings
 
+import com.example.androidmaiden.domain.model.ChatViewMode
+import com.example.androidmaiden.domain.service.TodoReminderDelivery
+import com.example.androidmaiden.presentation.ui.screens.settings.general.LocalAppLanguageSelection
+import com.example.androidmaiden.presentation.ui.screens.settings.general.nativeName
+import com.example.androidmaiden.presentation.ui.theme.isDynamicColorSupported
+import com.example.androidmaiden.presentation.ui.screens.settings.appearance.displayName
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.androidmaiden.presentation.ui.screens.settings.general.NotificationsSettingsGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
@@ -7,6 +17,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.presentation.ui.adaptive.LocalWindowSizeClass
+import com.example.androidmaiden.presentation.ui.adaptive.WindowSizeCategory
 import com.example.androidmaiden.domain.model.AppThemeType
 import com.example.androidmaiden.domain.model.ButtonDisplayStyle
 import com.example.androidmaiden.domain.model.ThemeMode
@@ -74,7 +85,10 @@ fun SettingsScreen(
 
     val networkUiState by advancedLlmViewModel.uiState.collectAsState()
     
-    var selectedSection by rememberSaveable { mutableStateOf(SettingsSection.APPEARANCE) }
+    var selectedSection by rememberSaveable { mutableStateOf<SettingsSection?>(null) }
+    val delivery by settingsViewModel.reminderDelivery.collectAsStateWithLifecycle()
+    val model by settingsViewModel.selectedModel.collectAsStateWithLifecycle()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { settingsViewModel.refreshReminderDelivery() }
     
     val windowSizeClass = LocalWindowSizeClass.current
 
@@ -99,13 +113,48 @@ fun SettingsScreen(
         networkUiState = networkUiState,
         onOnlineCheckUrlChange = advancedLlmViewModel::onOnlineCheckUrlChange,
         checkOnlineConnection = advancedLlmViewModel::checkOnlineConnection,
+        checkPreset = advancedLlmViewModel::checkPreset,
         checkLocalLlmConnection = advancedLlmViewModel::checkLocalLlmConnection,
         onNavigateToAdvancedLlmSettings = onNavigateToAdvancedLlmSettings,
         onNavigateToControlAppearance = onNavigateToControlAppearance,
+        summary = { section ->
+            when (section) {
+                SettingsSection.APPEARANCE -> {
+                    val mode = stringResource(when (themeMode) {
+                        ThemeMode.SYSTEM -> "settings_appearance_theme_system"
+                        ThemeMode.LIGHT -> "settings_appearance_theme_light"
+                        ThemeMode.DARK -> "settings_appearance_theme_dark"
+                    })
+                    val palette = if (useDynamicColor && isDynamicColorSupported) {
+                        stringResource("settings_appearance_dynamic_color")
+                    } else themeType.displayName()
+                    "$mode · $palette"
+                }
+                SettingsSection.LANGUAGE -> {
+                    val language = LocalAppLanguageSelection.current?.language ?: Language.FOLLOW_SYSTEM
+                    language.nativeName ?: language.getDisplayName()
+                }
+                SettingsSection.CHAT -> stringResource(if (chatDisplay.viewMode == ChatViewMode.REGULAR) "chat_regular_view" else "chat_virtual_view")
+                SettingsSection.NETWORK -> stringResource(if (networkUiState.isCheckingOnline || networkUiState.isCheckingLocalLlm)
+                    "settings_busy" else "settings_network_check_connectivity_button")
+                SettingsSection.LLM -> model?.takeIf { it.isNotBlank() } ?: stringResource("settings_llm_default_model")
+                SettingsSection.NOTIFICATIONS -> stringResource(when (delivery) {
+                    TodoReminderDelivery.AVAILABLE -> "settings_on"
+                    TodoReminderDelivery.BLOCKED -> "settings_off"
+                    TodoReminderDelivery.UNSUPPORTED -> "settings_unavailable"
+                })
+                SettingsSection.DEVELOPER -> stringResource(if (chatDeveloperMode) "settings_on" else "settings_off")
+                SettingsSection.ABOUT -> stringResource("settings_about_app_version")
+            }
+        },
         chatDisplayContent = {
             val selectedSpeechEngine by settingsViewModel.chatSpeechEngine.collectAsState()
             ChatPersonalizationSettingsGroup(
+                voice = settingsViewModel.voicePreferences.collectAsState().value,
+                recognitionEngines = settingsViewModel.recognitionEngines(),
+                changeVoice = settingsViewModel::setVoicePreferences,
                 speechEngine = selectedSpeechEngine,
+                playSample = settingsViewModel::playSpeechSample,
                 speechEngines = settingsViewModel.availableSpeechEngines(),
                 onSpeechEngineChange = settingsViewModel::setChatSpeechEngine,
                 settings = chatDisplay,
@@ -114,6 +163,9 @@ fun SettingsScreen(
                 onBackgroundChange = settingsViewModel::setChatBackground,
                 onRichMarkdownChange = settingsViewModel::setUseMatureMarkdown
             )
+        },
+        notificationContent = {
+            NotificationsSettingsGroup(delivery, settingsViewModel::manageReminders)
         },
         developerContent = {
             ChatDeveloperSettingsGroup(
@@ -128,7 +180,7 @@ fun SettingsScreen(
 @Composable
 fun SettingsScreenPreview() {
     SettingsContent(
-        isWide = true,
+        widthCategory = WindowSizeCategory.Expanded,
         selectedSection = SettingsSection.APPEARANCE,
         onSectionSelect = { },
         themeMode = ThemeMode.SYSTEM,

@@ -22,6 +22,14 @@ graph TD
     UI --> Virtual
 ```
 
+## Shared composer
+
+Regular and Virtual use the same draft, voice session and attachment tray. Dictation inserts text at the selection. Recording produces an attachment. Both wait for Send. Starting playback releases the microphone first. See [voice checks](../../qa/VoiceInput_QA.md).
+
+Each revision points to an ordered attachment set. Edits and regenerations preserve the files. The selected path determines which files go to inference. Starting a new context excludes earlier media. Changing models can disable Send while keeping files available. A configured network provider receives prepared files and included history on explicit submission.
+
+Open a thumbnail to inspect an image, select a text excerpt or choose an audio action. **Ask about audio** prepares a question for review. **Send** submits it. See [limits and platform support](../../qa/LocalVoiceMultimodal.md).
+
 ## 🎨 UI Design & Modes
 
 The interface supports two distinct interaction styles to cater to different user preferences:

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key>
+    <string>com.example.androidmaiden.speech-input</string>
+    <key>CFBundleName</key>
+    <string>AndroidMaiden Speech Input</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Dictate text into the chat composer.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>Transcribe audio on this Mac.</string>
+</dict>
+</plist>

@@ -37,22 +37,71 @@ class CharacterInteractionViewModel(
     private val localInference: LocalInferenceControls? = null,
     profiles: LocalModelProfiles? = null,
     catalog: CharacterActionCatalog = CharacterActionCatalog { null },
-    speechEngine: SpeechEngine? = null
+    speechEngine: SpeechEngine? = null,
+    private val sttEngine: SttEngine? = null
 ) : BaseViewModel() {
     
     internal val readAloud = ReplyReadAloud(viewModelScope, speechEngine)
+    internal val voicePreferences = settingsRepository.voicePreferences
+        .stateIn(viewModelScope, SharingStarted.Eagerly, VoicePreferences())
+    internal val voice = VoiceSession(viewModelScope, sttEngine, TtsCoordinator(readAloud::stopAndAwait), ::insertDictation) {
+        importFiles(currentSessionId, listOf(it))
+    }
+    private var speechHandoff: Job? = null
     private val speechEngineId = settingsRepository.chatSpeechEngine
         .stateIn(viewModelScope, SharingStarted.Eagerly, SYSTEM_SPEECH_ENGINE)
 
     init {
-        speechEngineId.drop(1).onEach { readAloud.stop() }.launchIn(viewModelScope)
+        speechEngineId.drop(1).onEach {
+            speechHandoff?.cancel()
+            readAloud.stop()
+        }.launchIn(viewModelScope)
+        readAloud.state.onEach { reading ->
+            voice.playbackChanged(playing = reading?.phase == SpeechPhase.PLAYING,
+                paused = reading?.phase == SpeechPhase.PAUSED)
+        }.launchIn(viewModelScope)
     }
 
     internal fun readReply(message: ChatMessage) {
         if (message.sender != Sender.CHARACTER || message.status == ReplyStatus.GENERATING ||
             message.message.isBlank() || isSending) return
-        readAloud.toggle(SpokenReply(currentSessionId, message.id), message.message,
-            displaySettings.value.richMarkdown, speechEngineId.value)
+        val reply = SpokenReply(currentSessionId, message.id)
+        speechHandoff?.cancel()
+        speechHandoff = viewModelScope.launch {
+            voice.yieldToPlayback()
+            if (currentSessionId == reply.sessionId && !isSending) {
+                readAloud.toggle(reply, message.message, displaySettings.value.richMarkdown, speechEngineId.value)
+            }
+        }
+    }
+
+    internal fun supportsDictation() = sttEngine?.supports(SttAudioSource.MicrophoneStream) == true
+
+    internal fun recordAttachment() {
+        if (isSending || editMessage != null || attachmentProgress != null || !voice.canRecord) return
+        speechHandoff?.cancel()
+        voice.start(SttAudioSource.MicrophoneStream, SttOptions(recording = true))
+    }
+
+    internal fun startDictation(sessionId: String) {
+        if (sessionId != currentSessionId || isSending || editMessage != null) return
+        speechHandoff?.cancel()
+        val preferences = voicePreferences.value
+        if (preferences.engine == "off") return
+        voice.start(SttAudioSource.MicrophoneStream, SttOptions(preferences.language.ifBlank { null }))
+    }
+
+    internal fun endVoice() {
+        speechHandoff?.cancel()
+        voice.interrupt()
+        voice.discard()
+        readAloud.stop()
+    }
+
+    internal fun insertDictation(transcript: String) {
+        val draft = _composer.value
+        val insertion = spliceDictation(draft.text, draft.selectionStart, draft.selectionEnd, transcript)
+        updateDraft(insertion.text, insertion.cursor, insertion.cursor)
     }
 
     val animation = AnimationDirector(viewModelScope)
@@ -127,6 +176,7 @@ class CharacterInteractionViewModel(
     val timeline = _timeline.asStateFlow()
     private val _liveReply = MutableStateFlow<LiveChatReply?>(null)
     val liveReply = _liveReply.asStateFlow()
+    internal val encoderStatus get() = localInference?.status
     private val _metrics = MutableStateFlow(ChatTurnMetrics())
     val metrics = _metrics.asStateFlow()
 
@@ -175,7 +225,7 @@ class CharacterInteractionViewModel(
     val capabilities = snapshotFlow { selectedProvider?.id to selectedModel }
         .flatMapLatest { (provider, model) -> flow {
             emit(LlmModelCapabilities())
-            if (provider == "local" && model != null) emit(llmService?.modelCapabilities(model) ?: LlmModelCapabilities())
+            if (provider != null && model != null) emit(llmService?.modelCapabilities(model) ?: LlmModelCapabilities())
         } }.stateIn(viewModelScope, SharingStarted.Eagerly, LlmModelCapabilities())
 
     var showModelPicker by mutableStateOf(false)
@@ -306,6 +356,7 @@ class CharacterInteractionViewModel(
      * Selects a new model and saves the preference.
      */
     fun onModelSelect(model: String) {
+        cancelIntake()
         viewModelScope.launch {
             if (selectedProvider?.type == LlmProviderType.ON_DEVICE) {
                 localModelRepository?.setActiveModel(model)
@@ -325,6 +376,7 @@ class CharacterInteractionViewModel(
      * Selects a new LLM provider and saves the preference.
      */
     fun onProviderSelect(provider: LlmProvider) {
+        cancelIntake()
         if (!supportsProvider(provider)) return
         viewModelScope.launch {
             generationError = null
@@ -362,7 +414,9 @@ class CharacterInteractionViewModel(
 
     private fun setSession(id: String) {
         if (id == currentSessionId) return
-        readAloud.stop()
+        endVoice()
+        cancelIntake()
+        importFailures = emptyList()
         currentSessionId = id
         editMessage = null
         _timeline.value = emptyList()
@@ -383,8 +437,9 @@ class CharacterInteractionViewModel(
 
     fun deleteSession(session: ChatSession) {
         if (currentSessionId == session.id) {
+            cancelIntake()
             stopMessage()
-            readAloud.stop()
+            endVoice()
         }
         runChatCommand {
             draftLock.withLock {
@@ -492,6 +547,8 @@ class CharacterInteractionViewModel(
 
     fun beginEdit(message: ChatMessage) {
         if (isSending || message.sender != Sender.USER) return
+        endVoice()
+        cancelIntake()
         editMessage = message
         _editText.value = message.message
     }
@@ -510,7 +567,7 @@ class CharacterInteractionViewModel(
     fun chooseVersion(messageId: Long) {
         if (isSending) return
         val current = currentSessionId
-        readAloud.stop()
+        endVoice()
         cancelEdit()
         _metrics.value = ChatTurnMetrics()
         runChatCommand { chatRepository.chooseVersion(current, messageId) }
@@ -533,7 +590,7 @@ class CharacterInteractionViewModel(
 
     private fun applyChatViewMode(mode: ChatViewMode) {
         if (mode == viewMode) return
-        readAloud.stop()
+        endVoice()
         if (mode != ChatViewMode.VIRTUAL) closeVirtualScene()
         viewMode = mode
     }
@@ -601,28 +658,161 @@ class CharacterInteractionViewModel(
         }
     }
 
-    fun attachImage(sessionId: String, image: ChatImage) {
-        if (sessionId != currentSessionId || !capabilities.value.supportsImages) return
-        runChatCommand {
-            draftLock.withLock {
-                if (sessionId != currentSessionId) return@withLock
-                val previous = _composer.value
-                val saved = chatRepository.saveDraft(previous.copy(revision = newChatId()), image)
-                if (sessionId != currentSessionId) return@withLock
-                val newest = _composer.value
-                if (newest.revision == previous.revision) {
-                    pendingDrafts.remove(sessionId)
-                    _composer.value = saved
+    private var intake by mutableStateOf<Job?>(null)
+    internal var attachmentProgress by mutableStateOf<String?>(null)
+        private set
+    internal var importFailures by mutableStateOf<List<Pair<AttachmentInput, String>>>(emptyList())
+        private set
+    internal var preparationMillis by mutableStateOf<Long?>(null)
+        private set
+    private val refreshAttachments = MutableStateFlow(0)
+    internal val attachments = combine(
+        composer.map { it.sessionId to it.attachmentId }.distinctUntilChanged(), refreshAttachments
+    ) { key, revision -> key to revision }.mapLatest { (key, _) ->
+        val start = TimeSource.Monotonic.markNow()
+        val items = chatRepository.members(key.first, key.second).map { member ->
+            try {
+                checkNotNull(chatRepository.files).prepare(member)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                PreparedAttachment(member, null, "", problem = failure.message ?: "Could not open file.")
+            }
+        }
+        preparationMillis = start.elapsedNow().inWholeMilliseconds
+        key to items
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, (currentSessionId to null) to emptyList())
+
+    internal fun retryPreparation() { refreshAttachments.value++ }
+
+    internal fun dismissFailure(file: AttachmentInput) {
+        importFailures = importFailures.filterNot { it.first === file }
+    }
+
+    internal fun cancelIntake() {
+        intake?.cancel()
+    }
+
+    internal fun importFiles(session: String, inputs: List<AttachmentInput>) {
+        if (session != currentSessionId || editMessage != null || isSending || intake?.isActive == true) return
+        attachmentProgress = "Importing…"
+        intake = viewModelScope.launch {
+            try {
+                initialized.await()
+                for ((index, input) in inputs.withIndex()) {
+                    ensureActive()
+                    if (session != currentSessionId) break
+                    attachmentProgress = "Importing ${index + 1}/${inputs.size} · ${input.name}"
+                    try {
+                        val current = chatRepository.members(session, composer.value.attachmentId)
+                        require(current.size < 8) { "Up to eight files per draft." }
+                        val item = checkNotNull(chatRepository.files).import(input)
+                        updateMembers(session) { list ->
+                            require(list.none { it.name == item.name && it.size == item.size &&
+                                chatRepository.files?.sameContents(it, item) == true }) { "Already attached." }
+                            list + item
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (failure: Exception) {
+                        importFailures = importFailures + (input to (failure.message ?: "Import failed"))
+                    }
+                }
+            } finally {
+                attachmentProgress = null
+            }
+        }
+    }
+
+    private suspend fun updateMembers(session: String, transform: suspend (List<AttachmentMember>) -> List<AttachmentMember>) {
+        draftLock.withLock {
+            if (currentSessionId != session) return
+            val previous = composer.value
+            val members = transform(chatRepository.members(session, previous.attachmentId))
+            currentCoroutineContext().ensureActive()
+            withContext(NonCancellable) {
+                val saved = chatRepository.replaceMembers(previous.copy(revision = newChatId()), members)
+                if (session == currentSessionId) {
+                    val latest = composer.value
+                    if (latest.revision == previous.revision) {
+                        pendingDrafts.remove(session)
+                        _composer.value = saved
+                    } else queueDraft(latest.copy(attachmentId = saved.attachmentId, revision = newChatId()))
                 } else {
-                    queueDraft(newest.copy(attachmentId = saved.attachmentId, revision = newChatId()))
+                    pendingDrafts[session]?.let {
+                        pendingDrafts[session] = it.copy(attachmentId = saved.attachmentId, revision = newChatId())
+                    }
                 }
             }
         }
     }
 
-    fun removeImage() = queueDraft(_composer.value.copy(attachmentId = null, revision = newChatId()))
+    internal fun removeFile(member: AttachmentMember) {
+        val session = currentSessionId
+        runChatCommand { updateMembers(session) { list -> list.filterNot { it.key == member.key } } }
+    }
+
+    internal fun extractAudio(item: PreparedAttachment, translate: Boolean) {
+        val service = llmService ?: return
+        val session = currentSessionId
+        val provider = selectedProvider?.id ?: return
+        val model = selectedModel ?: return
+        if (provider !in listOf("on_device", "local_file") || capabilities.value.inputs.audio == 0 ||
+            intake?.isActive == true || isSending) return
+        endVoice()
+        val target = voicePreferences.value.translation
+        attachmentProgress = "Preparing audio…"
+        intake = viewModelScope.launch {
+            val output = StringBuilder()
+            try {
+                checkNotNull(chatRepository.files).windows(item.member).collect { window ->
+                    val second = window.startMillis / 1000
+                    val timestamp = "${second / 60}:${(second % 60).toString().padStart(2, '0')}"
+                    attachmentProgress = "$timestamp / ${item.details}"
+                    val instruction = if (translate) "Translate the audible words to $target" else "Transcribe the audible words verbatim"
+                    val request = LlmTurnRequest(
+                        "$instruction. Return only those words. If nothing is intelligible return [silence].",
+                        emptyList(), providerId = provider, modelId = model,
+                        parts = listOf(ChatContentPart.Audio(window.wave)))
+                    val chunk = StringBuilder()
+                    var complete = false
+                    service.streamTurn(request).collect { event ->
+                        when (event) {
+                            is LlmTurnEvent.TextDelta -> chunk.append(event.text)
+                            is LlmTurnEvent.Failed -> error(event.message)
+                            is LlmTurnEvent.Finished -> complete = true
+                            else -> Unit
+                        }
+                    }
+                    check(complete) { "Interrupted audio processing." }
+                    val words = trimAudioOverlap(output.toString(), chunk.toString())
+                    if (words.isNotBlank() && !words.equals("[silence]", true)) {
+                        if (output.isNotEmpty()) output.appendLine()
+                        output.append("[$timestamp] $words")
+                    }
+                }
+                check(output.isNotBlank()) { "No recognizable speech." }
+                if (session == currentSessionId && model == selectedModel && provider == selectedProvider?.id) {
+                    insertDictation(output.toString())
+                    updateMembers(session) { list -> list.filterNot { it.key == item.member.key } }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                generationError = failure.message ?: "Audio processing failed."
+            } finally {
+                attachmentProgress = null
+            }
+        }
+    }
 
     fun sendMessage() {
+        if (voice.state.value.isCapturing || attachmentProgress != null) return
+        if (editMessage == null && composer.value.attachmentId != null) {
+            val (key, items) = attachments.value
+            if (key != (currentSessionId to composer.value.attachmentId) || items.isEmpty() ||
+                items.any { it.part == null } || !capabilities.value.inputs.accepts(items.map { it.kind })) return
+        }
         val editing = editMessage
         val draft = _composer.value
         if (editing != null) {
@@ -636,8 +826,8 @@ class CharacterInteractionViewModel(
 
     private fun startGeneration(draft: ChatDraft, editId: Long? = null, replyTo: Long? = null) {
         val service = llmService ?: return
-        if (isSending || summarizingSession != null || providerIssue != null) return
-        readAloud.stop()
+        if (isSending || attachmentProgress != null || summarizingSession != null || providerIssue != null) return
+        endVoice()
         val previous = generationJob
         val sessionId = draft.sessionId
         val turn = ++generation
@@ -685,10 +875,17 @@ class CharacterInteractionViewModel(
                 val started = requireNotNull(attempt)
                 ensureActive()
                 val context = chatRepository.contextBefore(started.prompt)
+                val available = modelCapabilities.inputs
+                val rows = context + started.prompt
+                val allFiles = rows.filter { it.attachmentId != null }.flatMap {
+                    chatRepository.members(sessionId, it.attachmentId)
+                }
+                require(available.accepts(allFiles.map { it.kind })) {
+                    "Attachments in this context exceed the model limits. Start a new context or choose another model."
+                }
                 val request = LlmTurnRequest(
-                    started.prompt.message, context.map { it.toDomain() }, tools, providerId, modelId,
-                    image = chatRepository.image(started.prompt),
-                    historyImages = context.mapNotNull { row -> chatRepository.image(row)?.let { row.id to it } }.toMap(),
+                    started.prompt.message, context.map { it.toDomain().copy(parts = chatRepository.parts(it)) },
+                    tools, providerId, modelId, parts = chatRepository.parts(started.prompt),
                     reportUsage = true
                 )
                 val fitted = service.fitContext(request, modelCapabilities.contextLimit, replyReserve = 512)

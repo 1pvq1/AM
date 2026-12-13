@@ -1,6 +1,8 @@
 package com.example.androidmaiden.platform.litert
 
 import com.example.androidmaiden.domain.model.*
+import com.example.androidmaiden.domain.service.ChatContentPart
+import com.example.androidmaiden.domain.service.ChatAttachmentKind
 import com.google.ai.edge.litertlm.*
 import java.nio.file.*
 import java.security.*
@@ -16,7 +18,8 @@ internal data class LiteRtConfiguration(
     val backend: LocalBackend,
     val speculativeDecoding: Boolean,
     val contextTokens: Int = 4096,
-    val cpuThreads: Int? = null
+    val cpuThreads: Int? = null,
+    val media: Set<ChatAttachmentKind> = emptySet()
 )
 
 /** The native operations owned by one loaded engine. */
@@ -29,6 +32,10 @@ internal interface LiteRtRuntime : AutoCloseable {
 internal interface LiteRtTurn : AutoCloseable {
     /** Streams ordered text deltas. */
     fun stream(prompt: String): Flow<String>
+    fun stream(prompt: String, parts: List<ChatContentPart>): Flow<String> {
+        require(parts.isEmpty())
+        return stream(prompt)
+    }
 
     /** Reads native metrics after the stream completes. */
     fun benchmark(configuration: LiteRtConfiguration, loadSeconds: Double?): LocalBenchmarkResult
@@ -37,12 +44,13 @@ internal interface LiteRtTurn : AutoCloseable {
 /** Opens native engines and isolates the LiteRT-LM-specific API from lifecycle policy. */
 @OptIn(ExperimentalApi::class)
 internal class LiteRtRuntimeFactory(private val cacheRoot: Path) {
-    /** Creates the selected engine with text-only executors and an application-owned cache. */
+    /** Creates the selected engine with the requested executors and an application-owned cache. */
     fun open(configuration: LiteRtConfiguration): LiteRtRuntime {
         val baseKey = "${configuration.fingerprint}:${configuration.backend}:${configuration.speculativeDecoding}"
         val cacheKey = if (configuration.contextTokens == 4096 && configuration.cpuThreads == null) baseKey
             else "$baseKey:${configuration.contextTokens}:${configuration.cpuThreads}"
-        val cache = cacheRoot.resolve("0.16.1").resolve(cacheKey.sha256()).createDirectories()
+        val key = if (configuration.media.isEmpty()) cacheKey else cacheKey + configuration.media.sortedBy { it.name }
+        val cache = cacheRoot.resolve("0.16.1").resolve(key.sha256()).createDirectories()
         val backend = when (configuration.backend) {
             LocalBackend.CPU -> Backend.CPU(threadCount = configuration.cpuThreads)
             LocalBackend.GPU -> Backend.GPU()
@@ -52,6 +60,8 @@ internal class LiteRtRuntimeFactory(private val cacheRoot: Path) {
             EngineConfig(
                 modelPath = configuration.model.path,
                 backend = backend,
+                visionBackend = if (ChatAttachmentKind.IMAGE in configuration.media) Backend.GPU() else null,
+                audioBackend = if (ChatAttachmentKind.AUDIO in configuration.media) Backend.CPU() else null,
                 maxNumTokens = configuration.contextTokens,
                 cacheDir = cache.toString()
             )
@@ -76,13 +86,24 @@ private fun String.sha256(): String =
     MessageDigest.getInstance("SHA-256").digest(encodeToByteArray()).toHexString()
 
 /** Adapts a loaded native engine to the text chat and benchmark operations. */
+private fun contents(prompt: String, parts: List<ChatContentPart>): Contents {
+    val items = parts.map {
+        when (it) {
+            is ChatContentPart.Audio -> Content.AudioBytes(it.wave)
+            is ChatContentPart.Image -> Content.ImageBytes(it.value.bytes)
+            is ChatContentPart.Text -> Content.Text(it.value)
+        }
+    }
+    return Contents.of(*(items + Content.Text(prompt)).toTypedArray())
+}
+
 private class NativeLiteRtRuntime(private val engine: Engine) : LiteRtRuntime {
     /** Uses the model's prompt template and supplies prior turns with their original roles. */
     override fun conversation(history: List<ChatMessage>, benchmark: Boolean, profile: LocalRequestProfile): LiteRtTurn {
         val messages = history.mapNotNull {
             when (it.sender) {
                 Sender.CONTEXT_BOUNDARY -> null
-                Sender.USER -> Message.user(it.message)
+                Sender.USER -> Message.user(contents(it.message, it.parts))
                 Sender.CHARACTER -> Message.model(it.message)
             }
         }
@@ -107,9 +128,11 @@ private class NativeLiteRtRuntime(private val engine: Engine) : LiteRtRuntime {
 @OptIn(ExperimentalApi::class)
 private class NativeLiteRtTurn(private val conversation: Conversation) : LiteRtTurn {
     /** Buffers up to one bounded model reply and preserves whitespace in text deltas. */
-    override fun stream(prompt: String): Flow<String> = callbackFlow {
+    override fun stream(prompt: String) = stream(prompt, emptyList())
+
+    override fun stream(prompt: String, parts: List<ChatContentPart>): Flow<String> = callbackFlow {
         val finished = CompletableDeferred<Unit>()
-        conversation.sendMessageAsync(prompt, object : MessageCallback {
+        conversation.sendMessageAsync(contents(prompt, parts), object : MessageCallback {
             /** Forwards visible text and skips non-text channels. */
             override fun onMessage(message: Message) {
                 message.contents.contents.filterIsInstance<Content.Text>().forEach { trySend(it.text) }

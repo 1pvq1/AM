@@ -4,7 +4,6 @@ set -euo pipefail
 # Resolve paths independently of the directory used to invoke the script.
 project_dir=$(cd "$(dirname "$0")/.." && pwd -P)
 artifact_dir="$project_dir/.artifacts/macos-arm64"
-launcher="$HOME/Applications/AndroidMaiden.app"
 
 # Only replace a link to a bundle staged by this workspace.
 check_launcher() {
@@ -38,20 +37,37 @@ if [[ -z ${JAVA_HOME:-} ]] && ! JAVA_HOME=$(/usr/libexec/java_home -v 21 2>/dev/
 fi
 export JAVA_HOME
 
-check_launcher
 cd "$project_dir"
 ./gradlew :composeApp:createDistributable
 bundle="$project_dir/composeApp/build/compose/binaries/main/app/AndroidMaiden.app"
+release=$(plutil -extract AndroidMaidenRelease raw "$bundle/Contents/Info.plist")
+[[ "$release" =~ ^[0-9]+[.][0-9]+[.][0-9]+(-[a-zA-Z0-9.]+)?$ ]]
+launcher="$HOME/Applications/AndroidMaiden.app"
+if [[ "$release" == *-* ]]; then
+    launcher="$HOME/Applications/AndroidMaiden Preview.app"
+    grep -Fq -- '-Dandroidmaiden.preview=true' "$bundle/Contents/app/AndroidMaiden.cfg"
+fi
+check_launcher
 test -x "$bundle/Contents/MacOS/AndroidMaiden"
 usb_helper=Contents/app/resources/usb-transfer/bin/maiden-mtp
 test -x "$bundle/$usb_helper"
 codesign --verify "$bundle/$usb_helper"
 
 mkdir -p "$artifact_dir" "$(dirname "$launcher")"
-stage=$(mktemp -d "$artifact_dir/build-$(date +%Y%m%d-%H%M%S).XXXXXX")
+stage=$(mktemp -d "$artifact_dir/build-$release-$(date +%Y%m%d-%H%M%S).XXXXXX")
 ditto "$bundle" "$stage/AndroidMaiden.app"
 test -x "$stage/AndroidMaiden.app/Contents/MacOS/AndroidMaiden"
 test -x "$stage/AndroidMaiden.app/$usb_helper"
+contents="$stage/AndroidMaiden.app/Contents"
+speech="$contents/app/resources/speech-input/maiden-speech-input"
+test -x "$speech"
+codesign --verify "$speech"
+for key in NSMicrophoneUsageDescription NSSpeechRecognitionUsageDescription; do
+    plutil -extract "$key" raw "$contents/Info.plist" >/dev/null
+done
+for module in java.net.http java.sql jdk.crypto.ec; do
+    grep -Fwq "$module" "$contents/runtime/Contents/Home/release"
+done
 
 # Publish the completed bundle with an atomic rename beside the launcher.
 link_dir=$(mktemp -d "$(dirname "$launcher")/.androidmaiden-link.XXXXXX")

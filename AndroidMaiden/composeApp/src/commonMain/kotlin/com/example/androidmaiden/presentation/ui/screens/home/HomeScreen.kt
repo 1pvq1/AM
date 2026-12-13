@@ -1,6 +1,7 @@
 package com.example.androidmaiden.presentation.ui.screens.home
 
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.example.androidmaiden.presentation.ui.adaptive.*
 import com.example.androidmaiden.presentation.ui.features.character.CharacterLayout
 import com.example.androidmaiden.platform.stringResource
@@ -15,8 +16,8 @@ fun HomeScreen() {
     val windowSizeClass = LocalWindowSizeClass.current
     
     // UI State
-    var showCharacterDialog by remember { mutableStateOf(true) }
-    var characterLayout by remember { mutableStateOf(CharacterLayout.Vertical) }
+    var showCharacterDialog by rememberSaveable { mutableStateOf(true) }
+    var characterLayout by rememberSaveable { mutableStateOf(CharacterLayout.Vertical) }
     val dialogText = stringResource(id = "home_greeting_default")
 
     HomeAdaptiveCoordinator(

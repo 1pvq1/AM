@@ -50,7 +50,7 @@ class ReadAloudRenderingTest {
         val text = "First sentence. " + List(60) { "\n\nParagraph number $it." }.joinToString("")
         val sentence = prepareSpokenSentences(text, rich = true).first()
         val list = LazyListState()
-        val scene = ImageComposeScene(520, 240, density = Density(1f)) {
+        val scene = ImageComposeScene(520, 240, density = Density(1f), coroutineContext = coroutineContext) {
             AppTheme {
                 val viewport = remember { SpokenTextViewport { list.scrollBy(-it) } }
                 LazyColumn(

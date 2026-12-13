@@ -190,15 +190,19 @@ private fun AppScreenContent(
 
         is Screen.UsbFileTransfer -> UsbTransferScreen(onBack = { navViewModel.navigateTo(Screen.Skills) })
 
-        is Screen.Files, is Screen.FileAnalysis, is Screen.FileClassify, is Screen.FileOrganize, is Screen.FileClean -> {
+        is Screen.Files, is Screen.FileAnalysis, is Screen.AnalyzeFolder, is Screen.FileClassify, is Screen.FileOrganize, is Screen.FileClean -> {
             val goToFiles = { navViewModel.navigateTo(Screen.Files) }
             FileWorkspaceHost {
                 when (currentScreen) {
                     is Screen.Files -> FilesPage(navViewModel::navigateTo)
                     is Screen.FileAnalysis -> FileAnalysisPage(onNavigateUp = goToFiles)
+                    is Screen.AnalyzeFolder -> FileAnalysisPage(
+                        onNavigateUp = { navViewModel.navigateTo(Screen.FileClean) }, initialFolder = currentScreen.path
+                    )
                     is Screen.FileClassify -> FileClassifyPage(onBack = goToFiles)
                     is Screen.FileOrganize -> FileOrganizePage(onBack = goToFiles)
-                    is Screen.FileClean -> FileCleanPage(onBack = goToFiles)
+                    is Screen.FileClean -> FileCleanPage(onBack = goToFiles,
+                        onAnalyze = { navViewModel.navigateTo(Screen.AnalyzeFolder(it)) })
                     else -> Unit
                 }
             }

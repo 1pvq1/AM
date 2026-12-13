@@ -10,7 +10,8 @@ data class ChatMessage(
     val id: Long = 0,
     val parentId: Long? = null,
     val status: ReplyStatus = ReplyStatus.COMPLETE,
-    val hasImage: Boolean = false
+    val hasImage: Boolean = false,
+    val parts: List<com.example.androidmaiden.domain.service.ChatContentPart> = emptyList()
 )
 
 /**

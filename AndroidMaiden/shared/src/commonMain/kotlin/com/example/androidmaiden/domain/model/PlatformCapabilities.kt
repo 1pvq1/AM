@@ -7,7 +7,7 @@ data class PlatformCapabilities(
 ) {
     /** Checks every entry into the platform-specific workflows. */
     fun allows(screen: Screen): Boolean = when (screen) {
-        Screen.Files, Screen.FileAnalysis, Screen.FileClassify, Screen.FileOrganize, Screen.FileClean -> deviceFileManagement
+        Screen.Files, Screen.FileAnalysis, Screen.FileClassify, Screen.FileOrganize, Screen.FileClean, is Screen.AnalyzeFolder -> deviceFileManagement
         Screen.UsbFileTransfer -> usbFileTransfer
         else -> true
     }

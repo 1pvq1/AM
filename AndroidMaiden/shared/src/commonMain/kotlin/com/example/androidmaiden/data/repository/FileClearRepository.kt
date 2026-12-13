@@ -23,6 +23,18 @@ data class CleanupFinding(
     val keeper: String? = null,
     val sha256: String? = null
 ) {
+    val appClutter get() = reason in setOf(
+        CleanupReason.Apk, CleanupReason.LargeMedia, CleanupReason.PossibleAds, CleanupReason.Stale
+    )
+
+    val evidence: String get() = app?.source ?: when (reason) {
+        CleanupReason.Apk -> "APK filename extension"
+        CleanupReason.PossibleAds -> "Ad-related folder name"
+        CleanupReason.LargeMedia -> "Media type and indexed size"
+        CleanupReason.Stale -> "Android media folder and modification date"
+        else -> ""
+    }
+
     val eligible get() = reviewed != null && protection == null &&
         reason in setOf(CleanupReason.Duplicate, CleanupReason.Empty, CleanupReason.Temporary)
 }
@@ -66,7 +78,7 @@ class FileClearRepository(
     suspend fun removeRule(id: String) = coordinator.exclusive { dao.removeCleanupRule(id) }
 
     suspend fun findings(verifyDuplicates: Boolean): List<CleanupFinding> = withContext(Dispatchers.Default) {
-        val roots = storage.roots()
+        val roots = (storage.roots() + dao.scanVolumes().map { it.path }).distinct()
         val entries = mutableListOf<FolderIndexEntry>()
         val directoryStatus = mutableMapOf<String, FileScanDirectory>()
         for (root in roots) {
@@ -91,9 +103,18 @@ class FileClearRepository(
                 reviewReason(entry, now)
             } ?: continue
             if (entry.path in result) continue
-            val inspected = inspectOrNull(entry.path) ?: continue
-            val app = if (reason == CleanupReason.Apk && inspected.app == null) {
-                attempt { storage.contextFor(entry.path) }.getOrNull()
+            val inspected = inspectOrNull(entry.path)
+            if (inspected == null) {
+                val cached = CleanupFinding(entry, reason)
+                if (cached.appClutter) {
+                    val volume = attempt { storage.volumeAt(entry.path) }.getOrNull()
+                    val protected = volume?.let { matchingRule(rules, entry.path, it, null) }
+                    result[entry.path] = cached.copy(protection = protected)
+                }
+                continue
+            }
+            val app = if (reason == CleanupReason.Apk) {
+                attempt { storage.contextFor(entry.path) }.getOrNull() ?: inspected.app
             } else inspected.app
             val protected = matchingRule(rules, entry.path, inspected.volume, app)
             val actualReason = if (reason == CleanupReason.Empty && inspected.managedDirectory) CleanupReason.ManagedDirectory else reason

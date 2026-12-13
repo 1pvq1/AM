@@ -1,6 +1,11 @@
 package com.example.androidmaiden.domain.service
 
-data class FileAppContext(val packageName: String, val label: String?, val source: String)
+data class FileAppContext(
+    val packageName: String,
+    val label: String?,
+    val source: String,
+    val installed: Boolean? = null
+)
 
 data class CleanupFile(
     val identity: FileIdentity,

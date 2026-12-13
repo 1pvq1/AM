@@ -65,6 +65,8 @@ fun FileClassifyContent(
     onCategoryBack: () -> Unit,
     onStorageSelect: (StorageLocationInfo) -> Unit = {},
     onDeleteFile: (FileItem) -> Unit,
+    categoryContent: (@Composable (FileCategory) -> Unit)? = null,
+    onMoreSearchResults: (() -> Unit)? = null,
     statusContent: @Composable () -> Unit = {}
 ) {
     var previewFile by remember { mutableStateOf<FileItem?>(null) }
@@ -147,11 +149,11 @@ fun FileClassifyContent(
                 // Right Column: Detail Screen Viewport
                 Box(modifier = Modifier.weight(1.5f).fillMaxHeight()) {
                     if ((isSearchActive) && (searchQuery.length >= 2)) {
-                        SearchResultsView(searchResults) { file ->
+                        SearchResultsView(searchResults, onMoreSearchResults) { file ->
                             previewFile = file
                         }
                     } else if (selectedCategory != null) {
-                        FilesListPage(
+                        if (categoryContent != null) categoryContent(selectedCategory) else FilesListPage(
                             categoryName = selectedCategory.name,
                             files = selectedCategory.files,
                             subcategories = selectedCategory.subcategories,
@@ -173,7 +175,7 @@ fun FileClassifyContent(
     } else {
         // Standard full screen sequential navigation for compact mobile phones
         if (selectedCategory != null) {
-            FilesListPage(
+            if (categoryContent != null) categoryContent(selectedCategory) else FilesListPage(
                 categoryName = selectedCategory.name,
                 files = selectedCategory.files,
                 subcategories = selectedCategory.subcategories,
@@ -206,7 +208,7 @@ fun FileClassifyContent(
             ) { padding ->
                 Box(modifier = Modifier.padding(padding).fillMaxSize()) {
                     if ((isSearchActive) && (searchQuery.length >= 2)) {
-                        SearchResultsView(searchResults) { file ->
+                        SearchResultsView(searchResults, onMoreSearchResults) { file ->
                             previewFile = file
                         }
                     } else {

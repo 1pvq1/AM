@@ -4,7 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.PersonOutline
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material3.Icon
@@ -59,9 +59,9 @@ fun ChatMessageBubble(
                             horizontalArrangement = Arrangement.spacedBy(ChatSpacing.small),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(ChatLayout.iconSize),
+                            Icon(Icons.Default.AttachFile, contentDescription = null, modifier = Modifier.size(ChatLayout.iconSize),
                                 tint = colors.onSurfaceVariant)
-                            Text(stringResource("chat_attachment_added"), style = MaterialTheme.typography.labelMedium)
+                            Text(stringResource("media_attached"), style = MaterialTheme.typography.labelMedium)
                         }
                     }
                     if (chatMessage.message.isNotBlank()) {

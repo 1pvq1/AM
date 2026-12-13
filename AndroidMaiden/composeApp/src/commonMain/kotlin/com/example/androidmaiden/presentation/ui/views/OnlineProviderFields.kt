@@ -27,6 +27,7 @@ fun OnlineProviderFields(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
             value = apiKey,
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
             onValueChange = onKeyChange,
             label = { Text(apiKeyLabel) },
             placeholder = { Text(placeholder) },
@@ -38,7 +39,7 @@ fun OnlineProviderFields(
         )
         
         Text(
-            text = "API keys are stored securely on your device.",
+            text = "Use a key issued by this provider.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

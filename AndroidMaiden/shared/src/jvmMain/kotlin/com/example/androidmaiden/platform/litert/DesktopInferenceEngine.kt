@@ -54,6 +54,21 @@ class DesktopInferenceEngine internal constructor(
         turnInstruction: String?
     ): Flow<String> = generate(model, prompt, history, turnInstruction)
 
+    override suspend fun inputs(model: LocalAiModel) = withContext(Dispatchers.IO) {
+        if (!model.isAvailable || !model.name.equals("gemma-4-E4B-it", true)) return@withContext ModelInputCapabilities()
+        val header = try {
+            File(model.path).inputStream().use { it.readNBytes(16384).decodeToString() }
+        } catch (_: IOException) {
+            return@withContext ModelInputCapabilities()
+        }
+        val vision = "tf_lite_vision_encoder" in header && "tf_lite_vision_adapter" in header
+        val sound = "tf_lite_audio_encoder" in header && "tf_lite_audio_adapter" in header
+        ModelInputCapabilities(images = if (vision) 2 else 0, audio = if (sound) 1 else 0, mixed = vision && sound)
+    }
+
+    override fun streamContent(model: LocalAiModel, request: LlmTurnRequest, instruction: String?) =
+        generate(model, request.prompt, request.history, instruction, request.parts)
+
     /** Checks whether a native engine is loaded. */
     override fun isReady(): Boolean = state.value.backend != null
 
@@ -94,7 +109,8 @@ class DesktopInferenceEngine internal constructor(
         model: LocalAiModel?,
         prompt: String,
         history: List<ChatMessage>,
-        turnInstruction: String? = null
+        turnInstruction: String? = null,
+        parts: List<ChatContentPart> = emptyList()
     ): Flow<String> = flow {
         useEngine {
             val selected = model ?: checkNotNull(loaded) { "Select an on-device model first." }.configuration.model
@@ -103,11 +119,34 @@ class DesktopInferenceEngine internal constructor(
                 val instruction = listOfNotNull(profile.instruction?.takeIf(String::isNotBlank), it).joinToString("\n\n")
                 profile.copy(instruction = instruction)
             } ?: profile
-            prepare(selected, profile.profile)
+            val content = history.flatMap { it.parts } + parts
+            val fileBytes = content.filterIsInstance<ChatContentPart.Text>().sumOf { it.value.encodeToByteArray().size }
+            if (fileBytes > 0) {
+                val reserve = profile.profile.replyTokens + 128
+                val historyBytes = history.sumOf { it.message.encodeToByteArray().size.toLong() }
+                val instructionBytes = requestProfile.instruction?.encodeToByteArray()?.size ?: 0
+                require(historyBytes + instructionBytes + fileBytes + prompt.encodeToByteArray().size + reserve <= profile.profile.contextTokens) {
+                    "Text attachment exceeds the safe context budget. Select a smaller excerpt or increase the model context."
+                }
+            }
+            val kinds = content.map {
+                when (it) {
+                    is ChatContentPart.Audio -> ChatAttachmentKind.AUDIO
+                    is ChatContentPart.Image -> ChatAttachmentKind.IMAGE
+                    is ChatContentPart.Text -> ChatAttachmentKind.TEXT
+                }
+            }
+            if (kinds.isNotEmpty()) {
+                val limits = inputs(selected)
+                require(limits.accepts(kinds) && content.all { limits.accepts(it) }) {
+                    "Media exceeds the active model limit. Start a new context or remove attachments."
+                }
+            }
+            prepare(selected, profile.profile, kinds.filter { it != ChatAttachmentKind.TEXT }.toSet())
             val engine = checkNotNull(loaded)
             measure(LocalInferenceActivity.GENERATING, selected) {
                 engine.runtime.conversation(history, benchmark = false, profile = requestProfile).use { turn ->
-                    emitAll(turn.stream(prompt))
+                    emitAll(turn.stream(prompt, parts))
                 }
             }
         }
@@ -126,7 +165,7 @@ class DesktopInferenceEngine internal constructor(
     }
 
     /** Reuses matching engines, or opens the selected backend with Auto fallback. */
-    private suspend fun prepare(model: LocalAiModel, requested: LocalModelProfile): Double? {
+    private suspend fun prepare(model: LocalAiModel, requested: LocalModelProfile, media: Set<ChatAttachmentKind> = emptySet()): Double? {
         val path = Paths.get(model.path)
         val attributes = try {
             Files.readAttributes(path, BasicFileAttributes::class.java)
@@ -139,24 +178,24 @@ class DesktopInferenceEngine internal constructor(
         val fingerprint = "${model.path}:${attributes.size()}:${attributes.lastModifiedTime()}:${attributes.fileKey()}"
         val previous = loaded
         if (previous != null && previous.requestedBackend == requested.backend &&
-            previous.configuration.fingerprint == fingerprint &&
+            previous.configuration.fingerprint == fingerprint && previous.configuration.media.containsAll(media) &&
             previous.configuration.contextTokens == requested.contextTokens &&
             previous.configuration.speculativeDecoding == requested.usesSpeculativeDecoding(model, previous.configuration.backend) &&
             previous.configuration.cpuThreads == requested.threadsFor(previous.configuration.backend)
         ) return null
 
         release()
-        state.value = LocalInferenceStatus(activity = LocalInferenceActivity.LOADING, modelId = model.id, modelName = model.name)
-        return measure(LocalInferenceActivity.LOADING, model) { load(model, fingerprint, requested) }
+        state.value = LocalInferenceStatus(activity = LocalInferenceActivity.LOADING, modelId = model.id, modelName = model.name, encoders = media)
+        return measure(LocalInferenceActivity.LOADING, model) { load(model, fingerprint, requested, media) }
     }
 
     /** Opens the requested native backend and records the effective configuration. */
-    private suspend fun load(model: LocalAiModel, fingerprint: String, requested: LocalModelProfile): Double {
+    private suspend fun load(model: LocalAiModel, fingerprint: String, requested: LocalModelProfile, media: Set<ChatAttachmentKind>): Double {
         val started = TimeSource.Monotonic.markNow()
         val selected = if (requested.backend == LocalBackend.AUTO) LocalBackend.GPU else requested.backend
         var configuration = LiteRtConfiguration(
             model, fingerprint, selected, requested.usesSpeculativeDecoding(model, selected),
-            requested.contextTokens, requested.threadsFor(selected)
+            requested.contextTokens, requested.threadsFor(selected), media
         )
         var notice: String? = null
         val runtime = try {
@@ -178,7 +217,7 @@ class DesktopInferenceEngine internal constructor(
             throw IllegalStateException("LiteRT-LM could not start on this desktop.", error)
         }
         loaded = Loaded(requested.backend, configuration, runtime)
-        state.value = LocalInferenceStatus(LocalInferenceActivity.LOADING, configuration.backend, model.id, notice, model.name)
+        state.value = LocalInferenceStatus(LocalInferenceActivity.LOADING, configuration.backend, model.id, notice, model.name, media)
         currentCoroutineContext().ensureActive()
         return started.elapsedNow().toDouble(DurationUnit.SECONDS)
     }

@@ -6,10 +6,13 @@ import com.example.androidmaiden.domain.service.DirectoryIssue
 import com.example.androidmaiden.domain.service.DirectoryListing
 import com.example.androidmaiden.domain.service.FileAccess
 import com.example.androidmaiden.domain.service.FileStorage
+import com.example.androidmaiden.domain.service.StorageCapability
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -29,6 +32,8 @@ class FileIndexer(
 ) {
     private val scanLock = Mutex()
     private var initialized = false
+    private val requested = MutableStateFlow(setOf<String>())
+
 
     suspend fun recoverInterrupted() = scanLock.withLock { recoverUnderLock() }
 
@@ -39,7 +44,7 @@ class FileIndexer(
         }
     }
 
-    suspend fun refresh() = scanLock.withLock {
+    suspend fun refresh() = coalesce("volumes") {
         recoverUnderLock()
         val volumes = storage.volumes()
         val mounted = volumes.mapTo(mutableSetOf()) { it.path }
@@ -56,15 +61,46 @@ class FileIndexer(
         }
     }
 
-    suspend fun refreshDirectory(path: String) = scanLock.withLock {
+    suspend fun refreshDirectory(path: String, force: Boolean = true) = coalesce("listing:$path") {
         recoverUnderLock()
+        val status = dao.scanDirectory(path)
+        if (!force && status?.state == FileAccess.Ready.name && status.lastSuccessfulAt != null &&
+            dao.dirtyDirectory(path) == null) return@coalesce
         val root = volumeFor(path)
         recordScan(path, recursive = false) { coordinator.exclusive { reconcile(path, root).access } }
     }
 
-    suspend fun refreshSubtree(path: String) = scanLock.withLock {
+    suspend fun refreshSubtree(path: String) = coalesce("tree:$path") {
         recoverUnderLock()
         recordScan(path, recursive = true) { scanTree(path, volumeFor(path)) }
+    }
+
+    suspend fun checkAccess() = coalesce("access") {
+        val mounted = storage.volumes().mapTo(hashSetOf()) { it.path }
+        for (volume in dao.scanVolumes()) {
+            val current = storage.capability(volume.path)
+            val capability = if (volume.path in mounted || current.read != FileAccess.Ready) current else
+                StorageCapability(FileAccess.Unavailable, FileAccess.Unavailable, DirectoryIssue.VolumeUnavailable)
+            if (capability.read != FileAccess.Ready) {
+                dao.markVolumeAccess(volume.path, capability.read.name, capability.issue?.name)
+                dao.saveVolume(volume.copy(state = capability.read.name))
+            } else if (volume.state == FileAccess.Unavailable.name || volume.state == FileAccess.Restricted.name) {
+                dao.saveVolume(volume.copy(state = "Cached"))
+            }
+        }
+    }
+
+    private suspend fun coalesce(key: String, action: suspend () -> Unit) {
+        while (true) {
+            val current = requested.value
+            if (key in current) return
+            if (requested.compareAndSet(current, current + key)) break
+        }
+        try {
+            scanLock.withLock { action() }
+        } finally {
+            requested.update { it - key }
+        }
     }
 
     private suspend fun volumeFor(path: String): String =
@@ -74,7 +110,7 @@ class FileIndexer(
     private suspend fun recordScan(path: String, recursive: Boolean, scan: suspend () -> FileAccess): FileAccess {
         val run = FileScanRun("${if (recursive) "tree" else "directory"}:$path", path, recursive,
             clock.nowMillis(), null, "Running")
-        dao.saveScanRun(run)
+        dao.beginScanRun(run, FileDirtyDirectory(path, recursive))
         var result = "Interrupted"
         try {
             return scan().also { result = it.name }
@@ -84,7 +120,12 @@ class FileIndexer(
             result = FileAccess.Error.name
             return FileAccess.Error
         } finally {
-            withContext(NonCancellable) { dao.saveScanRun(run.copy(finishedAt = clock.nowMillis(), state = result)) }
+            withContext(NonCancellable) {
+                dao.saveScanRun(run.copy(finishedAt = clock.nowMillis(), state = result))
+                if (result == FileAccess.Ready.name || (recursive && result == FileAccess.Partial.name)) {
+                    if (recursive) dao.clearDirtyDirectory(path) else dao.clearDirtyListing(path)
+                }
+            }
         }
     }
 
@@ -98,6 +139,7 @@ class FileIndexer(
             val complete = listing.access == FileAccess.Ready
             if (!complete && directory == path) outcome = listing.access
             else if (!complete && outcome == FileAccess.Ready) outcome = FileAccess.Partial
+            if (complete && directory != path) dao.clearDirtyListing(directory)
             listing.entries.asReversed().forEach { if (it.isDirectory) pending.add(it.path) }
         }
         return outcome

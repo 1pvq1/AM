@@ -26,6 +26,14 @@ import com.example.androidmaiden.domain.model.ChatMessage
 import com.example.androidmaiden.domain.model.ChatBackground
 import com.example.androidmaiden.domain.model.ChatViewMode
 import com.example.androidmaiden.domain.service.LlmService
+import com.example.androidmaiden.domain.service.SttAudioSource
+import com.example.androidmaiden.domain.service.SttEngine
+import com.example.androidmaiden.domain.service.SttEvent
+import com.example.androidmaiden.domain.service.SttOptions
+import com.example.androidmaiden.domain.service.Transcript
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
 import com.example.androidmaiden.presentation.ui.screens.themeMatching.ThemeMatchingViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -531,6 +539,39 @@ class CharacterInteractionAvatarTest {
         sendMessage()
     }
 
+    @Test
+    fun dictationSavesFinalAndInterruptedTextInTheOriginatingDraft() = runTest {
+        val events = Channel<SttEvent>(Channel.UNLIMITED)
+        val engine = object : SttEngine {
+            override fun supports(source: SttAudioSource) = true
+            override fun recognize(source: SttAudioSource, options: SttOptions, finish: Deferred<Unit>) =
+                events.receiveAsFlow()
+        }
+        withChat(flowOf(), sttEngine = engine) { model, dao, _ ->
+            val origin = model.currentSessionId
+            model.updateDraft("Say goodbye today", 4, 11)
+            model.startDictation(origin)
+            events.trySend(SttEvent.Ready)
+            events.trySend(SttEvent.Partial(Transcript("he", 25)))
+            events.trySend(SttEvent.Final(Transcript("hello", 50)))
+            runCurrent()
+            val firstDraft = assertNotNull(dao.getDraft(origin))
+            assertEquals("Say hello today", firstDraft.text)
+            assertEquals(9, firstDraft.selectionStart)
+
+            model.updateDraft(firstDraft.text, firstDraft.text.length, firstDraft.text.length)
+            model.startDictation(origin)
+            events.trySend(SttEvent.Ready)
+            events.trySend(SttEvent.Partial(Transcript("again", 100)))
+            runCurrent()
+            model.onSessionSelect(ChatSession("other", "Other", lastMessageAt = 0))
+            runCurrent()
+            assertEquals("Say hello today again", dao.getDraft(origin)?.text)
+            assertEquals("", model.composer.value.text)
+            assertTrue(dao.savedMessages().isEmpty())
+        }
+    }
+
     private suspend fun TestScope.withChat(
         reply: Flow<String>,
         test: suspend (CharacterInteractionViewModel, ChatDao) -> Unit
@@ -543,6 +584,7 @@ class CharacterInteractionAvatarTest {
         supportedProvider: (String) -> Boolean = { true },
         typedReply: ((LlmTurnRequest) -> Flow<LlmTurnEvent>)? = null,
         seed: suspend (ChatDao, SettingsRepository) -> Unit = { _, _ -> },
+        sttEngine: SttEngine? = null,
         test: suspend (CharacterInteractionViewModel, ChatDao, SettingsRepository) -> Unit
     ) {
         val registry = requireNotNull(BundledCharacterActionCatalog().load())
@@ -572,7 +614,7 @@ class CharacterInteractionAvatarTest {
         val settings = SettingsRepository(settingsStore)
         seed(dao, settings)
         val model = CharacterInteractionViewModel(settings, ChatRepository(dao, clock), clock, service,
-            catalog = CharacterActionCatalog { registry })
+            catalog = CharacterActionCatalog { registry }, sttEngine = sttEngine)
         try {
             runCurrent()
             test(model, dao, settings)

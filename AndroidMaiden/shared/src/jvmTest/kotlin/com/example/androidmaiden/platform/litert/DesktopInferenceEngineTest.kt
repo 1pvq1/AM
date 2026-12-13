@@ -1,6 +1,7 @@
 package com.example.androidmaiden.platform.litert
 
 import com.example.androidmaiden.domain.model.*
+import com.example.androidmaiden.domain.service.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlin.io.path.*
@@ -8,6 +9,28 @@ import kotlin.test.*
 
 /** Tests engine ownership and cancellation without requiring native inference. */
 class DesktopInferenceEngineTest {
+    @Test
+    fun explicitSettingsLoadAndUnloadUseNoConversation() = runBlocking {
+        val file = createTempFile()
+        val model = LocalAiModel("selected", "Test model", file.toString())
+        var releases = 0
+        val controls: LocalInferenceControls = DesktopInferenceEngine(
+            profileFor = { LocalRequestProfile(LocalModelProfile(LocalBackend.CPU)) }
+        ) { FakeRuntime(onClose = { releases++ }) }
+        try {
+            controls.initialize(model).getOrThrow()
+            assertEquals(model.id, controls.status.value.modelId)
+            assertEquals(LocalBackend.CPU, controls.status.value.backend)
+            assertNull(controls.latestBenchmark.value)
+            controls.unload()
+            assertEquals(1, releases)
+            assertEquals(LocalInferenceStatus(), controls.status.value)
+        } finally {
+            controls.unload()
+            file.deleteIfExists()
+        }
+    }
+
     /** Falls back once, reuses the engine, and replaces it after an option change. */
     @Test
     fun fallsBackAndReplacesEngineWhenConfigurationChanges() = runBlocking {
@@ -144,6 +167,36 @@ class DesktopInferenceEngineTest {
         Unit
     }
 
+    @Test
+    fun reusesLoadedEncodersForCompatibleTurnsAndRejectsUnknownModels() = runBlocking {
+        val file = createTempFile()
+        file.writeText("tf_lite_vision_encoder tf_lite_vision_adapter tf_lite_audio_encoder tf_lite_audio_adapter")
+        val model = LocalAiModel("test", "gemma-4-E4B-it", file.toString())
+        val loaded = mutableListOf<Set<ChatAttachmentKind>>()
+        val engine = DesktopInferenceEngine(profileFor = { LocalRequestProfile(LocalModelProfile()) }) {
+            loaded += it.media
+            FakeRuntime()
+        }
+        try {
+            val image = ChatContentPart.Image(ChatImage("x.png", "image/png", byteArrayOf(1)))
+            val audio = ChatContentPart.Audio(ByteArray(44))
+            suspend fun send(vararg parts: ChatContentPart) = engine.streamContent(
+                model, LlmTurnRequest("question", emptyList(), parts = parts.toList()), null
+            ).single()
+            assertEquals(ModelInputCapabilities(), engine.inputs(model.copy(name = "unknown")))
+            send(image)
+            send()
+            send(image, audio)
+            send(audio)
+            assertEquals(listOf(setOf(ChatAttachmentKind.IMAGE),
+                setOf(ChatAttachmentKind.IMAGE, ChatAttachmentKind.AUDIO)), loaded)
+        } finally {
+            engine.shutdown()
+            file.deleteIfExists()
+        }
+        Unit
+    }
+
     private class FakeRuntime(
         private val chunks: suspend FlowCollector<String>.(String) -> Unit = { emit("reply") },
         private val onTurnClose: () -> Unit = {},
@@ -156,6 +209,7 @@ class DesktopInferenceEngineTest {
             return object : LiteRtTurn {
                 /** Emits the fake stream configured for the test. */
                 override fun stream(prompt: String): Flow<String> = flow { chunks(prompt) }
+                override fun stream(prompt: String, parts: List<ChatContentPart>) = stream(prompt)
 
                 /** Supplies representative timings for the requested configuration. */
                 override fun benchmark(configuration: LiteRtConfiguration, loadSeconds: Double?) =

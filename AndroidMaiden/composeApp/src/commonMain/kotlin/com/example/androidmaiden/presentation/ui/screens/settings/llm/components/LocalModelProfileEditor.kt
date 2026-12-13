@@ -5,6 +5,8 @@ import androidx.compose.foundation.text.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import com.example.androidmaiden.presentation.ui.theme.core.withTabularFigures
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.domain.model.*
@@ -54,28 +56,29 @@ internal fun LocalModelProfileEditor(
             Text("Speculative decoding (GPU)", modifier = Modifier.padding(top = 14.dp))
         }
     }
-    if (backend != LocalBackend.GPU) {
-        ProfileNumberField(
-            "CPU worker threads", threads, { threads = it }, enabled,
-            placeholder = "Default", note = "1–$logicalProcessors; blank uses the runtime default"
-        )
-    }
     Text("Context tokens", style = MaterialTheme.typography.labelLarge)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         LocalModelProfile.contextChoices.forEach { size ->
-            FilterChip(selected = context == size, onClick = { context = size }, enabled = enabled, label = { Text(size.toString()) })
+            FilterChip(selected = context == size, onClick = { context = size }, enabled = enabled,
+                label = { Text(size.toString(), style = MaterialTheme.typography.labelLarge.withTabularFigures()) })
         }
     }
-    ProfileNumberField("Reply tokens", reply, { reply = it }, enabled)
+    ParameterGrid {
+        if (backend != LocalBackend.GPU) {
+            ProfileNumberField("CPU worker threads", threads, { threads = it }, enabled,
+                placeholder = "Default", note = "1–$logicalProcessors or leave blank", modifier = it)
+        }
+        ProfileNumberField("Reply tokens", reply, { reply = it }, enabled, modifier = it)
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Checkbox(checked = customSampling, onCheckedChange = { customSampling = it }, enabled = enabled)
         Text("Use custom sampling", modifier = Modifier.padding(top = 14.dp))
     }
     if (customSampling) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ProfileNumberField("Temperature", temperature, { temperature = it }, enabled, decimal = true)
-            ProfileNumberField("Top-k", topK, { topK = it }, enabled)
-            ProfileNumberField("Top-p", topP, { topP = it }, enabled, decimal = true)
+        ParameterGrid { field ->
+            ProfileNumberField("Temperature", temperature, { temperature = it }, enabled, decimal = true, modifier = field)
+            ProfileNumberField("Top-k", topK, { topK = it }, enabled, modifier = field)
+            ProfileNumberField("Top-p", topP, { topP = it }, enabled, decimal = true, modifier = field)
         }
     }
     InstructionPicker(presets, instructionId, enabled) { instructionId = it }
@@ -104,6 +107,17 @@ internal fun LocalModelProfileEditor(
     }) { Text("Save profile") }
 }
 
+@Composable
+private fun ParameterGrid(fields: @Composable (Modifier) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val count = (maxWidth.value / (192 * LocalDensity.current.fontScale)).toInt().coerceIn(1, 3)
+        val field = Modifier.width((maxWidth - 8.dp * (count - 1)) / count)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            fields(field)
+        }
+    }
+}
+
 /** Displays a numeric profile field with its runtime default or units. */
 @Composable
 private fun ProfileNumberField(
@@ -113,9 +127,11 @@ private fun ProfileNumberField(
     enabled: Boolean,
     placeholder: String? = null,
     note: String? = null,
-    decimal: Boolean = false
+    decimal: Boolean = false,
+    modifier: Modifier = Modifier.fillMaxWidth()
 ) {
     OutlinedTextField(
+        modifier = modifier, textStyle = MaterialTheme.typography.bodyLarge.withTabularFigures(),
         value = value, onValueChange = onValue, label = { Text(label) },
         placeholder = placeholder?.let { { Text(it) } },
         supportingText = note?.let { { Text(it) } },

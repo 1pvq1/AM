@@ -88,8 +88,15 @@ If you face any issues, please report them on [YouTrack](https://youtrack.jetbra
 ### Desktop on-device inference
 
 On Apple Silicon macOS, run `./scripts/deploy-macos.sh` from this directory with an arm64 JDK 21.
-Open `~/Applications/AndroidMaiden.app`. Re-run the script after a build to refresh the launcher.
-Previous bundles remain in `.artifacts/macos-arm64`.
+The script verifies the runtime, purpose strings and helpers before updating a symlink.
+Releases use `~/Applications/AndroidMaiden.app` and `~/.androidmaiden`. The v0.3.0 alpha uses
+`~/Applications/AndroidMaiden Preview.app` and `~/.androidmaiden-preview`. Both can discover
+the same Gallery model. The preview starts with its own settings and chats. Previous bundles
+remain in `.artifacts/macos-arm64`. Never open a migrated v13 database with v0.2.0.
+
+Media preparation requires local FFmpeg and ffprobe in a Homebrew or system bin directory.
+Alternatively set `MAIDEN_FFMPEG` to the absolute executable path with ffprobe alongside.
+See the [release checklist and model tests](../Docs/qa/LocalVoiceMultimodal.md).
 
 Open **Advanced LLM Settings** to discover Gallery models or import a `.litertlm` file. Choose
 **On-device** in Character Chat to use the active model. Backend controls, speculative decoding for
@@ -102,7 +109,7 @@ and model activity summaries. The app icon can be changed in **Settings → Appe
 AndroidMaiden writes its runtime cache to `~/Library/Caches/com.example.androidmaiden/litert-lm`.
 
 To include the real model in the JVM smoke test, set `ANDROIDMAIDEN_TEST_MODEL` to its absolute path
-and run `./gradlew :composeApp:jvmTest --rerun`.
+and run `./gradlew :shared:jvmTest --tests "*InstalledGemmaTest" --rerun`.
 
 ### USB File Transfer on macOS
 

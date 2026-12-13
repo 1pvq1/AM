@@ -1,11 +1,16 @@
 package com.example.androidmaiden.presentation.ui.screens.settings.general
 
+import com.example.androidmaiden.presentation.ui.screens.settings.SettingRow
+import com.example.androidmaiden.presentation.ui.screens.settings.SettingTarget
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import com.example.androidmaiden.presentation.ui.screens.settings.RichPicker
 import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.platform.*
 import com.example.androidmaiden.presentation.ui.screens.settings.Language
@@ -19,7 +24,7 @@ internal val LocalAppLanguageSelection = compositionLocalOf<AppLanguageSelection
 @Composable
 internal fun LanguageSettingsGroup() {
     val selection = LocalAppLanguageSelection.current
-    LanguageSettingsGroup(selection?.language ?: Language.FOLLOW_SYSTEM) { selection?.onChange?.invoke(it) }
+    LanguageOptions(selection?.language ?: Language.FOLLOW_SYSTEM, selection?.onChange)
 }
 
 /**
@@ -34,55 +39,42 @@ fun PreviewLanguageSettingsGroup() {
     )
 }
 
-/**
- * A group of settings for changing the application language.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun LanguageSettingsGroup(
-    language: Language,
-    onLanguageChange: (Language) -> Unit
-) {
-    val languageOptions = remember { Language.entries }
-    var expanded by remember { mutableStateOf(false) }
-    val selectedLanguageText = language.getDisplayName()
+internal val Language.nativeName: String?
+    get() = when (this) {
+        Language.FOLLOW_SYSTEM -> null
+        Language.ENGLISH -> "English"
+        Language.CHINESE -> "中文"
+        Language.RUSSIAN -> "Русский"
+        Language.FRENCH -> "Français"
+        Language.ARABIC -> "العربية"
+    }
 
-    SettingsGroup(stringResource(id = "settings_language_title")) {
-        Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            ExposedDropdownMenuBox(
-                expanded = expanded,
-                onExpandedChange = { expanded = !expanded }
-            ) {
-                OutlinedTextField(
-                    value = selectedLanguageText,
-                    onValueChange = {},
-                    readOnly = true,
-                    singleLine = true,
-                    label = { Text(stringResource(id = "settings_language_title")) },
-                    leadingIcon = {
-                        Icon(
-                            Icons.Default.Language,
-                            contentDescription = stringResource(id = "settings_language_title")
-                        )
-                    },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                    modifier = Modifier.menuAnchor().fillMaxWidth()
-                )
-                ExposedDropdownMenu(
-                    expanded = expanded,
-                    onDismissRequest = { expanded = false }
-                ) {
-                    languageOptions.forEachIndexed { index, lang ->
-                        DropdownMenuItem(
-                            text = { Text(lang.getDisplayName()) },
-                            onClick = {
-                                onLanguageChange(lang)
-                                expanded = false
-                            }
-                        )
-                        if (index == 0) { // Add a divider after the "System" option
-                            HorizontalDivider()
-                        }
+@Composable
+fun LanguageSettingsGroup(language: Language, onLanguageChange: (Language) -> Unit) {
+    LanguageOptions(language, onLanguageChange)
+}
+
+@Composable
+private fun LanguageOptions(language: Language, change: ((Language) -> Unit)?) {
+    val title = stringResource("settings_language_title")
+    SettingsGroup(title) {
+        SettingRow(SettingTarget.APP_LANGUAGE) {
+            RichPicker(
+                title, Icons.Default.Language, language,
+                Language.entries.map { it to (it.nativeName ?: it.getDisplayName()) },
+                onSelect = { change?.invoke(it) },
+                enabled = change != null,
+                subtitle = { it.getDisplayName() }
+            ) { option ->
+                val flagSize = with(LocalDensity.current) { 20.dp.toSp() }
+                Box(Modifier.size(36.dp, 24.dp), contentAlignment = Alignment.Center) {
+                    when (option) {
+                        Language.FOLLOW_SYSTEM -> Icon(Icons.Default.Language, null)
+                        Language.ENGLISH -> Text("🇬🇧", fontSize = flagSize, lineHeight = flagSize)
+                        Language.CHINESE -> Text("🇨🇳", fontSize = flagSize, lineHeight = flagSize)
+                        Language.RUSSIAN -> Text("🇷🇺", fontSize = flagSize, lineHeight = flagSize)
+                        Language.FRENCH -> Text("🇫🇷", fontSize = flagSize, lineHeight = flagSize)
+                        Language.ARABIC -> Text("🇸🇦", fontSize = flagSize, lineHeight = flagSize)
                     }
                 }
             }

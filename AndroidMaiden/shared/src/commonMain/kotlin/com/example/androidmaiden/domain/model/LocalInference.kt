@@ -21,7 +21,8 @@ data class LocalInferenceStatus(
     val backend: LocalBackend? = null,
     val modelId: String? = null,
     val notice: String? = null,
-    val modelName: String? = null
+    val modelName: String? = null,
+    val encoders: Set<com.example.androidmaiden.domain.service.ChatAttachmentKind> = emptySet()
 )
 
 /** Native timings for a single benchmark turn. A null load time means the engine was reused. */

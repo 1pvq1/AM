@@ -51,6 +51,33 @@ class AndroidFileStorage(
         Build.VERSION.SDK_INT <= 28 && context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
     }
 
+    override suspend fun capability(path: String): StorageCapability = withContext(Dispatchers.IO) {
+        try {
+            if (isProtectedPath(path)) {
+                return@withContext StorageCapability(FileAccess.Restricted, FileAccess.Restricted, DirectoryIssue.ProtectedPath)
+            }
+            val file = File(path)
+            val state = Environment.getExternalStorageState(file)
+            when {
+                state != Environment.MEDIA_MOUNTED && state != Environment.MEDIA_MOUNTED_READ_ONLY ->
+                    StorageCapability(FileAccess.Unavailable, FileAccess.Unavailable, DirectoryIssue.VolumeUnavailable)
+                file.canonicalPath != path ->
+                    StorageCapability(FileAccess.Restricted, FileAccess.Restricted, DirectoryIssue.ProtectedPath)
+                !broadReadAccess() ->
+                    StorageCapability(FileAccess.Restricted, FileAccess.Restricted, DirectoryIssue.PermissionRequired)
+                state == Environment.MEDIA_MOUNTED_READ_ONLY ->
+                    StorageCapability(FileAccess.Ready, FileAccess.Restricted, DirectoryIssue.ReadOnlyMount)
+                !broadWriteAccess() ->
+                    StorageCapability(FileAccess.Ready, FileAccess.Restricted, DirectoryIssue.PermissionRequired)
+                else -> StorageCapability(FileAccess.Ready, FileAccess.Ready)
+            }
+        } catch (_: SecurityException) {
+            StorageCapability(FileAccess.Restricted, FileAccess.Restricted, DirectoryIssue.PermissionRequired)
+        } catch (_: java.io.IOException) {
+            StorageCapability(FileAccess.Error, FileAccess.Error, DirectoryIssue.IoFailure)
+        }
+    }
+
     override suspend fun list(path: String): DirectoryListing = withContext(Dispatchers.IO) {
         try {
             if (isProtectedPath(path)) {
@@ -103,6 +130,8 @@ class AndroidFileStorage(
 
     override suspend fun identify(path: String): FileIdentity? = withContext(Dispatchers.IO) {
         guarded {
+            val access = capability(path)
+            if (access.read != FileAccess.Ready) throw FileStorageException(access.read, access.issue?.name)
             val file = resolve(path)
             stat(file)?.let { describe(file, it) }
         }
@@ -354,23 +383,26 @@ class AndroidFileStorage(
 
     @Suppress("DEPRECATION")
     private fun appContext(file: File, readArchive: Boolean): FileAppContext? {
-        if (ownedCache(file)) return FileAppContext(context.packageName, null, "App-owned cache")
+        if (ownedCache(file)) return FileAppContext(context.packageName, null, "App-owned cache", installed = true)
+        if (readArchive && file.extension.equals("apk", true)) {
+            val info = runCatching { context.packageManager.getPackageArchiveInfo(file.absolutePath, 0) }.getOrNull()
+            if (info != null) return packageContext(info.packageName, "APK manifest")
+        }
         val relative = sharedVolumeRoot(file)?.let { file.absolutePath.removePrefix(it).trimStart('/') }.orEmpty()
         val segments = relative.split('/')
         val packageName = segments.getOrNull(2)?.takeIf { candidate ->
             segments[0].equals("Android", true) && segments[1].equals("media", true) &&
                 packageNamePattern.matches(candidate)
         }
-        if (packageName != null) {
-            val label = runCatching { context.packageManager.getApplicationInfo(packageName, 0)
-                .loadLabel(context.packageManager).toString() }.getOrNull()
-            return FileAppContext(packageName, label, "Android media folder")
-        }
-        if (readArchive && file.extension.equals("apk", true)) {
-            val info = runCatching { context.packageManager.getPackageArchiveInfo(file.absolutePath, 0) }.getOrNull()
-            return info?.let { FileAppContext(it.packageName, null, "APK manifest") }
-        }
-        return null
+        return packageName?.let { packageContext(it, "Android media folder") }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun packageContext(packageName: String, source: String): FileAppContext {
+        val manager = context.packageManager
+        val info = runCatching { manager.getApplicationInfo(packageName, 0) }.getOrNull()
+        val label = info?.let { runCatching { it.loadLabel(manager).toString() }.getOrNull() }
+        return FileAppContext(packageName, label, source, installed = true.takeIf { info != null })
     }
 
     private fun recoveryFile(key: String): File {
@@ -400,6 +432,9 @@ class AndroidFileStorage(
             relative == "Android/obb" || relative.startsWith("Android/obb/") ||
             (writing && (!broadWriteAccess() || relative.isEmpty()))
         ) throw FileStorageException(FileAccess.Restricted)
+        if (writing && Environment.getExternalStorageState(file) != Environment.MEDIA_MOUNTED) {
+            throw FileStorageException(FileAccess.Restricted, "Storage is not writable")
+        }
         return file
     }
 

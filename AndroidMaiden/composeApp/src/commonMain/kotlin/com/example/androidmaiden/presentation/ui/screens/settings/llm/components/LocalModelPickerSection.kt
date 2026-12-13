@@ -1,7 +1,14 @@
 package com.example.androidmaiden.presentation.ui.screens.settings.llm.components
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
+import com.example.androidmaiden.presentation.ui.theme.core.withTabularFigures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -10,7 +17,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.domain.model.*
 import com.example.androidmaiden.presentation.ui.screens.settings.llm.LocalModelUiState
@@ -36,6 +42,7 @@ fun LocalModelPickerSection(
     onAddFolderClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val enabled = !uiState.isScanning && !uiState.runtimeBusy
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
@@ -47,10 +54,10 @@ fun LocalModelPickerSection(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                itemVerticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -69,21 +76,21 @@ fun LocalModelPickerSection(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    IconButton(onClick = onAddFolderClick) {
+                    IconButton(onClick = onAddFolderClick, enabled = enabled) {
                         Icon(
                             imageVector = Icons.Default.CreateNewFolder,
                             contentDescription = "Add Model Folder",
                             tint = MaterialTheme.colorScheme.primary
                         )
                     }
-                    if (uiState.canImportFile) IconButton(onClick = onImportClick, enabled = !uiState.isScanning) {
+                    if (uiState.canImportFile) IconButton(onClick = onImportClick, enabled = enabled) {
                         Icon(
                             imageVector = Icons.Default.FolderOpen,
                             contentDescription = "Import Model File",
                             tint = MaterialTheme.colorScheme.primary
                         )
                     }
-                    IconButton(onClick = onScanClick, enabled = !uiState.isScanning) {
+                    IconButton(onClick = onScanClick, enabled = enabled) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
                             contentDescription = "Scan Models",
@@ -95,7 +102,7 @@ fun LocalModelPickerSection(
 
             Text(
                 text = if (uiState.hasDesktopRuntime) {
-                    "Uses .litertlm files from AI Edge Gallery or a folder you add."
+                    "Select a .litertlm file from AI Edge Gallery or an added folder for on-device chat."
                 } else {
                     "Scans downloaded models (.task, .bin, .tflite, .gguf, .onnx) from public storage, AI Edge Gallery, and user-added folder trees."
                 },
@@ -173,7 +180,8 @@ fun LocalModelPickerSection(
                         LocalModelItemRow(
                             model = model,
                             isSelected = isSelected,
-                            onClick = { if (!uiState.isScanning) onSelectModel(model.id) }
+                            enabled = enabled && model.isAvailable,
+                            onClick = { onSelectModel(model.id) }
                         )
                     }
                 }
@@ -193,85 +201,65 @@ fun LocalModelPickerSection(
 private fun LocalModelItemRow(
     model: LocalAiModel,
     isSelected: Boolean,
+    enabled: Boolean,
     onClick: () -> Unit
 ) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick),
-        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-        tonalElevation = 2.dp
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = model.name,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    // Source tag badge
-                    Box(
-                        modifier = Modifier
-                            .background(
-                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                shape = RoundedCornerShape(4.dp)
-                            )
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = model.sourceTag,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                    }
-                    // Format badge
-                    Box(
-                        modifier = Modifier
-                            .background(
-                                color = when (model.format) {
-                                    ModelFileFormat.TASK -> MaterialTheme.colorScheme.tertiaryContainer
-                                    ModelFileFormat.TFLITE -> MaterialTheme.colorScheme.primaryContainer
-                                    ModelFileFormat.GGUF -> MaterialTheme.colorScheme.errorContainer
-                                    else -> MaterialTheme.colorScheme.surfaceVariant
-                                },
-                                shape = RoundedCornerShape(4.dp)
-                            )
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = model.format.name,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer
-                        )
-                    }
+    val path = model.path.ifBlank { model.uriString }
+    var inspect by remember(model.id, path) { mutableStateOf(false) }
+    if (inspect) {
+        val clipboard = LocalClipboardManager.current
+        AlertDialog(
+            onDismissRequest = { inspect = false },
+            title = { Text(model.name) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    SelectionContainer { Text(path) }
                 }
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "${model.getFormattedSize()} • ${model.path}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.outline
-                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    clipboard.setText(AnnotatedString(path))
+                    inspect = false
+                }) { Text("Copy path") }
+            },
+            dismissButton = { TextButton(onClick = { inspect = false }) { Text("Close") } }
+        )
+    }
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = if (isSelected) colors.primaryContainer else colors.surface
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(
+                Modifier.weight(1f).selectable(isSelected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+                    .padding(start = 12.dp, top = 12.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(model.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    RadioButton(selected = isSelected, onClick = null, enabled = enabled)
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    listOf(model.format.name, model.sourceTag).forEach { label ->
+                        Surface(shape = MaterialTheme.shapes.small, color = colors.secondaryContainer) {
+                            Text(label, Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    Text(model.getFormattedSize(), style = MaterialTheme.typography.labelMedium.withTabularFigures())
+                }
+                Text(path, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                if (!model.isAvailable) Text("File unavailable", color = colors.error)
             }
-
-            RadioButton(
-                selected = isSelected,
-                onClick = onClick
-            )
+            IconButton(onClick = { inspect = true }, enabled = path.isNotBlank()) {
+                Icon(Icons.Default.Info, "Inspect path for ${model.name}")
+            }
         }
     }
 }
-
 
 /** Previews the selected Gallery model and registration feedback. */
 @Preview

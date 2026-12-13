@@ -30,7 +30,7 @@ val sharedModule = module {
     single { FileRepository(get(), get(), get(), get()) }
     single { SettingsRepository(get()) }
     single { LocalModelProfiles(get(), get()) }
-    single { ChatRepository(get(), get()) }
+    single { ChatRepository(get(), get(), get()) }
     single<TodoRepository> { TodoRepositoryImpl(get(), get()) }
     factory { GetTodosUseCase(get()) }
     single<HardwareRepository> { HardwareRepositoryImpl() }

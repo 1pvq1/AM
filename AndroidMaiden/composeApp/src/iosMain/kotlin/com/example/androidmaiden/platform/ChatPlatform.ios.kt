@@ -3,14 +3,10 @@
 package com.example.androidmaiden.platform
 
 import androidx.compose.runtime.*
-import com.example.androidmaiden.domain.model.ChatImage
-import kotlinx.cinterop.addressOf
-import kotlinx.cinterop.usePinned
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import platform.darwin.NSObject
 import platform.Foundation.NSProcessInfo
@@ -20,48 +16,40 @@ import platform.UIKit.UIApplication
 import platform.UIKit.UIDevice
 import platform.UIKit.UIDocumentPickerDelegateProtocol
 import platform.UIKit.UIDocumentPickerViewController
-import platform.UniformTypeIdentifiers.UTTypeJPEG
-import platform.UniformTypeIdentifiers.UTTypePNG
-import platform.posix.fclose
-import platform.posix.fopen
-import platform.posix.fread
+
+import com.example.androidmaiden.domain.service.AttachmentInput
+import com.example.androidmaiden.domain.service.AttachmentSource
+import androidx.compose.ui.Modifier
+import platform.UniformTypeIdentifiers.UTTypeData
+import okio.FileSystem
+import okio.Path.Companion.toPath
 
 @Composable
-internal actual fun rememberChatImagePicker(onResult: (Result<ChatImage>) -> Unit): () -> Unit {
-    val callback by rememberUpdatedState(onResult)
-    val scope = rememberCoroutineScope()
+internal actual fun rememberAttachmentPicker(onFiles: (List<AttachmentInput>) -> Unit): () -> Unit {
+    val callback by rememberUpdatedState(onFiles)
     val delegate = remember {
         object : NSObject(), UIDocumentPickerDelegateProtocol {
             override fun documentPicker(controller: UIDocumentPickerViewController, didPickDocumentsAtURLs: List<*>) {
-                val url = didPickDocumentsAtURLs.firstOrNull() as? NSURL ?: return
-                scope.launch {
-                    val result = withContext(Dispatchers.Default) {
-                        runCatching {
-                            val path = checkNotNull(url.path) { "Could not open the image." }
-                            val file = checkNotNull(fopen(path, "rb")) { "Could not open the image." }
-                            val buffer = ByteArray(MAX_CHAT_IMAGE_BYTES + 1)
-                            val length = try {
-                                buffer.usePinned { fread(it.addressOf(0), 1uL, buffer.size.toULong(), file).toInt() }
-                            } finally {
-                                fclose(file)
-                            }
-                            val bytes = buffer.copyOf(length)
-                            readChatImage(url.lastPathComponent ?: "Image", bytes).getOrThrow()
-                        }
+                callback(didPickDocumentsAtURLs.filterIsInstance<NSURL>().map { url ->
+                    AttachmentInput(url.lastPathComponent.orEmpty(), AttachmentSource.PICKER) {
+                        FileSystem.SYSTEM.source(requireNotNull(url.path).toPath())
                     }
-                    callback(result)
-                }
+                })
             }
         }
     }
     return {
-        val controller = UIDocumentPickerViewController(forOpeningContentTypes = listOf(UTTypePNG, UTTypeJPEG), asCopy = true)
+        val controller = UIDocumentPickerViewController(forOpeningContentTypes = listOf(UTTypeData), asCopy = true)
+        controller.allowsMultipleSelection = true
         controller.delegate = delegate
         val root = UIApplication.sharedApplication.keyWindow?.rootViewController
         (root?.presentedViewController ?: root)?.presentViewController(controller, animated = true, completion = null)
         Unit
     }
 }
+
+@Composable
+internal actual fun Modifier.composerDrop(onHover: (Boolean) -> Unit, onFiles: (List<AttachmentInput>) -> Unit): Modifier = this
 
 @Composable
 internal actual fun rememberChatHardware(): Flow<ChatHardwareSample> = remember {

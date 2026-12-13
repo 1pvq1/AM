@@ -6,7 +6,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import com.example.androidmaiden.platform.stringResource
+import com.example.androidmaiden.presentation.ui.theme.core.AppSpacing
+import com.example.androidmaiden.presentation.ui.theme.core.withTabularFigures
 import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.domain.model.*
 import com.example.androidmaiden.presentation.ui.screens.todo.TodoHomeState
@@ -28,96 +33,53 @@ fun PanelOfTask(viewModel: TodoViewModel) {
 
 /** Displays the first few active tasks as an independent home summary. */
 @Composable
-private fun TaskPanelContent(uiState: TodoHomeState, onChecked: (TodoItem, Boolean) -> Unit) {
-    val previewTasks = uiState.items
-    val remaining = uiState.totalCount - uiState.completedCount - previewTasks.size
-
-    Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.fillMaxWidth().padding(8.dp)
-    ) {
-        OutlinedCard(
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = if (uiState.totalCount == 0) "Tasks" else "Tasks (${uiState.completedCount}/${uiState.totalCount})",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-
-                uiState.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (uiState.isLoading) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                } else if (previewTasks.isEmpty()) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "No active tasks",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                } else {
-                    previewTasks.forEach { task ->
-                        TaskPreviewItem(
-                            task = task,
-                            onCheckedChange = { checked ->
-                                onChecked(task, checked)
-                            }
-                        )
-                    }
-
-                    if (remaining > 0) {
-                        Text(
-                            text = "... and $remaining more tasks",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.align(Alignment.End).padding(top = 4.dp)
-                        )
-                    }
+internal fun TaskPanelContent(uiState: TodoHomeState, onChecked: (TodoItem, Boolean) -> Unit) {
+    val total = uiState.totalCount
+    val done = uiState.completedCount
+    val remaining = total - done - uiState.items.size
+    Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.fillMaxWidth().padding(AppSpacing.large), verticalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource("home_daily_tasks"), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                if (total > 0) {
+                    Text("$done / $total", style = MaterialTheme.typography.titleMedium.withTabularFigures(),
+                        color = MaterialTheme.colorScheme.primary)
                 }
+            }
+            if (uiState.isLoading) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            } else if (total > 0) {
+                LinearProgressIndicator(progress = { done.toFloat() / total }, modifier = Modifier.fillMaxWidth())
+            }
+            uiState.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (!uiState.isLoading && uiState.error == null && uiState.items.isEmpty()) {
+                Text(stringResource(if (total == 0) "home_empty" else "home_complete"),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            uiState.items.forEach { task ->
+                key(task.id) { TaskPreviewItem(task) { onChecked(task, it) } }
+            }
+            if (remaining > 0) {
+                Text(stringResource("home_more") + "  " + remaining,
+                    style = MaterialTheme.typography.labelLarge.withTabularFigures(),
+                    color = MaterialTheme.colorScheme.primary)
             }
         }
     }
 }
 
-/**
- * A simplified list item for task preview.
- *
- * @param task Target task item preview.
- * @param onCheckedChange Callback when check box is toggled.
- */
 @Composable
 fun TaskPreviewItem(task: TodoItem, onCheckedChange: (Boolean) -> Unit) {
     Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .toggleable(task.isChecked, role = Role.Checkbox, onValueChange = onCheckedChange),
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth()
+        horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium)
     ) {
-        Checkbox(
-            checked = task.isChecked,
-            onCheckedChange = onCheckedChange
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = task.text,
-            style = MaterialTheme.typography.bodyLarge,
-            color = if (task.isChecked)
-                MaterialTheme.colorScheme.outline
-            else
-                MaterialTheme.colorScheme.onSurface,
-            maxLines = 1
-        )
+        Checkbox(checked = task.isChecked, onCheckedChange = null)
+        Text(task.text, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
-
 
 /** Preview for a populated independent home task list. */
 @Preview

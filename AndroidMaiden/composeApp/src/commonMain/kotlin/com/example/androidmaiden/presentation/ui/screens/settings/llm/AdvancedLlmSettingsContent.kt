@@ -70,21 +70,12 @@ fun AdvancedLlmSettingsContent(
             contentPadding = PaddingValues(vertical = 16.dp)
         ) {
             item {
-                Text(
-                    text = stringResource(id = "settings_advanced_llm_description"),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            item {
                 LocalModelsSection(
                     localLlmAddress = uiState.localLlmAddress,
                     localApiKey = uiState.localApiKey,
-                    localLlmStatus = uiState.localLlmStatus,
-                    localHelpText = uiState.localHelpText,
-                    localHelpLink = uiState.localHelpLink,
-                    isCheckingLocalLlm = uiState.isCheckingLocalLlm,
+                    probe = uiState.probe(NetworkProbe.LOCAL),
+                    refreshing = uiState.isFetchingModels,
+                    refreshFailed = uiState.modelRefreshFailed,
                     onLocalLlmAddressChange = onLocalLlmAddressChange,
                     onLocalApiKeyChange = onLocalApiKeyChange,
                     onConnect = onConnect,
@@ -106,6 +97,7 @@ fun AdvancedLlmSettingsContent(
                         onBenchmark = localModelViewModel::runBenchmark,
                         onCancelBenchmark = localModelViewModel::cancelBenchmark,
                         onUnload = localModelViewModel::unloadModel,
+                        onLoad = localModelViewModel::loadModel,
                         onOpenHardware = onOpenHardware
                     )
                 }

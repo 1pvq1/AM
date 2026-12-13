@@ -28,25 +28,7 @@ fun AppTheme(
     buttonDisplayStyle: ButtonDisplayStyle = ButtonDisplayStyle.ICON_ONLY,
     content: @Composable () -> Unit
 ) {
-    val darkTheme = when (themeMode) {
-        ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
-        ThemeMode.SYSTEM -> isSystemInDarkTheme()
-    }
-
-    val dynamicColorScheme = rememberDynamicColorScheme(darkTheme)
-    
-    val colorScheme = if (useDynamicColor && dynamicColorScheme != null) {
-        dynamicColorScheme
-    } else {
-        when (themeType) {
-            AppThemeType.DEFAULT -> if (darkTheme) DarkDefaultColorScheme else LightDefaultColorScheme
-            AppThemeType.MAIDEN -> if (darkTheme) DarkMaidenColorScheme else LightMaidenColorScheme
-            AppThemeType.TOKYO_NIGHT -> if (darkTheme) DarkTokyoNightColorScheme else LightTokyoNightColorScheme
-            AppThemeType.CUSTOM_ONE -> if (darkTheme) DarkDefaultColorScheme else LightDefaultColorScheme // Placeholder
-
-        }
-    }
+    val colorScheme = resolvedColorScheme(themeType, themeMode, useDynamicColor)
 
     CompositionLocalProvider(
         LocalButtonDisplayStyle provides buttonDisplayStyle,
@@ -59,5 +41,20 @@ fun AppTheme(
             shapes = AppShapes,
             content = content
         )
+    }
+}
+
+@Composable
+internal fun resolvedColorScheme(type: AppThemeType, mode: ThemeMode, dynamic: Boolean = false): ColorScheme {
+    val dark = when (mode) {
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+    }
+    if (dynamic) rememberDynamicColorScheme(dark)?.let { return it }
+    return when (type) {
+        AppThemeType.DEFAULT, AppThemeType.CUSTOM_ONE -> if (dark) DarkDefaultColorScheme else LightDefaultColorScheme
+        AppThemeType.MAIDEN -> if (dark) DarkMaidenColorScheme else LightMaidenColorScheme
+        AppThemeType.TOKYO_NIGHT -> if (dark) DarkTokyoNightColorScheme else LightTokyoNightColorScheme
     }
 }

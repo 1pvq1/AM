@@ -1,6 +1,7 @@
 package com.example.androidmaiden.presentation.ui.screens.settings.appearance
 
 import androidx.compose.foundation.layout.*
+import com.example.androidmaiden.platform.stringResource
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -13,7 +14,7 @@ import org.jetbrains.compose.ui.tooling.preview.*
 @Composable
 internal fun AppIconSetting(icon: AppIcon, onSelect: (AppIcon) -> Unit) {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("App icon", style = MaterialTheme.typography.bodyLarge)
+        Text(stringResource("settings_app_icon"), style = MaterialTheme.typography.bodyLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AppIcon.entries.forEach { choice ->
                 FilterChip(

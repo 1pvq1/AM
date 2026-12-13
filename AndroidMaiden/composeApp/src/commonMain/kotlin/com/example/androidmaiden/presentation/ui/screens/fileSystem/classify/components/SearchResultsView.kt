@@ -33,6 +33,7 @@ import kotlin.time.Instant
 @Composable
 fun SearchResultsView(
     results: List<FileItem>,
+    onMore: (() -> Unit)? = null,
     onFileClick: (FileItem) -> Unit
 ) {
     val stage = LocalStageFile.current
@@ -42,10 +43,10 @@ fun SearchResultsView(
         }
     } else {
         LazyColumn(contentPadding = PaddingValues(16.dp)) {
-            items(results) { file ->
+            items(results, key = { it.path }) { file ->
                 ListItem(
                     headlineContent = { Text(file.name) },
-                    supportingContent = { Text(file.path, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    supportingContent = { Text(file.path) },
                     leadingContent = {
                         Icon(
                             imageVector = if (file.isDirectory) Icons.Default.Folder else Icons.AutoMirrored.Filled.InsertDriveFile,
@@ -58,6 +59,9 @@ fun SearchResultsView(
                     modifier = Modifier.fillMaxWidth().clickable { onFileClick(file) }
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+            }
+            if (onMore != null) item(key = "more-search-results") {
+                TextButton(onClick = onMore) { Text("Load more files") }
             }
         }
     }

@@ -1,6 +1,7 @@
 package com.example.androidmaiden.data.repository
 
 import androidx.datastore.core.DataStore
+import com.example.androidmaiden.domain.service.VoicePreferences
 import androidx.datastore.preferences.core.*
 import com.example.androidmaiden.domain.model.*
 import com.example.androidmaiden.domain.service.SYSTEM_SPEECH_ENGINE
@@ -15,7 +16,12 @@ import kotlinx.coroutines.flow.map
 class SettingsRepository(private val dataStore: DataStore<Preferences>) {
 
     private object Keys {
+        val IMMERSIVE_DISPLAY = booleanPreferencesKey("immersive_display")
         val LAST_CHAT_SESSION = stringPreferencesKey("last_chat_session")
+        val STT = stringPreferencesKey("stt_engine")
+        val LANGUAGE_HINT = stringPreferencesKey("stt_locale")
+        val VISUALIZER = stringPreferencesKey("voice_visualization")
+        val TRANSLATION = stringPreferencesKey("voice_translation")
         val CHAT_SPEECH_ENGINE = stringPreferencesKey("chat_speech_engine")
         val CHAT_DEVELOPER_MODE = booleanPreferencesKey("chat_developer_mode")
         val ANCHORED_CHAT = booleanPreferencesKey("anchored_chat")
@@ -58,7 +64,23 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val HIDDEN_FILTER_MODE = stringPreferencesKey("hidden_filter_mode")
     }
 
+    val immersiveDisplay = dataStore.data.map { it[Keys.IMMERSIVE_DISPLAY] ?: false }.distinctUntilChanged()
+
+    suspend fun saveImmersiveDisplay(enabled: Boolean) = dataStore.edit { it[Keys.IMMERSIVE_DISPLAY] = enabled }
+
     val lastChatSession = dataStore.data.map { it[Keys.LAST_CHAT_SESSION] }
+    val voicePreferences = dataStore.data.map {
+        VoicePreferences(it[Keys.STT] ?: "system", it[Keys.LANGUAGE_HINT].orEmpty(),
+            it[Keys.VISUALIZER] ?: "bars", it[Keys.TRANSLATION] ?: "zh-CN")
+    }.distinctUntilChanged()
+
+    suspend fun saveVoicePreferences(value: VoicePreferences) = dataStore.edit {
+        it[Keys.STT] = value.engine
+        it[Keys.LANGUAGE_HINT] = value.language
+        it[Keys.VISUALIZER] = value.visualization
+        it[Keys.TRANSLATION] = value.translation
+    }
+
     val chatSpeechEngine = dataStore.data.map { it[Keys.CHAT_SPEECH_ENGINE] ?: SYSTEM_SPEECH_ENGINE }.distinctUntilChanged()
     val chatDeveloperMode = dataStore.data.map { it[Keys.CHAT_DEVELOPER_MODE] ?: false }
     val chatDisplaySettings: Flow<ChatDisplaySettings> = dataStore.data.map { preferences ->

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Modifier
 import androidx.compose.material3.*
 import com.example.androidmaiden.data.repository.FileDiagnosticsRepository
+import com.example.androidmaiden.data.repository.SuggestionScope
 import org.koin.compose.koinInject
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.*
 import com.example.androidmaiden.presentation.ui.adaptive.LocalWindowSizeClass
@@ -24,10 +25,13 @@ import kotlin.time.ExperimentalTime
 @ExperimentalTime
 @Composable
 fun FileAnalysisPage(
-    onNavigateUp: () -> Unit = {}
+    onNavigateUp: () -> Unit = {},
+    initialFolder: String? = null
 ) {
     val vm: FileScannerViewModel = koinViewModel()
+    LaunchedEffect(initialFolder) { initialFolder?.let(vm::openRealFolder) }
     val diagnostics: FileDiagnosticsRepository = koinInject()
+    val openRules = LocalOpenOrganizationRules.current
     var summaryPath by remember { mutableStateOf<String?>(null) }
     val stage = LocalStageFile.current
     val scanRuns by vm.scanRuns.collectAsState(initial = emptyList())
@@ -95,6 +99,10 @@ fun FileAnalysisPage(
 
     summaryPath?.let { path ->
         AnalysisFolderSheet(path, diagnostics, onDismiss = { summaryPath = null },
-            onJump = { folder -> summaryPath = null; vm.jumpToPath(folder) }, onStage = stage)
+            onJump = { folder -> summaryPath = null; vm.jumpToPath(folder) }, onStage = stage,
+            onSuggestions = openRules?.let { open -> {
+                summaryPath = null
+                open(SuggestionScope(path), false)
+            } })
     }
 }

@@ -1,6 +1,10 @@
 package com.example.androidmaiden.presentation.ui.screens.settings
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.example.androidmaiden.presentation.ui.screens.settings.general.NotificationsSettingsGroup
 import com.example.androidmaiden.presentation.ui.adaptive.*
 import com.example.androidmaiden.domain.model.AppThemeType
 import com.example.androidmaiden.domain.model.ButtonDisplayStyle
@@ -8,8 +12,37 @@ import com.example.androidmaiden.presentation.ui.screens.settings.appearance.Cha
 import com.example.androidmaiden.presentation.ui.screens.settings.appearance.ChatPersonalizationSettingsGroup
 import com.example.androidmaiden.domain.model.ThemeMode
 import com.example.androidmaiden.presentation.ui.screens.settings.llm.AdvancedLlmSettingsUiState
+import com.example.androidmaiden.presentation.ui.screens.settings.llm.NetworkProbe
 import com.example.androidmaiden.presentation.ui.theme.AppTheme
 import org.jetbrains.compose.ui.tooling.preview.Preview
+
+internal enum class SettingsLayout { LIST, GRID, LIST_DETAIL }
+
+internal val WindowSizeCategory.defaultSettingsLayout: SettingsLayout
+    get() = when (this) {
+        WindowSizeCategory.Compact -> SettingsLayout.LIST
+        WindowSizeCategory.Medium -> SettingsLayout.GRID
+        WindowSizeCategory.Expanded -> SettingsLayout.LIST_DETAIL
+    }
+
+internal val WindowSizeCategory.settingsLayouts: List<SettingsLayout>
+    get() = if (this == WindowSizeCategory.Expanded) SettingsLayout.entries
+    else listOf(SettingsLayout.LIST, SettingsLayout.GRID)
+
+/** Keep all three slots in composition so a resize never discards a manual choice. */
+@Composable
+internal fun rememberSettingsLayout(
+    width: WindowSizeCategory,
+    initial: SettingsLayout? = null
+): MutableState<SettingsLayout> {
+    val choices = WindowSizeCategory.entries.map { category ->
+        rememberSaveable {
+            mutableStateOf(initial?.takeIf { category == width && it in category.settingsLayouts }
+                ?: category.defaultSettingsLayout)
+        }
+    }
+    return choices[width.ordinal]
+}
 
 /**
  * The Adaptive Coordinator for the Settings screen.
@@ -17,8 +50,8 @@ import org.jetbrains.compose.ui.tooling.preview.Preview
 @Composable
 fun SettingsAdaptiveCoordinator(
     windowSizeClass: WindowSizeClass,
-    selectedSection: SettingsSection,
-    onSectionSelect: (SettingsSection) -> Unit,
+    selectedSection: SettingsSection?,
+    onSectionSelect: (SettingsSection?) -> Unit,
     themeMode: ThemeMode,
     onThemeModeChange: (ThemeMode) -> Unit,
     themeType: AppThemeType,
@@ -39,13 +72,14 @@ fun SettingsAdaptiveCoordinator(
     checkLocalLlmConnection: () -> Unit,
     onNavigateToAdvancedLlmSettings: () -> Unit,
     onNavigateToControlAppearance: () -> Unit = {},
+    checkPreset: (NetworkProbe?) -> Unit = {},
+    summary: @Composable (SettingsSection) -> String = { "" },
     chatDisplayContent: @Composable () -> Unit = { ChatPersonalizationSettingsGroup() },
+    notificationContent: @Composable () -> Unit = { NotificationsSettingsGroup() },
     developerContent: @Composable () -> Unit = { ChatDeveloperSettingsGroup() }
 ) {
-    val isWide = windowSizeClass.widthCategory != WindowSizeCategory.Compact
-    
     SettingsContent(
-        isWide = isWide,
+        widthCategory = windowSizeClass.widthCategory,
         selectedSection = selectedSection,
         onSectionSelect = onSectionSelect,
         themeMode = themeMode,
@@ -65,10 +99,13 @@ fun SettingsAdaptiveCoordinator(
         networkUiState = networkUiState,
         onOnlineCheckUrlChange = onOnlineCheckUrlChange,
         checkOnlineConnection = checkOnlineConnection,
+        checkPreset = checkPreset,
         checkLocalLlmConnection = checkLocalLlmConnection,
         onNavigateToAdvancedLlmSettings = onNavigateToAdvancedLlmSettings,
         onNavigateToControlAppearance = onNavigateToControlAppearance,
+        summary = summary,
         chatDisplayContent = chatDisplayContent,
+        notificationContent = notificationContent,
         developerContent = developerContent
     )
 }
@@ -133,7 +170,7 @@ fun SettingsScreenExpandedPreview() {
 private fun SettingsAdaptiveCoordinatorPreviewHelper(widthCategory: WindowSizeCategory) {
     SettingsAdaptiveCoordinator(
         windowSizeClass = WindowSizeClass(widthCategory, WindowSizeCategory.Medium),
-        selectedSection = SettingsSection.APPEARANCE,
+        selectedSection = null,
         onSectionSelect = { },
         themeMode = ThemeMode.SYSTEM,
         onThemeModeChange = { },

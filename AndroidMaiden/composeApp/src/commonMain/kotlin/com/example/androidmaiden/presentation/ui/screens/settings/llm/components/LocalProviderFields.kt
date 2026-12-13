@@ -1,9 +1,9 @@
 package com.example.androidmaiden.presentation.ui.screens.settings.llm.components
 
-import androidx.compose.foundation.clickable
+import com.example.androidmaiden.presentation.ui.screens.settings.general.ProbeResult
+import com.example.androidmaiden.presentation.ui.screens.settings.llm.ProbeState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.*
@@ -21,41 +21,15 @@ import org.jetbrains.compose.ui.tooling.preview.Preview
 fun LocalProviderFields(
     address: String,
     apiKey: String,
-    status: String,
-    helpText: String,
-    helpLink: String,
-    isConnecting: Boolean,
+    probe: ProbeState,
+    refreshing: Boolean,
+    refreshFailed: Boolean,
     onAddressChange: (String) -> Unit,
     onApiKeyChange: (String) -> Unit,
     onConnect: () -> Unit,
     onManageModels: () -> Unit
 ) {
-    var showHelpDialog by remember { mutableStateOf(false) }
-
-    if (showHelpDialog) {
-        AlertDialog(
-            onDismissRequest = { showHelpDialog = false },
-            title = { Text("Connection Guidance") },
-            text = {
-                Column {
-                    Text(helpText)
-                    if (helpLink.isNotBlank()) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = "Learn more: $helpLink",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.clickable { /* TODO: Open browser */ }
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showHelpDialog = false }) { Text("Got it") }
-            }
-        )
-    }
-
+    val isConnecting = probe == ProbeState.Checking
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         OutlinedTextField(
             value = address,
@@ -67,6 +41,7 @@ fun LocalProviderFields(
 
         OutlinedTextField(
             value = apiKey,
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
             onValueChange = onApiKeyChange,
             label = { Text("API Key (Optional)") },
             placeholder = { Text("sk-...") },
@@ -77,7 +52,7 @@ fun LocalProviderFields(
             }
         )
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Button(
                 onClick = onConnect,
                 enabled = !isConnecting,
@@ -100,26 +75,10 @@ fun LocalProviderFields(
             }
         }
 
-        if (status.isNotBlank()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = status,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (status.contains("Successfully") || status.contains("OK")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                    modifier = Modifier.weight(1f)
-                )
-                if (status.contains("Failed") || status.contains("Blocked") || status.contains("Refused")) {
-                    IconButton(onClick = { showHelpDialog = true }, modifier = Modifier.size(24.dp)) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.HelpOutline,
-                            contentDescription = "Show Guidance",
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-            }
+        if (probe != ProbeState.Idle) ProbeResult(probe)
+        if (refreshing) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (refreshFailed) {
+            Text("Model list could not be refreshed. Connect again to retry.", color = MaterialTheme.colorScheme.error)
         }
     }
 }
-

@@ -235,6 +235,9 @@ interface FileMetadataDao {
     @Query("UPDATE file_scan_directories SET state = 'Unavailable', reason = 'VolumeUnavailable' WHERE volume = :volume")
     suspend fun markVolumeUnavailable(volume: String)
 
+    @Query("UPDATE file_scan_directories SET state = :state, reason = :reason WHERE volume = :volume")
+    suspend fun markVolumeAccess(volume: String, state: String, reason: String?)
+
     @Query("DELETE FROM file_metadata WHERE (path = :path OR substr(path, 1, length(:prefix)) = :prefix) AND isTrash = 0")
     suspend fun pruneMetadata(path: String, prefix: String)
 
@@ -339,6 +342,7 @@ interface FileMetadataDao {
     suspend fun beginRecycleItem(entry: RecycleEntry, item: FileOperationItem) {
         saveOperationItems(listOf(item))
         saveRecycleEntry(entry)
+        addDirtyDirectory(FileDirtyDirectory(entry.path.substringBeforeLast('/').ifEmpty { "/" }, false))
     }
 
     @Transaction
@@ -357,6 +361,228 @@ interface FileMetadataDao {
         }
         saveRecycleEntry(entry)
         saveOperationItems(listOf(item))
+    }
+
+    @Query("""
+        SELECT COUNT(CASE WHEN isDirectory = 0 THEN 1 END) AS files,
+            COUNT(CASE WHEN isDirectory = 1 THEN 1 END) AS folders,
+            COALESCE(SUM(CASE WHEN isDirectory = 0 THEN size END), 0) AS bytes,
+            MAX(NULLIF(lastModified, 0)) AS latestModified
+        FROM file_metadata WHERE isTrash = 0
+    """)
+    fun observeIndexTotals(): Flow<FileIndexTotals>
+
+    @Query("""
+        SELECT COUNT(CASE WHEN isDirectory = 0 THEN 1 END) AS files,
+            COUNT(CASE WHEN isDirectory = 1 THEN 1 END) AS folders,
+            COALESCE(SUM(CASE WHEN isDirectory = 0 THEN size END), 0) AS bytes,
+            MAX(NULLIF(lastModified, 0)) AS latestModified
+        FROM file_metadata WHERE path >= :prefix AND path < :upper AND isTrash = 0
+    """)
+    suspend fun folderTotals(prefix: String, upper: String): FileIndexTotals
+
+    @Query("""
+        SELECT category, subcategory, COUNT(*) AS count, SUM(size) AS bytes,
+            COUNT(CASE WHEN size > 52428800 THEN 1 END) AS largeCount,
+            COALESCE(SUM(CASE WHEN size > 52428800 THEN size END), 0) AS largeBytes,
+            COUNT(CASE WHEN lastModified > :recentSince THEN 1 END) AS recentCount,
+            COALESCE(SUM(CASE WHEN lastModified > :recentSince THEN size END), 0) AS recentBytes
+        FROM file_metadata
+        WHERE path >= :prefix AND (:upper IS NULL OR path < :upper) AND isTrash = 0 AND isDirectory = 0
+        GROUP BY category, subcategory
+    """)
+    fun observeCategoryTotals(prefix: String, upper: String?, recentSince: Long): Flow<List<FileCategoryTotals>>
+
+    @Query("""
+        SELECT category, SUM(size) AS bytes FROM file_metadata
+        WHERE path >= :prefix AND path < :upper AND isTrash = 0 AND isDirectory = 0
+        GROUP BY category ORDER BY bytes DESC
+    """)
+    suspend fun summaryTypes(prefix: String, upper: String): List<FolderTypeBytes>
+
+    @Query("""
+        WITH paths AS (
+            SELECT substr(path, length(:prefix) + 1) AS relative, size
+            FROM file_metadata WHERE path >= :prefix AND path < :upper AND isTrash = 0 AND isDirectory = 0
+        ), sizes AS (
+            SELECT CASE WHEN instr(relative, '/') = 0 THEN relative
+                ELSE substr(relative, 1, instr(relative, '/') - 1) END AS childName, SUM(size) AS bytes
+            FROM paths GROUP BY childName
+        ), largest AS (
+            SELECT :prefix || childName AS childPath, bytes
+            FROM sizes
+            WHERE bytes > 0 AND EXISTS (
+                SELECT 1 FROM file_metadata f
+                WHERE f.path = :prefix || sizes.childName AND f.parentPath = :path AND f.isTrash = 0
+            )
+            ORDER BY bytes DESC, childPath LIMIT 8
+        ), fallback AS (
+            SELECT path AS childPath, 0 AS bytes FROM file_metadata
+            WHERE parentPath = :path AND isTrash = 0 AND path NOT IN (SELECT childPath FROM largest)
+            ORDER BY childPath LIMIT 8
+        ), candidates AS (
+            SELECT * FROM largest UNION ALL SELECT * FROM fallback
+        )
+        SELECT f.path, f.name, f.isDirectory, f.size, f.lastModified,
+            EXISTS(SELECT 1 FROM file_tag_xref WHERE file_tag_xref.path = f.path) AS tagged,
+            candidates.bytes AS indexedBytes
+        FROM candidates JOIN file_metadata f ON f.path = candidates.childPath
+        ORDER BY indexedBytes DESC, f.path LIMIT 8
+    """)
+    suspend fun largestIndexedChildren(path: String, prefix: String, upper: String): List<FolderIndexedChild>
+
+    @Query("""
+        SELECT EXISTS(SELECT 1 FROM file_scan_directories WHERE path >= :prefix AND path < :upper
+            AND (state != 'Ready' OR lastAttemptAt IS NULL))
+    """)
+    suspend fun hasIncompleteDescendants(prefix: String, upper: String): Boolean
+
+    @Transaction
+    suspend fun folderReport(path: String): FolderIndexReport {
+        val root = path.trimEnd('/')
+        return FolderIndexReport(folderTotals("$root/", "${root}0"), summaryTypes("$root/", "${root}0"),
+            largestIndexedChildren(path, "$root/", "${root}0"), scanDirectory(path),
+            hasIncompleteDescendants("$root/", "${root}0"))
+    }
+
+    @Query("""
+        SELECT * FROM file_metadata
+        WHERE path >= :prefix AND (:upper IS NULL OR path < :upper) AND (:search != '' OR isDirectory = 0) AND isTrash = 0
+            AND (:category IS NULL OR category = :category)
+            AND (:subcategory IS NULL OR subcategory = :subcategory)
+            AND (:recentSince IS NULL OR lastModified > :recentSince)
+            AND (:largeOnly = 0 OR size > 52428800)
+            AND (:search = '' OR name LIKE '%' || :search || '%')
+        ORDER BY CASE WHEN :sort = 'NAME' THEN name END,
+            CASE WHEN :sort = 'SIZE' THEN size END DESC,
+            CASE WHEN :sort = 'DATE' THEN lastModified END DESC, path
+        LIMIT :limit
+    """)
+    fun observeClassifyPage(
+        prefix: String, upper: String?, category: String?, subcategory: String?, recentSince: Long?,
+        largeOnly: Boolean, search: String, sort: String, limit: Int
+    ): Flow<List<FileMetadata>>
+
+    @Transaction
+    @Query("""
+        SELECT * FROM file_metadata
+        WHERE isTrash = 0 AND (:folder IS NULL OR parentPath = :folder)
+            AND (:search = '' OR name LIKE '%' || :search || '%')
+            AND (:untagged = 0 OR NOT EXISTS (
+                SELECT 1 FROM file_tag_xref x WHERE x.path = file_metadata.path
+            ))
+            AND (:includedCount = 0 OR :includedCount = (
+                SELECT COUNT(*) FROM file_tag_xref x WHERE x.path = file_metadata.path AND x.tagId IN (:include)
+            ))
+            AND NOT EXISTS (
+                SELECT 1 FROM file_tag_xref x WHERE x.path = file_metadata.path AND x.tagId IN (:exclude)
+            )
+        ORDER BY isDirectory DESC, lower(name), path LIMIT :limit
+    """)
+    fun observeOrganizePage(
+        folder: String?, search: String, include: Set<Long>, exclude: Set<Long>,
+        includedCount: Int, untagged: Boolean, limit: Int
+    ): Flow<List<FileWithTags>>
+
+    @Query("SELECT * FROM file_organization_rules ORDER BY name, id")
+    fun organizationRules(): Flow<List<FileOrganizationRule>>
+
+    @Query("SELECT * FROM file_organization_rules WHERE id = :id")
+    suspend fun organizationRule(id: String): FileOrganizationRule?
+
+    @Upsert
+    suspend fun saveOrganizationRule(rule: FileOrganizationRule)
+
+    @Query("DELETE FROM file_organization_rules WHERE id = :id")
+    suspend fun deleteOrganizationRule(id: String)
+
+    @Query("DELETE FROM file_suggestion_draft WHERE ruleId = :ruleId")
+    suspend fun deleteRuleDraft(ruleId: String)
+
+    @Transaction
+    suspend fun removeOrganizationRule(id: String) {
+        deleteRuleDraft(id)
+        deleteOrganizationRule(id)
+    }
+
+    @Query("SELECT * FROM file_suggestion_draft WHERE id = 0")
+    fun observeSuggestionDraft(): Flow<FileSuggestionDraft?>
+
+    @Query("SELECT * FROM file_suggestion_draft WHERE id = 0")
+    suspend fun suggestionDraft(): FileSuggestionDraft?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun replaceSuggestionDraft(draft: FileSuggestionDraft)
+
+    @Query("SELECT * FROM file_suggestion_selection WHERE draftId = 0 ORDER BY path")
+    fun observeSuggestionSelection(): Flow<List<FileSuggestionSelection>>
+
+    @Query("SELECT * FROM file_suggestion_selection WHERE draftId = 0 ORDER BY path")
+    suspend fun suggestionSelection(): List<FileSuggestionSelection>
+
+    @Upsert
+    suspend fun selectSuggestion(item: FileSuggestionSelection)
+
+    @Query("DELETE FROM file_suggestion_selection WHERE draftId = 0 AND path = :path")
+    suspend fun unselectSuggestion(path: String)
+
+    @Query("""
+        SELECT * FROM file_metadata
+        WHERE isTrash = 0 AND isDirectory = 0 AND path > :after
+          AND path >= :start AND (:end IS NULL OR path < :end)
+          AND (:category IS NULL OR category = :category)
+          AND (:subcategory IS NULL OR subcategory = :subcategory)
+          AND (:modifiedAfter IS NULL OR lastModified > :modifiedAfter)
+          AND size >= :minimumBytes
+          AND (:modifiedBefore IS NULL OR lastModified BETWEEN 1 AND :modifiedBefore)
+          AND (:search = '' OR name LIKE '%' || :search || '%')
+        ORDER BY path LIMIT :limit
+    """)
+    suspend fun suggestionPage(
+        start: String, end: String?, category: String?, subcategory: String?, minimumBytes: Long, modifiedBefore: Long?,
+        modifiedAfter: Long?, search: String, after: String, limit: Int
+    ): List<FileMetadata>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addDirtyDirectory(directory: FileDirtyDirectory)
+
+    @Upsert
+    suspend fun saveDirtyDirectory(directory: FileDirtyDirectory)
+
+    @Transaction
+    suspend fun beginScanRun(run: FileScanRun, directory: FileDirtyDirectory) {
+        saveScanRun(run)
+        if (directory.recursive) saveDirtyDirectory(directory) else addDirtyDirectory(directory)
+    }
+
+    @Query("SELECT * FROM file_dirty_directories WHERE path = :path")
+    suspend fun dirtyDirectory(path: String): FileDirtyDirectory?
+
+    @Query("DELETE FROM file_dirty_directories WHERE path = :path AND recursive = 0")
+    suspend fun clearDirtyListing(path: String)
+
+    @Query("DELETE FROM file_dirty_directories WHERE path = :path")
+    suspend fun clearDirtyDirectory(path: String)
+
+    @Query("SELECT * FROM file_tray WHERE path = :path")
+    suspend fun stagedFile(path: String): FileTrayEntry?
+
+    @Transaction
+    suspend fun applyStage(item: FileOperationItem, entry: FileTrayEntry) {
+        val previous = stagedFile(entry.path)
+        if (previous == null) stageFile(entry)
+        saveOperationItems(listOf(if (previous == null) item.copy(state = "Succeeded") else
+            item.copy(state = "Skipped", issue = "Already in Staging Tray")))
+    }
+
+    @Transaction
+    suspend fun undoStage(item: FileOperationItem) {
+        val entry = stagedFile(item.source)
+        check(entry?.stagingOperationId == item.operationId && entry.stamp == item.sourceStamp && entry.issue == null) {
+            "Staged entry changed"
+        }
+        unstageFile(item.source)
+        saveOperationItems(listOf(item.copy(state = "Undone", issue = null)))
     }
 
     @Query("SELECT * FROM file_workspace")
@@ -409,20 +635,38 @@ interface FileMetadataDao {
     }
 
     @Transaction
-    suspend fun applyTransfer(item: FileOperationItem, destination: FileMetadata, moved: Boolean, tags: List<Long>) {
+    suspend fun beginSuggestionOperation(
+        draft: FileSuggestionDraft,
+        selection: List<FileSuggestionSelection>,
+        operation: FileOperation,
+        items: List<FileOperationItem>
+    ) {
+        check(suggestionDraft() == draft && organizationRule(draft.ruleId)?.revision == draft.revision &&
+            suggestionSelection() == selection) { "Review changed. Open a fresh preview." }
+        beginOperation(operation, items)
+    }
+
+    @Transaction
+    suspend fun applyTransfer(
+        item: FileOperationItem, destination: FileMetadata, moved: Boolean, tags: List<Long>, unstage: Boolean = true
+    ) {
         upsertFiles(listOf(destination))
         setPathTags(destination.path, tags)
         if (moved) {
             clearPathTags(item.source)
             deleteByPath(item.source)
         }
-        unstageFile(item.source)
+        if (unstage) unstageFile(item.source)
+        addDirtyDirectory(FileDirtyDirectory(destination.parentPath, false))
+        if (moved) addDirtyDirectory(FileDirtyDirectory(item.source.substringBeforeLast('/').ifEmpty { "/" }, false))
         saveOperationItems(listOf(item))
     }
 
     @Transaction
     suspend fun applyUndo(item: FileOperationItem, restored: List<FileMetadata>, sourceTags: List<Long>, previousTags: List<Long>) {
         val destination = requireNotNull(item.destination)
+        addDirtyDirectory(FileDirtyDirectory(destination.substringBeforeLast('/').ifEmpty { "/" }, false))
+        addDirtyDirectory(FileDirtyDirectory(item.source.substringBeforeLast('/').ifEmpty { "/" }, false))
         deleteByPath(destination)
         if (restored.isNotEmpty()) upsertFiles(restored)
         setPathTags(destination, previousTags)
@@ -450,3 +694,15 @@ interface FileMetadataDao {
 }
 
 data class FileTagRow(val path: String, @Embedded val tag: Tag)
+
+data class FileIndexTotals(val files: Int, val folders: Int, val bytes: Long, val latestModified: Long?)
+data class FileCategoryTotals(
+    val category: String, val subcategory: String, val count: Int, val bytes: Long,
+    val largeCount: Int, val largeBytes: Long, val recentCount: Int, val recentBytes: Long
+)
+data class FolderTypeBytes(val category: String, val bytes: Long)
+data class FolderIndexedChild(@Embedded val entry: FolderIndexEntry, val indexedBytes: Long)
+data class FolderIndexReport(
+    val totals: FileIndexTotals, val types: List<FolderTypeBytes>, val largest: List<FolderIndexedChild>,
+    val root: FileScanDirectory?, val incomplete: Boolean
+)

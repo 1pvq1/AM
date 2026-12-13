@@ -26,6 +26,9 @@ import com.example.androidmaiden.domain.model.AppThemeType
 import com.example.androidmaiden.domain.model.ThemeMode
 import com.example.androidmaiden.domain.model.ButtonDisplayStyle
 import com.example.androidmaiden.platform.stringResource
+import com.example.androidmaiden.presentation.ui.adaptive.LocalWindowSizeClass
+import com.example.androidmaiden.presentation.ui.adaptive.WindowSizeCategory
+import androidx.compose.ui.platform.LocalDensity
 import org.jetbrains.compose.ui.tooling.preview.Preview
 import kotlin.time.ExperimentalTime
 
@@ -88,6 +91,24 @@ fun FileAnalysisContent(
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
+    val compactActions = LocalWindowSizeClass.current.widthCategory == WindowSizeCategory.Compact ||
+        LocalDensity.current.fontScale >= 1.2f
+    val viewControls: @Composable () -> Unit = {
+        FileAnalysisToolbar(
+            viewMode = viewMode,
+            onViewModeChange = onViewModeChange,
+            useMock = useMock,
+            onUseMockChange = { onToggleSource() },
+            isAndroid = true,
+            sortMode = sortMode,
+            onSortModeChange = onSortModeChange,
+            sortOrder = sortOrder,
+            onSortOrderChange = onSortOrderChange,
+            hiddenFilterMode = hiddenFilterMode,
+            onHiddenFilterModeChange = onHiddenFilterModeChange
+        )
+    }
+
     BasePage(
         title = stringResource(id = "file_analysis"),
         navigationIcon = Icons.AutoMirrored.Filled.ArrowBack,
@@ -99,19 +120,7 @@ fun FileAnalysisContent(
                 Icon(Icons.Default.BarChart, contentDescription = if (onShowSummary == null) "Folder Stats" else "Folder summary")
             }
             // Sorting, Hidden Filtering & View Mode Toolbar
-            FileAnalysisToolbar(
-                viewMode = viewMode,
-                onViewModeChange = onViewModeChange,
-                useMock = useMock,
-                onUseMockChange = { onToggleSource() },
-                isAndroid = true,
-                sortMode = sortMode,
-                onSortModeChange = onSortModeChange,
-                sortOrder = sortOrder,
-                onSortOrderChange = onSortOrderChange,
-                hiddenFilterMode = hiddenFilterMode,
-                onHiddenFilterModeChange = onHiddenFilterModeChange
-            )
+            if (!compactActions) viewControls()
         }
     ) { innerPadding ->
         Column(
@@ -121,6 +130,11 @@ fun FileAnalysisContent(
                 .padding(bottom = 8.dp)
         ) {
             statusContent()
+            if (compactActions) Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) { viewControls() }
             // Navigation Breadcrumbs
             PathBreadcrumbs(
                 pathStack = pathStack,

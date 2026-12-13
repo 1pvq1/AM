@@ -26,13 +26,13 @@ internal fun CharacterInteractionScreen(
     appContentPadding: PaddingValues = PaddingValues(0.dp)
 ) {
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        viewModel.endVoice()
         viewModel.flushDrafts()
-        viewModel.readAloud.stop()
     }
     DisposableEffect(viewModel) {
         onDispose {
+            viewModel.endVoice()
             viewModel.flushDrafts()
-            viewModel.readAloud.stop()
         }
     }
 

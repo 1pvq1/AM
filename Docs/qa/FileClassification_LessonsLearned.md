@@ -298,3 +298,45 @@ Phone screenshots cover the compact dashboard and Classify view, the Analyze fix
 JDK 21 passed both JVM suites, `:composeApp:assembleDebug`, and `:composeApp:compileKotlinIosArm64`. The existing `:composeApp:lintDebug` baseline still reports 233 errors. The first is the missing translations for `hardware_monitor_title`.
 
 The Sony Clean confirmation showed one selected fixture folder and its exact byte count before the action was cancelled. Both generated fixture trees were removed. Parent reconciliation verified that their rows were cleared and returned saved fixture paths to the parent. The temporary instrumentation package and input helper were removed.
+
+## 10. Slice 3 suggestions, clutter, and immersive display
+
+| Area | Entry points and acceptance evidence |
+| --- | --- |
+| Rules and persistence | [FileOrganizationPanel](../../AndroidMaiden/composeApp/src/commonMain/kotlin/com/example/androidmaiden/presentation/ui/screens/fileSystem/FileOrganizationPanel.kt) opens from Analyze summaries, Classify results, and Organize’s Rules action. [FileOrganizationRepository](../../AndroidMaiden/shared/src/commonMain/kotlin/com/example/androidmaiden/data/repository/FileOrganizationRepository.kt) persists the rule, review scope, and selected identities. [Room v12 migration](../../AndroidMaiden/shared/src/commonMain/kotlin/com/example/androidmaiden/data/local/FileOrganizationMigration.kt) and [migration test](../../AndroidMaiden/shared/src/jvmTest/kotlin/com/example/androidmaiden/data/local/FileWorkspaceMigrationTest.kt) cover upgrades from the exported v8–v11 schemas, classification backfill, and preservation of existing rows and associations. |
+| Batch operations | [FileWorkspaceRepository](../../AndroidMaiden/shared/src/commonMain/kotlin/com/example/androidmaiden/data/repository/FileWorkspaceRepository.kt) checks the reviewed selection and rule revision when writing the journal. [Workspace tests](../../AndroidMaiden/shared/src/jvmTest/kotlin/com/example/androidmaiden/data/repository/FileWorkspaceTest.kt) cover selection continuity, preservation of pre-existing staged entries, Stage undo, read-only destination handling, Keep both, stale rules and files, and Slice 1 recovery. |
+| Clutter and access | [Clean](../../AndroidMaiden/composeApp/src/commonMain/kotlin/com/example/androidmaiden/presentation/ui/screens/fileSystem/clean/FileCleanContent.kt) groups review-only findings by app and reason. Check the displayed evidence and allowlist, and open a finding in Analyze or send it to the tray. [AndroidFileStorage](../../AndroidMaiden/shared/src/androidMain/kotlin/com/example/androidmaiden/platform/AndroidFileStorage.kt) reports read and write capability and recognizes mounted, read-only, protected, and unavailable paths. Existing Clean tests cover verified keepers, recycle staging, collisions, restore, and purge. |
+| Large index | [FileMetadataDao](../../AndroidMaiden/shared/src/commonMain/kotlin/com/example/androidmaiden/data/local/FileMetadataDao.kt) serves aggregate projections and ordered result windows. Suggestions use a path cursor. Classify and Organize initially load 100 rows and expand on demand. [FileIndexer](../../AndroidMaiden/shared/src/commonMain/kotlin/com/example/androidmaiden/data/repository/FileIndexer.kt) serializes refreshes and tracks directories requiring verification. The 100,000-row workspace test verifies totals, subcategories, sorted pages, and the eight-item Analyze projection. It took 1.56 s on this Mac after the query stopped joining every child against every grouped size. |
+| Immersive display | [Appearance setting](../../AndroidMaiden/composeApp/src/commonMain/kotlin/com/example/androidmaiden/presentation/ui/screens/settings/appearance/ImmersiveDisplay.kt) defaults off and uses DataStore. [MainActivity](../../AndroidMaiden/composeApp/src/androidMain/kotlin/com/example/androidmaiden/MainActivity.kt) controls Android’s status and navigation bars. Check both navigation modes, swipe reveal, the keyboard, focus and activity recreation, and immediate restoration when disabled. |
+
+### Physical Sony measurements
+
+Use the signer-matched v11 and v12 debug APKs on the Sony XQ-BQ72 running Android 13. The fixture lives under primary `Download/AM-Slice3-QA-v12` with 1,000 generated files in `Small` and 10,000 in `Large`. The Analyze summary stops when **Indexed contents** appears. Refresh stops when the fixture returns to **Indexed**. Organize entry stops when `qa-1.txt` is visible. Allow one warm-up and record five repetitions per build. Keep display settings, storage access, and fixture contents fixed.
+
+Reset `adb shell dumpsys gfxinfo com.example.androidmaiden reset` before each action and save `adb shell dumpsys gfxinfo com.example.androidmaiden framestats` afterward. The accessibility-dump check adds Android’s wait for UI idle and ADB transfer time. These timings are upper bounds and cannot resolve a small change in application latency. Save raw captures outside Git in the private run directory.
+
+| Flow, 10,000 files | v11 median | v12 median | Frame p95, v11 → v12 | Janky frames, v11 → v12 |
+| --- | ---: | ---: | ---: | ---: |
+| Open Analyze summary | 2,745 ms | 2,759 ms | 34 → 15 ms | 23 / 391 → 16 / 397 |
+| Refresh Analyze folder | 2,632 ms | 2,451 ms | 9 → 8 ms | 0 / 253 → 0 / 257 |
+| Enter Organize folder | 2,562 ms | 2,385 ms | 46 → 53 ms | 14 / 32 → 15 / 33 |
+
+Analyze’s summary drew frames more smoothly, while the accessibility-dump timing stayed roughly flat and did not demonstrate the 20% action-to-content target. Refresh and Organize had lower UI-idle medians. Organize’s frame percentile increased. Each folder-entry repetition produced only six or seven frames, so the percentile and the single-frame difference in total jank need a longer scroll trace before attributing the change to rendering. The Sony also displayed both fixture folder counts correctly. The timing table covers the larger folder.
+
+### Build and layout evidence
+
+JDK 21 passes `:shared:jvmTest` (88 tests), `:composeApp:jvmTest` (60 tests), `:composeApp:assembleDebug`, and `:composeApp:compileKotlinIosArm64`. `:composeApp:lintDebug` reports 233 errors, with the existing missing translations for `hardware_monitor_title` first.
+
+The Desktop renderer writes the dashboard, Analyze, Classify, Organize, Clean, Suggestions, Rules, and Immersive display PNGs under `composeApp/build/reports/file-management` at 360 dp, 900 dp, and 360 dp with 1.3× text and RTL. The Desktop check covers the shared setting row. System bars and Android lifecycle behavior require the physical device.
+
+### Physical functional checks
+
+The Sony installed the signer-matched updates using `adb install -r`. Its v11 index and the saved fixture location remained available in v12. The compact Analyze title and the rule’s Preview and Edit actions were inspected on the phone after layout fixes. An Analyze rule preview selected one generated file, staged it, showed the rule attribution in Operation History, and reported **Undone** after undo. A second rule used the mounted SD card as its destination. **Keep both** retained the existing fixture bytes and published the moved file under a numbered name. Undo restored the primary source, removed the numbered copy, and left the previous SD file intact. Both temporary rules and fixture directories were removed. Refreshing the parent directories reconciled the index.
+
+Clean displayed the generated malformed APK as **Review only**, with **APK filename extension** and **Install status unknown**. **Open in Analyze** opened the containing folder. Recycle and allowlist safety are also covered by the shared JVM suite.
+
+With the Sony’s three-button navigation, Android window insets reported both system bars hidden after enabling immersive display and after a force-stop and relaunch. The bottom-edge swipe made both bars visible. Turning the setting off restored both bars. The gesture-navigation repeat confirmed that both bars stayed hidden through rotation into the wide layout. The settings search keyboard opened with its own navigation inset while the status bar stayed hidden. On app language recreation, the Arabic setting remained readable in RTL at the phone’s existing 1.3× font scale and both bars stayed hidden. The original English app language, three-button mode, portrait lock, font scale, and off setting were verified at the end.
+
+One combined build hit timeouts in two unrelated read-aloud tests. The Compose JVM suite passed all 60 tests on a standalone retry, and the shared JVM suite passed all 88 tests.
+
+The Sony covered Android 13. Physical permission revocation and card removal during an active transfer were not repeated on v12. The JVM fault-injection checks cover those failure paths. Matched scrolling traces and immersive system-bar checks on other Android versions remain open.

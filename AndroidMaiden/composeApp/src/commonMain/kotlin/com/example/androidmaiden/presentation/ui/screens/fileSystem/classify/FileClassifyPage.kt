@@ -1,7 +1,14 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.classify
 
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.debounce
+import com.example.androidmaiden.domain.model.FileItem
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import com.example.androidmaiden.data.repository.SuggestionScope
 import androidx.compose.ui.Modifier
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.*
 import kotlinx.coroutines.flow.first
@@ -18,6 +25,7 @@ import kotlin.time.ExperimentalTime
  *
  * @param onBack Callback for navigating back to the previous screen.
  */
+@OptIn(FlowPreview::class)
 @ExperimentalTime
 @Composable
 fun FileClassifyPage(onBack: () -> Unit = {}) {
@@ -29,7 +37,7 @@ fun FileClassifyPage(onBack: () -> Unit = {}) {
     val viewMode by vm.viewMode.collectAsState()
     val selectedCategory by vm.selectedCategory.collectAsState()
     val searchQuery by vm.searchQuery.collectAsState()
-    val searchResults by vm.searchResults.collectAsState()
+
     val storageLocationInfo by vm.storageLocationInfo.collectAsState()
     val storageLocations by vm.storageLocations.collectAsState()
     val selectedStoragePath by vm.selectedStoragePath.collectAsState()
@@ -39,6 +47,7 @@ fun FileClassifyPage(onBack: () -> Unit = {}) {
 
     val workspace = LocalFileWorkspace.current
     val access = LocalRequestFileAccess.current
+    val openRules = LocalOpenOrganizationRules.current
     val scope = rememberCoroutineScope()
     val volumes by vm.repository.scanVolumes.collectAsState(initial = emptyList())
     val scan = volumes.firstOrNull { it.path == (selectedStoragePath ?: vm.repository.getScannedPath()) }
@@ -54,6 +63,17 @@ fun FileClassifyPage(onBack: () -> Unit = {}) {
         if (vm.repository.scanVolumes.first().isEmpty()) vm.startSync()
     }
 
+    val settledSearch by remember(vm) { snapshotFlow { searchQuery }.debounce(250) }.collectAsState("")
+    val searchPageSize = 100
+    var searchLimit by key(settledSearch, selectedStoragePath) { rememberSaveable { mutableIntStateOf(searchPageSize) } }
+    val searchResults = if (isSearchActive && settledSearch.length >= 2) {
+        key(settledSearch, selectedStoragePath) {
+            val rows by remember(vm, searchLimit) {
+                vm.page(selectedStoragePath, null, null, settledSearch, "NAME", searchLimit + 1)
+            }.collectAsState(emptyList())
+            rows
+        }
+    } else emptyList()
     val windowSizeClass = LocalWindowSizeClass.current
 
     Column(Modifier.fillMaxSize()) {
@@ -65,7 +85,7 @@ fun FileClassifyPage(onBack: () -> Unit = {}) {
                 viewMode = viewMode,
                 selectedCategory = categories.firstOrNull { it.type == (restoredCategory ?: selectedCategory?.type) },
                 searchQuery = searchQuery,
-                searchResults = searchResults,
+                searchResults = searchResults.take(searchLimit),
                 isSearchActive = isSearchActive,
                 storageLocations = storageLocations,
                 selectedStoragePath = selectedStoragePath,
@@ -98,10 +118,43 @@ fun FileClassifyPage(onBack: () -> Unit = {}) {
                     save("classify_volume", storage.path)
                 },
                 onDeleteFile = { vm.deleteFile(it.path) },
+                categoryContent = { category ->
+                    key(category.type, selectedStoragePath) {
+                        var subcategory by rememberSaveable { mutableStateOf<String?>(null) }
+                        var sort by rememberSaveable { mutableStateOf(SortBy.DATE) }
+                        var limit by key(subcategory, sort) { rememberSaveable { mutableIntStateOf(100) } }
+                        val files by key(subcategory, sort) {
+                            remember(limit) { vm.page(selectedStoragePath, category.type, subcategory, "", sort.name, limit + 1) }
+                                .collectAsState(emptyList())
+                        }
+                        FilesListPage(
+                            categoryName = category.name, files = files.take(limit), subcategories = category.subcategories,
+                            onBack = {
+                                restoredCategory = null
+                                vm.selectCategory(null)
+                                save("classify_category", "")
+                            },
+                            selectedSubcategoryId = subcategory,
+                            onSelectSubcategory = { subcategory = it },
+                            onDelete = { vm.deleteFile(it.path) },
+                            pagedSort = sort, onSortChange = { sort = it },
+                            onMore = if (files.size > limit) ({ limit += 100 }) else null,
+                            onSuggestions = openRules?.let { open -> {
+                                open(SuggestionScope(selectedStoragePath, category.type, subcategory = subcategory), false)
+                            } }
+                        )
+                    }
+                },
+                onMoreSearchResults = if (searchResults.size > searchLimit) ({ searchLimit += searchPageSize }) else null,
                 statusContent = {
                     FileContentStatus(fileContentState(scan?.state, categories.sumOf { it.count ?: 0 }, isSyncing),
                         scan?.state, scan?.lastSuccessfulAt, requestAccess = access,
                         attemptAt = scan?.finishedAt, scope = scan?.path)
+                    if (openRules != null && isSearchActive && settledSearch.length >= 2) {
+                        TextButton(onClick = { openRules(SuggestionScope(selectedStoragePath, search = settledSearch), false) }) {
+                            Text("Suggestions")
+                        }
+                    }
                 }
             )
         }

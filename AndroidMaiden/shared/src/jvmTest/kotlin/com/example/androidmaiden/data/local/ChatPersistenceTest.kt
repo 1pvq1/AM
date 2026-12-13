@@ -16,6 +16,37 @@ import kotlin.test.*
 
 class ChatPersistenceTest {
     @Test
+    fun orderedAttachmentsSurviveRestartEditsRegenerationAndRemoval() = runBlocking {
+        val folder = createTempDirectory("ordered-chat").toFile()
+        val file = folder.resolve("db")
+        try {
+            val draft = ChatDraft("chat", "question", 0, 0, "rev")
+            val files = listOf("notes.txt", "picture.png").mapIndexed { index, name ->
+                AttachmentMember(0, index, "file-$index", name, if (index == 0) "text/plain" else "image/png", 12, "DROP")
+            }
+            withOpenDatabase(file) { db -> db.chatDao().replaceMembers(draft, 1, files) }
+            withOpenDatabase(file) { db ->
+                val dao = db.chatDao()
+                val restored = assertNotNull(dao.getDraft("chat"))
+                val store = ChatRepository(dao, SystemTimeProvider())
+                val sent = store.startAttempt(restored)
+                val edit = store.startAttempt(draft.copy(text = "new"), editId = sent.prompt.id)
+                val retry = store.startAttempt(draft, replyTo = edit.prompt.id)
+                for (row in listOf(sent.prompt, edit.prompt, retry.prompt)) {
+                    assertEquals(files.map { it.name }, store.members("chat", row.attachmentId).map { it.name })
+                }
+                store.replaceMembers(draft, files.take(1))
+                store.replaceMembers(draft, emptyList())
+                assertEquals(setOf("file-0", "file-1"), dao.referencedFiles().toSet())
+                store.deleteSession("chat")
+                assertTrue(dao.referencedFiles().isEmpty())
+            }
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test
     fun migratedHistoryPreservesOrderWhenTimestampsMatchAndFolderRemovalKeepsMessages() = runBlocking {
         withDatabase(migrate = true) { dao ->
             val settings = assertNotNull(dao.getSessionById("legacy"))
@@ -135,7 +166,7 @@ class ChatPersistenceTest {
     }
 
     private fun open(file: File) = Room.databaseBuilder<AppDatabase>(file.path, factory = ::AppDatabase_Impl)
-        .setDriver(BundledSQLiteDriver()).addMigrations(chatMigration8To9, fileWorkspaceMigration9To10, fileDiagnosticsMigration10To11).build()
+        .setDriver(BundledSQLiteDriver()).addMigrations(chatMigration8To9, fileWorkspaceMigration9To10, fileDiagnosticsMigration10To11, fileOrganizationMigration11To12, com.example.androidmaiden.data.local.chatMigration12To13).build()
 
     private suspend fun withDatabase(migrate: Boolean = false, block: suspend (ChatDao) -> Unit) {
         val dir = createTempDirectory("chat-persistence").toFile()

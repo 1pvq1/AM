@@ -40,7 +40,11 @@ interface LlmService {
     suspend fun validate(): Boolean
 }
 
-data class LlmModelCapabilities(val supportsImages: Boolean = false, val contextLimit: Int? = null)
+data class LlmModelCapabilities(
+    val supportsImages: Boolean = false,
+    val contextLimit: Int? = null,
+    val inputs: ModelInputCapabilities = ModelInputCapabilities(images = if (supportsImages) 1 else 0)
+)
 
 data class LlmTurnRequest(
     val prompt: String,
@@ -51,7 +55,8 @@ data class LlmTurnRequest(
     val image: ChatImage? = null,
     val historyImages: Map<Long, ChatImage> = emptyMap(),
     val reportUsage: Boolean = false,
-    val maxReplyTokens: Int? = null
+    val maxReplyTokens: Int? = null,
+    val parts: List<ChatContentPart> = emptyList()
 )
 
 data class LlmUsage(

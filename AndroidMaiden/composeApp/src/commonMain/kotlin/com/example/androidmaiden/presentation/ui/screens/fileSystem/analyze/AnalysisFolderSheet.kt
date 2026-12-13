@@ -21,7 +21,8 @@ internal fun AnalysisFolderSheet(
     diagnostics: FileDiagnosticsRepository,
     onDismiss: () -> Unit,
     onJump: (String) -> Unit,
-    onStage: ((String) -> Unit)?
+    onStage: ((String) -> Unit)?,
+    onSuggestions: (() -> Unit)? = null
 ) {
     var summary by remember(path) { mutableStateOf<FolderDiagnosticSummary?>(null) }
     var query by remember(path) { mutableStateOf<FolderQuery?>(null) }
@@ -50,6 +51,7 @@ internal fun AnalysisFolderSheet(
         ) {
             item {
                 Text("Folder summary", style = MaterialTheme.typography.titleLarge)
+                if (onSuggestions != null) TextButton(onClick = onSuggestions) { Text("Suggestions") }
                 Text(path, style = MaterialTheme.typography.bodyMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (choice in FolderQuery.entries) {

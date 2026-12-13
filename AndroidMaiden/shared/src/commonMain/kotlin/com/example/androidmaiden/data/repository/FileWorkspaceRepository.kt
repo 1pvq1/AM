@@ -13,10 +13,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlin.uuid.Uuid
 
-enum class FileOperationKind { Move, Copy, Tag }
+enum class FileOperationKind { Move, Copy, Tag, Stage }
 enum class FileConflictPolicy { Skip, KeepBoth, Overwrite }
 
-data class FileConflict(val source: String, val destination: String, val stamp: String?)
+data class FileConflict(val source: String, val destination: String, val stamp: String?, val issue: String? = null)
 data class FileConflictDecision(val policy: FileConflictPolicy, val approvedStamp: String?)
 data class TransferReview(val folder: String, val folderKey: String, val conflicts: List<FileConflict>, val entries: List<FileTrayEntry>)
 
@@ -53,7 +53,11 @@ class FileWorkspaceRepository(
 
     suspend fun browse(path: String): DirectoryListing = storage.list(path)
 
-    suspend fun refreshDirectory(path: String) = indexer.refreshDirectory(path)
+    suspend fun refreshDirectory(path: String, force: Boolean = true) = indexer.refreshDirectory(path, force)
+
+    suspend fun checkStorageAccess() = indexer.checkAccess()
+
+    suspend fun capability(path: String) = storage.capability(path)
 
     suspend fun refreshSubtree(path: String) = indexer.refreshSubtree(path)
 
@@ -74,16 +78,26 @@ class FileWorkspaceRepository(
 
     suspend fun unstage(path: String) = dao.unstageFile(path)
 
-    suspend fun review(folder: String): TransferReview {
+    suspend fun review(folder: String): TransferReview = review(folder, dao.stagedFiles())
+
+    internal suspend fun review(folder: String, entries: List<FileTrayEntry>): TransferReview {
         val directory = storage.identify(folder)?.takeIf { it.file.isDirectory }
             ?: throw FileStorageException(FileAccess.Missing)
+        requireWritable(folder)
         val conflicts = mutableListOf<FileConflict>()
         val plannedNames = mutableSetOf<String>()
-        val entries = dao.stagedFiles()
         for (entry in entries) {
             val path = child(folder, entry.name)
-            val target = storage.identify(path)
-            if (!plannedNames.add(entry.name.lowercase()) || target != null) {
+            val unique = plannedNames.add(entry.name.lowercase())
+            val target = try {
+                storage.identify(path)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                conflicts.add(FileConflict(entry.path, path, null, issue(error)))
+                continue
+            }
+            if (!unique || target != null) {
                 conflicts.add(FileConflict(entry.path, path,
                     target?.takeUnless { it.file.isDirectory || it.file.path == entry.path }?.stamp))
             }
@@ -100,22 +114,33 @@ class FileWorkspaceRepository(
             val operation = FileOperation(Uuid.random().toString(), kind.name, clock.nowMillis())
             val items = entries.map { entry -> newItem(operation, entry, child(review.folder, entry.name)) }
             dao.beginOperation(operation, items)
-            try {
-                val directory = storage.identify(review.folder)
-                if (directory == null || !directory.file.isDirectory || directory.objectKey != review.folderKey) {
-                    throw FileStorageException(FileAccess.Missing, "Destination folder changed or is unavailable")
-                }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                val reason = issue(error)
-                for (item in items) fail(item, "Failed", reason)
-                return@launchOperation
+            runTransfer(operation, items, review, decisions)
+        }
+    }
+
+    private suspend fun runTransfer(
+        operation: FileOperation, items: List<FileOperationItem>, review: TransferReview,
+        decisions: Map<String, FileConflictDecision>
+    ) {
+        try {
+            requireWritable(review.folder)
+            val directory = storage.identify(review.folder)
+            if (directory == null || !directory.file.isDirectory || directory.objectKey != review.folderKey) {
+                throw FileStorageException(FileAccess.Missing, "Destination folder changed or is unavailable")
             }
-            val results = mutableSetOf<String>()
-            for (item in items) {
-                transferItem(operation, item, review.folder, decisions[item.source], results)
-            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            for (item in items) failTransfer(operation, item, "Failed", issue(error))
+            return
+        }
+        val results = mutableSetOf<String>()
+        dao.addDirtyDirectory(FileDirtyDirectory(review.folder, false))
+        val blocked = review.conflicts.mapNotNull { conflict -> conflict.issue?.let { conflict.source to it } }.toMap()
+        for (item in items) {
+            val reason = blocked[item.source]
+            if (reason == null) transferItem(operation, item, review.folder, decisions[item.source], results)
+            else failTransfer(operation, item, "Skipped", reason)
         }
     }
 
@@ -126,18 +151,59 @@ class FileWorkspaceRepository(
         val operation = FileOperation(Uuid.random().toString(), FileOperationKind.Tag.name, clock.nowMillis())
         val items = entries.map { newItem(operation, it, null) }
         dao.beginOperation(operation, items)
-        for (item in items) {
-            try {
-                requireSource(item)
-                val existing = dao.tagIds(item.source)
-                val tags = ((existing.toSet() - remove) + add).sorted()
-                dao.applyTags(item.copy(state = "Succeeded", sourceTags = encode(existing), appliedTags = encode(tags)),
-                    tags, unstage = true)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                fail(item, "Failed", issue(error))
+        for (item in items) applyTags(item, add, remove, unstage = true)
+    }
+
+    internal fun applySuggestion(
+        draft: FileSuggestionDraft,
+        rule: FileOrganizationRule,
+        selection: List<FileSuggestionSelection>,
+        action: OrganizationAction
+    ) = launchOperation {
+        if (selection.isEmpty()) return@launchOperation
+        val kind = when (action) {
+            OrganizationAction.Stage -> FileOperationKind.Stage
+            is OrganizationAction.Tags -> FileOperationKind.Tag
+            is OrganizationAction.Move -> FileOperationKind.Move
+        }
+        val operation = FileOperation(Uuid.random().toString(), kind.name, clock.nowMillis(), rule.id, rule.name)
+        val destination = (action as? OrganizationAction.Move)?.review?.folder
+        val entries = selection.map { it.toTrayEntry(clock.nowMillis(), operation.id) }
+        val items = entries.map { entry -> newItem(operation, entry, destination?.let { child(it, entry.name) }) }
+        if (action is OrganizationAction.Move) {
+            check(action.review.entries.map { it.path to it.stamp } == entries.map { it.path to it.stamp }) {
+                "Selection changed. Review the destination again."
             }
+        }
+        dao.beginSuggestionOperation(draft, selection, operation, items)
+        when (action) {
+            OrganizationAction.Stage -> for ((item, entry) in items.zip(entries)) {
+                try {
+                    requireSource(item)
+                    dao.applyStage(item, entry)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    save(item.copy(state = "Failed", issue = issue(error)))
+                }
+            }
+            is OrganizationAction.Tags -> for (item in items) applyTags(item, action.add, action.remove, unstage = false)
+            is OrganizationAction.Move -> runTransfer(operation, items, action.review, action.decisions)
+        }
+    }
+
+    private suspend fun applyTags(item: FileOperationItem, add: Set<Long>, remove: Set<Long>, unstage: Boolean) {
+        try {
+            requireSource(item)
+            val existing = dao.tagIds(item.source)
+            val tags = ((existing.toSet() - remove) + add).sorted()
+            dao.applyTags(item.copy(state = "Succeeded", sourceTags = encode(existing), appliedTags = encode(tags)),
+                tags, unstage)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            if (unstage) fail(item, "Failed", issue(error))
+            else save(item.copy(state = "Failed", issue = issue(error)))
         }
     }
 
@@ -184,19 +250,24 @@ class FileWorkspaceRepository(
         try {
             val source = requireSource(item)
             var destination = requireNotNull(item.destination)
+            requireWritable(folder)
+            if (operation.kind == FileOperationKind.Move.name) {
+                requireWritable(item.source)
+                dao.addDirtyDirectory(FileDirtyDirectory(source.file.parentPath, false))
+            }
             val occupied = storage.identify(destination)
             val batchCollision = destination.lowercase() in results
             if (destination == item.source && operation.kind == FileOperationKind.Move.name) {
-                return fail(item, "Skipped", "Already in destination")
+                return failTransfer(operation, item, "Skipped", "Already in destination")
             }
             if (occupied != null || batchCollision) {
                 when (decision?.policy ?: FileConflictPolicy.Skip) {
-                    FileConflictPolicy.Skip -> return fail(item, "Skipped", "Name already exists")
+                    FileConflictPolicy.Skip -> return failTransfer(operation, item, "Skipped", "Name already exists")
                     FileConflictPolicy.KeepBoth -> destination = availableName(folder, source.file.name, results)
                     FileConflictPolicy.Overwrite -> {
                         if (batchCollision || occupied == null || occupied.file.isDirectory ||
                             occupied.file.path == source.file.path || occupied.stamp != decision?.approvedStamp
-                        ) return fail(item, "Skipped", "Destination changed since review")
+                        ) return failTransfer(operation, item, "Skipped", "Destination changed since review")
                     }
                 }
             }
@@ -224,20 +295,20 @@ class FileWorkspaceRepository(
                 save(item)
                 storage.remove(item.source, item.sourceStamp)
             }
-            completeTransfer(item, copied, moved)
+            completeTransfer(operation, item, copied, moved)
             results.add(destination.lowercase())
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             val state = if (item.state == "Prepared") "Failed" else "NeedsReview"
-            fail(item, state, issue(error))
+            failTransfer(operation, item, state, issue(error))
         }
     }
 
-    private suspend fun completeTransfer(item: FileOperationItem, destination: FileIdentity, moved: Boolean) {
+    private suspend fun completeTransfer(operation: FileOperation, item: FileOperationItem, destination: FileIdentity, moved: Boolean) {
         val prior = dao.metadata(item.source)
         val indexed = FileMetadata.fromDomain(destination.file).copy(isFavorite = prior?.isFavorite == true)
-        dao.applyTransfer(item.copy(state = "Succeeded", issue = null), indexed, moved, decode(item.appliedTags))
+        dao.applyTransfer(item.copy(state = "Succeeded", issue = null), indexed, moved, decode(item.appliedTags), unstage = operation.ruleId == null)
     }
 
     private suspend fun requireSource(item: FileOperationItem): FileIdentity {
@@ -251,6 +322,11 @@ class FileWorkspaceRepository(
     private suspend fun undoItem(operation: FileOperation, original: FileOperationItem) {
         var item = original
         try {
+            if (operation.kind == FileOperationKind.Stage.name) {
+                requireSource(item)
+                dao.undoStage(item)
+                return
+            }
             if (operation.kind == FileOperationKind.Tag.name) {
                 requireSource(item)
                 if (dao.tagIds(item.source) != decode(item.appliedTags)) throw IllegalStateException("Tags changed")
@@ -270,6 +346,8 @@ class FileWorkspaceRepository(
                 throw IllegalStateException("Recovery backup is unavailable")
             }
             item = item.copy(state = "Undoing")
+            dao.addDirtyDirectory(FileDirtyDirectory(destination.substringBeforeLast('/').ifEmpty { "/" }, false))
+            if (moved) dao.addDirtyDirectory(FileDirtyDirectory(item.source.substringBeforeLast('/').ifEmpty { "/" }, false))
             save(item)
             val restored = mutableListOf<FileMetadata>()
             if (moved) {
@@ -297,16 +375,16 @@ class FileWorkspaceRepository(
                     if (destination != null && destination.stamp == item.destinationStamp &&
                         (!moved || storage.identify(item.source) == null)
                     ) {
-                        completeTransfer(item, destination, moved)
+                        completeTransfer(operation, item, destination, moved)
                         continue
                     }
                 }
-                if (item.state == "Prepared") fail(item, "Failed", "Interrupted before writing")
-                else fail(item, "NeedsReview", "Interrupted during file changes")
+                if (item.state == "Prepared") failTransfer(operation, item, "Failed", "Interrupted before writing")
+                else failTransfer(operation, item, "NeedsReview", "Interrupted during file changes")
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                fail(item, "NeedsReview", issue(error))
+                save(item.copy(state = "NeedsReview", issue = issue(error)))
             }
         }
     }
@@ -347,6 +425,25 @@ class FileWorkspaceRepository(
     private suspend fun fail(item: FileOperationItem, state: String, message: String) {
         save(item.copy(state = state, issue = message))
         dao.setTrayIssue(item.source, message)
+    }
+
+    private suspend fun requireWritable(path: String) {
+        val capability = storage.capability(path)
+        if (capability.write != FileAccess.Ready) {
+            val message = when (capability.issue) {
+                DirectoryIssue.ReadOnlyMount -> "Storage is mounted read-only"
+                DirectoryIssue.VolumeUnavailable -> "Reconnect the storage volume"
+                DirectoryIssue.ProtectedPath -> "Android protects this path"
+                DirectoryIssue.PermissionRequired -> "Storage permission is required"
+                else -> "The path cannot be written"
+            }
+            throw FileStorageException(capability.write, message)
+        }
+    }
+
+    private suspend fun failTransfer(operation: FileOperation, item: FileOperationItem, state: String, detail: String) {
+        if (operation.ruleId == null) fail(item, state, detail)
+        else save(item.copy(state = state, issue = detail))
     }
 
     private fun child(parent: String, name: String) = parent.trimEnd('/') + "/" + name

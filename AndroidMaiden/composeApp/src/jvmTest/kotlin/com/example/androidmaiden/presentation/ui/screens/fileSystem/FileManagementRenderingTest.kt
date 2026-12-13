@@ -16,7 +16,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import com.example.androidmaiden.data.local.FileMetadata
+import com.example.androidmaiden.data.local.FileOrganizationRule
+import com.example.androidmaiden.data.local.FileSuggestionDraft
+import com.example.androidmaiden.data.local.FileSuggestionSelection
 import com.example.androidmaiden.data.repository.FolderDiagnosticSummary
+import com.example.androidmaiden.data.repository.SuggestionPreview
+import com.example.androidmaiden.presentation.ui.screens.settings.appearance.ImmersiveDisplay
+import com.example.androidmaiden.presentation.ui.screens.settings.appearance.ImmersiveDisplaySetting
 import com.example.androidmaiden.domain.model.FileItem
 import com.example.androidmaiden.domain.model.Screen
 import com.example.androidmaiden.domain.model.StorageLocationInfo
@@ -84,7 +91,27 @@ class FileManagementRenderingTest {
                     selectedPath = "/storage", isCompactWidth = !wide, onStorageSelect = {}
                 )
             },
-            "clean" to { FileCleanPreview() }
+            "clean" to { FileCleanPreview() },
+            "rules" to {
+                OrganizationRuleRow(FileOrganizationRule("rule", "Archive large work files",
+                    "/storage/emulated/0/Example Folder/Long source path", "Documents", 10_000_000, 30, 1),
+                    busy = false, onPreview = {}, onEdit = {})
+            },
+            "suggestions" to {
+                val folder = "/storage/emulated/0/Download"
+                val path = "$folder/Receipt with a very long descriptive file name.pdf"
+                SuggestionResults(SuggestionPreview(
+                    FileSuggestionDraft(ruleId = "receipts", revision = 1, scope = folder, category = "Documents",
+                        subcategory = null, search = "", evaluatedAt = 42, token = "preview"),
+                    FileOrganizationRule("receipts", "Monthly receipts", folder, "Documents", 1_000, 30, 1),
+                    listOf(FileMetadata(path, path.substringAfterLast('/'), false, 13, 29145, folder)),
+                    listOf(FileSuggestionSelection(path = path, name = path.substringAfterLast('/'), bytes = 29145, stamp = "stamp")),
+                    mapOf("$folder/changed.pdf" to "File changed since selection"),
+                    path
+                ), busy = false, hasPrevious = true, onPrevious = {}, onNext = {}, onSelect = { _, _ -> },
+                    onRemove = {}, onStage = {}, onTags = {}, onMove = {})
+            },
+            "immersive-display" to { ImmersiveDisplaySetting(ImmersiveDisplay(true) {}) }
         )
         for ((width, scale, direction) in listOf(
             Triple(360, 1f, LayoutDirection.Ltr),
