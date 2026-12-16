@@ -51,6 +51,7 @@ internal fun CharacterInteractionScreen(
         }
     }
 
+    val audioQuestion = com.example.androidmaiden.platform.stringResource("media_question")
     val playbackButtons = remember(viewModel) { ReadAloudButtons() }
     CompositionLocalProvider(LocalChatWorkspace provides viewModel, LocalReadAloudButtons provides playbackButtons) {
         ReadAloudError(viewModel.readAloud)
@@ -77,7 +78,7 @@ internal fun CharacterInteractionScreen(
             onPinSession = { viewModel.togglePinSession(it) },
             text = "",
             onTextChange = { viewModel.onTextChanged(it) },
-            onSendMessage = { viewModel.sendMessage() },
+            onSendMessage = { viewModel.sendMessage(audioQuestion) },
             selectedProvider = viewModel.selectedProvider,
             onProviderClick = { viewModel.toggleProviderPicker() },
             showProviderPicker = viewModel.showProviderPicker,

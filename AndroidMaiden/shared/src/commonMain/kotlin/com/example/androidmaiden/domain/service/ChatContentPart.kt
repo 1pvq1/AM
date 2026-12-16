@@ -17,6 +17,8 @@ data class ModelInputCapabilities(
     val mixed: Boolean = false,
     val maximumFiles: Int = 8,
     val audioSeconds: Int = 20,
+    val audioOnly: Boolean = false,
+    val segmentedAudio: Boolean = false,
     val imageFormats: Set<String> = setOf("image/png", "image/jpeg", "image/webp"),
     val audioFormats: Set<String> = setOf("audio/wav")
 ) {
@@ -47,11 +49,15 @@ data class PreparedAttachment(
     val part: ChatContentPart?,
     val details: String,
     val waveform: WaveformFrame? = null,
-    val problem: String? = null
+    val problem: String? = null,
+    val preparing: Boolean = false
 ) {
     val kind get() = member.kind
     fun state(inputs: ModelInputCapabilities) = when {
+        preparing -> AttachmentState.PROCESSING
         problem != null -> AttachmentState.FAILED
+        kind == ChatAttachmentKind.AUDIO && waveform != null && inputs.audio > 0 &&
+            inputs.segmentedAudio && inputs.audioSeconds >= 20 && "audio/wav" in inputs.audioFormats -> AttachmentState.READY
         part == null || !inputs.accepts(part) || !inputs.accepts(listOf(kind)) -> AttachmentState.UNSUPPORTED
         else -> AttachmentState.READY
     }

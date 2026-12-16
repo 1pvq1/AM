@@ -39,10 +39,11 @@ expect object AppDatabaseConstructor : RoomDatabaseConstructor<AppDatabase> {
         ChatDraft::class,
         ChatAttachment::class,
         AttachmentMember::class,
+        SavedAudioSegment::class,
         TodoEntity::class,
         TodoReminderChange::class,
     ],
-    version = 13,
+    version = 14,
     exportSchema = true,
 )
 @ConstructedBy(AppDatabaseConstructor::class)

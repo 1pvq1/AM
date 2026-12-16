@@ -68,7 +68,7 @@ class FileOrganizationRepository(
         val current = checkNotNull(dao.suggestionDraft()) { "Choose a rule to preview" }
         val rule = currentRule(current)
         val scope = intersect(current.scope, rule.folder)
-        val category = current.category?.takeIf { it in FileTypeUtils.categories }
+        val category = current.category?.takeIf { it in FileTypeUtils.categories || it == "Thumbnails" }
         val categoryConflict = category != null && rule.category != null && category != rule.category
         val files = if (scope == null || categoryConflict) emptyList() else {
             val prefix = scope.trimEnd('/') + "/"

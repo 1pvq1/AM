@@ -27,7 +27,7 @@ data class StorageStats(
  * Initial empty categories based on definitions.
  */
 val initialCategories =
-    (FileCategoryDefinitions.categoryDefinitions + FileCategoryDefinitions.analysisDefinitions)
+    FileCategoryDefinitions.all
         .map { def ->
             FileCategory(name = def.name, icon = def.icon, type = def.type)
         }
@@ -177,10 +177,11 @@ class PersistentFileViewModel(
 
     private fun processTotals(totals: List<FileCategoryTotals>): List<FileCategory> {
         val byCategory = totals.groupBy { it.category }
-        return (FileCategoryDefinitions.categoryDefinitions + FileCategoryDefinitions.analysisDefinitions).map { definition ->
+        return FileCategoryDefinitions.all.map { definition ->
             val category = definition.type
             val rows = byCategory[category].orEmpty()
             val count = when (category) {
+                "Apps" -> null
                 "LargeFiles" -> totals.sumOf { it.largeCount }
                 "RecentFiles" -> totals.sumOf { it.recentCount }
                 else -> rows.sumOf { it.count }
@@ -193,7 +194,7 @@ class PersistentFileViewModel(
             val subcategories = FileTypeUtils.subcategories(category).map { subcategory ->
                 val detail = rows.firstOrNull { it.subcategory == subcategory.id }
                 val all = subcategory.id.endsWith("_all")
-                SubcategoryInfo(subcategory.id, subcategory.displayName, if (all) count else detail?.count ?: 0,
+                SubcategoryInfo(subcategory.id, subcategory.displayName, if (all) count ?: 0 else detail?.count ?: 0,
                     (if (all) bytes else detail?.bytes ?: 0) / (1024 * 1024))
             }
             FileCategory(definition.name, definition.icon, category, count, bytes, subcategories = subcategories)

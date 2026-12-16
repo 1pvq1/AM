@@ -16,6 +16,12 @@ import com.example.androidmaiden.data.local.ChatSession
 import com.example.androidmaiden.data.repository.ChatRepository
 import com.example.androidmaiden.data.repository.SettingsRepository
 import com.example.androidmaiden.domain.character.*
+import com.example.androidmaiden.domain.service.*
+import com.example.androidmaiden.data.local.AttachmentMember
+import com.example.androidmaiden.data.repository.AttachmentStore
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.filter
+import kotlin.io.path.createTempDirectory
 import com.example.androidmaiden.domain.service.LlmTurnEvent
 import com.example.androidmaiden.domain.service.LlmTurnRequest
 import com.example.androidmaiden.domain.service.LlmUsage
@@ -519,6 +525,148 @@ class CharacterInteractionAvatarTest {
         }
     }
 
+    @Test
+    fun audioActionTogglesPreserveTypedContentAndCursor() {
+        val draft = ChatDraft("session", "Keep this", 3, 5, "rev", 12)
+        val transcript = draft.selectAudio("file", AudioIntent.TRANSCRIBE, "Write the words.")
+        assertEquals("Write the words.\n\nKeep this", transcript.audioPrompt())
+        val translated = transcript.selectAudio("file", AudioIntent.TRANSLATE, "Translate.")
+        assertEquals("Translate.\n\nKeep this", translated.audioPrompt())
+        assertEquals(draft, translated.selectAudio("file", AudioIntent.TRANSLATE, "Translate."))
+        assertEquals("Keep this", translated.selectAudio("file", AudioIntent.ASK, "Describe.").audioPrompt())
+    }
+
+    @Test
+    fun sendQueuesUntilReadyThenFollowUpExcludesHistoricalAudio() = runTest {
+        withAudioDraft { vm, dao, ready, calls ->
+            vm.sendMessage()
+            assertTrue(vm.waitingToSend)
+            assertTrue(calls.isEmpty())
+            ready.complete(Unit)
+            vm.attachments.first { it.second.singleOrNull()?.waveform != null }
+            runCurrent()
+            assertEquals(1, calls.size)
+            assertEquals("", calls.single().prompt)
+            assertTrue(calls.single().parts.single() is ChatContentPart.Audio)
+            val reply = dao.savedMessages().last()
+            assertEquals("heard", reply.message)
+            assertEquals(1, dao.segments(reply.id).size)
+            vm.onTextChanged("Follow up")
+            vm.sendMessage()
+            runCurrent()
+            assertEquals(2, calls.size)
+            assertEquals("heard", calls.last().history.last().message)
+            assertTrue(calls.last().history.all { it.parts.isEmpty() })
+            assertTrue(calls.last().parts.isEmpty())
+        }
+    }
+
+    @Test
+    fun removingWhilePreparingCancelsPendingSendAndRetainsText() = runTest {
+        withAudioDraft { vm, _, ready, calls ->
+            vm.onTextChanged("Keep this")
+            val item = vm.attachments.value.second.single()
+            vm.chooseAudio(item, AudioIntent.TRANSCRIBE, "Transcribe.")
+            vm.sendMessage()
+            assertTrue(vm.waitingToSend)
+            vm.removeFile(item.member)
+            runCurrent()
+            ready.complete(Unit)
+            assertFalse(vm.waitingToSend)
+            assertNull(vm.composer.value.attachmentId)
+            assertNull(vm.composer.value.audioIntent)
+            assertEquals("Keep this", vm.text)
+            assertTrue(calls.isEmpty())
+        }
+    }
+
+    @Test
+    fun unsupportedProviderSendsOnlyTypedTextAfterConfirmation() = runTest {
+        withAudioDraft(supported = false) { vm, dao, ready, calls ->
+            ready.complete(Unit)
+            val item = vm.attachments.first { it.second.singleOrNull()?.waveform != null }.second.single()
+            vm.onTextChanged("A separate question")
+            vm.chooseAudio(item, AudioIntent.TRANSCRIBE, "Transcribe.")
+            vm.sendMessage()
+            runCurrent()
+            assertTrue(vm.reviewAudio)
+            assertTrue(calls.isEmpty())
+            vm.sendTextOnly()
+            runCurrent()
+            assertEquals("A separate question", calls.single().prompt)
+            assertTrue(calls.single().parts.isEmpty())
+            assertNull(dao.savedMessages().first().attachmentId)
+            val retained = assertNotNull(dao.getDraft(vm.currentSessionId))
+            assertNotNull(retained.attachmentId)
+            assertEquals("Transcribe.", retained.audioInstruction)
+            assertEquals("", retained.text)
+        }
+    }
+
+    @Test
+    fun turnProgressTracksRealModelEventsAndClearsAfterStop() = runTest {
+        withChat(flowOf(), typedReply = {
+            flow {
+                emit(LlmTurnEvent.Progress(InferencePhase.LOADING))
+                delay(50)
+                emit(LlmTurnEvent.Progress(InferencePhase.PROCESSING))
+                delay(50)
+                emit(LlmTurnEvent.TextDelta("hello"))
+                delay(50)
+                emit(LlmTurnEvent.Finished())
+            }
+        }) { vm, _, _ ->
+            vm.sendPrompt()
+            runCurrent()
+            assertEquals(TurnPhase.LOADING, vm.progress.value?.phase)
+            advanceTimeBy(51)
+            assertEquals(TurnPhase.PROCESSING, vm.progress.value?.phase)
+            advanceTimeBy(51)
+            assertEquals(TurnPhase.STREAMING, vm.progress.value?.phase)
+            vm.stopMessage()
+            advanceTimeBy(100)
+            assertNull(vm.progress.value)
+        }
+    }
+
+    private suspend fun TestScope.withAudioDraft(
+        supported: Boolean = true,
+        test: suspend (CharacterInteractionViewModel, ChatDao, CompletableDeferred<Unit>, List<LlmTurnRequest>) -> Unit
+    ) {
+        val folder = createTempDirectory("audio-draft").toFile()
+        val ready = CompletableDeferred<Unit>()
+        val member = AttachmentMember(0, 0, "file", "clip.wav", "audio/wav", 44L, "PICKER")
+        val calls = mutableListOf<LlmTurnRequest>()
+        val processor = object : AttachmentProcessor {
+            override suspend fun prepare(item: AttachmentMember, path: String): PreparedAttachment {
+                ready.await()
+                return PreparedAttachment(item, ChatContentPart.Audio(ByteArray(44)), "0:01",
+                    WaveformFrame(.2f, elapsedMillis = 1000))
+            }
+            override fun windows(path: String) = flowOf(AudioWindow(0, 1000, ByteArray(44)))
+        }
+        try {
+            folder.resolve("file").writeBytes(ByteArray(44))
+            withChat(flowOf(), files = AttachmentStore(folder.path, processor),
+                inputs = if (supported) ModelInputCapabilities(audio = 1, audioOnly = true, segmentedAudio = true)
+                    else ModelInputCapabilities(),
+                typedReply = {
+                    calls += it
+                    flowOf(LlmTurnEvent.TextDelta("heard"), LlmTurnEvent.Finished())
+                }, seed = { dao, _ ->
+                    dao.replaceMembers(ChatDraft("default-session", "", 0, 0, "draft"), 1, listOf(member))
+                }) { vm, dao, _ ->
+                Snapshot.sendApplyNotifications()
+                runCurrent()
+                vm.attachments.first { it.second.isNotEmpty() }
+                test(vm, dao, ready, calls)
+            }
+        } finally {
+            ready.complete(Unit)
+            folder.deleteRecursively()
+        }
+    }
+
     private suspend fun TestScope.enableVisualTools(model: CharacterInteractionViewModel, settings: SettingsRepository) {
         assertFalse(model.modelDrivenAvatarActions.value)
         settings.saveSelectedProviderId("local")
@@ -585,6 +733,8 @@ class CharacterInteractionAvatarTest {
         typedReply: ((LlmTurnRequest) -> Flow<LlmTurnEvent>)? = null,
         seed: suspend (ChatDao, SettingsRepository) -> Unit = { _, _ -> },
         sttEngine: SttEngine? = null,
+        files: AttachmentStore? = null,
+        inputs: ModelInputCapabilities = ModelInputCapabilities(),
         test: suspend (CharacterInteractionViewModel, ChatDao, SettingsRepository) -> Unit
     ) {
         val registry = requireNotNull(BundledCharacterActionCatalog().load())
@@ -608,12 +758,13 @@ class CharacterInteractionAvatarTest {
             override fun generateTurn(prompt: String, history: List<ChatMessage>, tools: CharacterToolSession) =
                 toolReply?.invoke(tools) ?: super.generateTurn(prompt, history, tools)
             override fun streamTurn(request: LlmTurnRequest) = typedReply?.invoke(request) ?: super.streamTurn(request)
-            override suspend fun getAvailableModels() = emptyList<String>()
+            override suspend fun getAvailableModels() = if (files != null) listOf("test") else emptyList()
+            override suspend fun modelCapabilities(modelId: String?) = LlmModelCapabilities(inputs = inputs)
             override suspend fun validate() = true
         }
         val settings = SettingsRepository(settingsStore)
         seed(dao, settings)
-        val model = CharacterInteractionViewModel(settings, ChatRepository(dao, clock), clock, service,
+        val model = CharacterInteractionViewModel(settings, ChatRepository(dao, clock, files), clock, service,
             catalog = CharacterActionCatalog { registry }, sttEngine = sttEngine)
         try {
             runCurrent()

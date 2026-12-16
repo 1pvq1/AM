@@ -112,13 +112,17 @@ class LlmServiceImpl(
                 }
                 val tools = request.tools?.takeIf { engine.supportsTurnInstructions && it.offeredIntents.isNotEmpty() }
                 val instruction = tools?.let { avatarActionInstruction(it.offeredIntents) }
-                val stream = engine.streamContent(model, request, instruction)
+                val stream = engine.streamEvents(model, request, instruction)
                 if (tools == null) {
-                    emitAll(stream.map { LlmTurnEvent.TextDelta(it) })
+                    emitAll(stream)
                 } else {
                     val cues = AvatarCueStream(tools)
                     stream.collect { chunk ->
-                        val visible = cues.accept(chunk) { emit(it) }
+                        if (chunk !is LlmTurnEvent.TextDelta) {
+                            emit(chunk)
+                            return@collect
+                        }
+                        val visible = cues.accept(chunk.text) { emit(it) }
                         if (visible.isNotEmpty()) emit(LlmTurnEvent.TextDelta(visible))
                     }
                     val tail = cues.finish { emit(it) }
@@ -128,6 +132,13 @@ class LlmServiceImpl(
             }
             else -> error("This provider is unavailable. Select LM Studio or a supported on-device model.")
         }
+    }
+
+    override suspend fun audioEvidenceBudget(request: LlmTurnRequest): Int {
+        if (request.providerId !in listOf("on_device", "local_file")) return super.audioEvidenceBudget(request)
+        val model = localModelRepository?.availableModels?.first()?.find { it.id == request.modelId }
+            ?: return super.audioEvidenceBudget(request)
+        return onDeviceInferenceEngine?.audioEvidenceBudget(model, request) ?: super.audioEvidenceBudget(request)
     }
 
     override suspend fun modelCapabilities(modelId: String?): LlmModelCapabilities {

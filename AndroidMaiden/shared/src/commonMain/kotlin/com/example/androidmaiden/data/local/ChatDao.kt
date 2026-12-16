@@ -60,6 +60,12 @@ interface ChatDao {
     @Query("UPDATE ChatMessageEntity SET status = 'INTERRUPTED' WHERE status = 'GENERATING'")
     suspend fun interruptUnfinishedAttempts()
 
+    @Upsert
+    suspend fun saveSegment(segment: SavedAudioSegment)
+
+    @Query("SELECT * FROM SavedAudioSegment WHERE replyId = :replyId ORDER BY position")
+    suspend fun segments(replyId: Long): List<SavedAudioSegment>
+
     @Query("SELECT * FROM ChatDraft WHERE sessionId = :sessionId")
     suspend fun getDraft(sessionId: String): ChatDraft?
 
@@ -181,7 +187,9 @@ interface ChatDao {
         draftRevision: String?,
         editId: Long?,
         replyTo: Long?,
-        attachmentId: Long?
+        attachmentId: Long?,
+        audioIntent: String?,
+        retainedDraft: ChatDraft?
     ): ChatAttempt {
         val session = getSessionById(sessionId) ?: ChatSession(sessionId, "", time).also { upsertSession(it) }
         val prompt = if (replyTo != null) {
@@ -193,20 +201,24 @@ interface ChatDao {
             val original = editId?.let { getMessage(sessionId, it) }
             val message = ChatMessageEntity(
                 sessionId = sessionId, message = text, sender = Sender.USER.name, timestamp = time,
-                parentMessageId = parent, attachmentId = original?.attachmentId ?: attachmentId
+                parentMessageId = parent, attachmentId = original?.attachmentId ?: attachmentId,
+                audioIntent = audioIntent
             )
             message.copy(id = insertMessage(message))
         }
         val replyId = insertMessage(ChatMessageEntity(
             sessionId = sessionId, message = "", sender = Sender.CHARACTER.name, timestamp = time,
-            parentMessageId = prompt.id, status = ReplyStatus.GENERATING.name
+            parentMessageId = prompt.id, status = ReplyStatus.GENERATING.name, audioIntent = prompt.audioIntent
         ))
         upsertSession(session.copy(
             activeMessageId = replyId,
             title = if (session.titleLocked) session.title else session.title.ifBlank { title },
             lastMessageAt = time
         ))
-        if (draftRevision != null) clearDraft(sessionId, draftRevision)
+        if (draftRevision != null) {
+            if (retainedDraft == null) clearDraft(sessionId, draftRevision)
+            else if (getDraft(sessionId)?.revision == draftRevision) upsertDraft(retainedDraft)
+        }
         discardUnreferencedAttachments(sessionId)
         return ChatAttempt(prompt, replyId)
     }

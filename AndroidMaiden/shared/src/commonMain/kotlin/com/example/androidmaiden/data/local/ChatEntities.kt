@@ -22,7 +22,10 @@ data class ChatDraft(
     val selectionStart: Int,
     val selectionEnd: Int,
     val revision: String,
-    val attachmentId: Long? = null
+    val attachmentId: Long? = null,
+    val audioKey: String? = null,
+    val audioIntent: String? = null,
+    val audioInstruction: String? = null
 )
 
 @Entity(

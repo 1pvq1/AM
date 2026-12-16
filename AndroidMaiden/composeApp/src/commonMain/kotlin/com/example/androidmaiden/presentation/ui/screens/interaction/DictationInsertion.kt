@@ -22,17 +22,3 @@ private fun needsWordBoundary(left: Char?, right: Char?): Boolean =
 private fun Char.writesWithoutSpaces() =
     this in '\u3040'..'\u30ff' || this in '\u3400'..'\u9fff' ||
         this in '\uf900'..'\ufaff' || this in '\u0e00'..'\u0e7f'
-
-internal fun trimAudioOverlap(previous: String, next: String): String {
-    val text = next.trim()
-    val tail = previous.trimEnd().takeLast(120)
-    for (length in minOf(text.length, tail.length) downTo 3) {
-        val prefix = text.take(length)
-        if (tail.endsWith(prefix, ignoreCase = true) &&
-            (text.getOrNull(length)?.isLetterOrDigit() != true || prefix.last().code > 255) &&
-            (tail.getOrNull(tail.length - length - 1)?.isLetterOrDigit() != true || prefix.first().code > 255)) {
-            return text.drop(length).trimStart()
-        }
-    }
-    return text
-}

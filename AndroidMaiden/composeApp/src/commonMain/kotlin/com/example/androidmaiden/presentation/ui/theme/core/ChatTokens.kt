@@ -7,7 +7,13 @@ import androidx.compose.ui.unit.dp
 
 internal typealias ChatSpacing = AppSpacing
 
+internal object ChatMotion {
+    const val emphasisMillis = 180
+}
+
 internal object ChatLayout {
+    val segmentHeight = 184.dp
+    val segmentTime = 60.dp
     val readingWidth = 840.dp
     val bubbleWidth = 672.dp
     val promptBubbleWidth = 440.dp

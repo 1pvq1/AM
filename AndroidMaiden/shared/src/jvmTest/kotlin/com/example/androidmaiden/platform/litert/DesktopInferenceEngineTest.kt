@@ -184,8 +184,11 @@ class DesktopInferenceEngineTest {
                 model, LlmTurnRequest("question", emptyList(), parts = parts.toList()), null
             ).single()
             assertEquals(ModelInputCapabilities(), engine.inputs(model.copy(name = "unknown")))
-            send(image)
-            send()
+            suspend fun phases(parts: List<ChatContentPart>) = engine.streamEvents(
+                model, LlmTurnRequest("question", emptyList(), parts = parts), null
+            ).filterIsInstance<LlmTurnEvent.Progress>().map { it.phase }.toList()
+            assertEquals(listOf(InferencePhase.LOADING, InferencePhase.PROCESSING), phases(listOf(image)))
+            assertEquals(listOf(InferencePhase.PROCESSING), phases(emptyList()))
             send(image, audio)
             send(audio)
             assertEquals(listOf(setOf(ChatAttachmentKind.IMAGE),

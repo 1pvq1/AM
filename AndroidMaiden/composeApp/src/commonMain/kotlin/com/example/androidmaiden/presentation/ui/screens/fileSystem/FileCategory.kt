@@ -34,6 +34,7 @@ internal object FileCategoryDefinitions {
         CategoryDef("Documents", Icons.Default.Description, "Documents"),
         CategoryDef("APKs", Icons.Default.Android, "APKs"),
         CategoryDef("Archives", Icons.Default.Archive, "Archives"),
+        CategoryDef("Thumbnails", Icons.Default.PhotoLibrary, "Thumbnails"),
     )
 
     /**
@@ -42,8 +43,14 @@ internal object FileCategoryDefinitions {
     val analysisDefinitions = listOf(
         CategoryDef("Large Files (> 50MB)", Icons.Default.DiscFull, "LargeFiles"),
         CategoryDef("Recent Files (Last 7 Days)", Icons.Default.Schedule, "RecentFiles"),
-        CategoryDef("Other", Icons.AutoMirrored.Filled.InsertDriveFile, "Other")
     )
+
+    val otherDefinitions = listOf(
+        CategoryDef("Apps", Icons.Default.Apps, "Apps"),
+        CategoryDef("Other/Unknown Files", Icons.AutoMirrored.Filled.InsertDriveFile, "Other")
+    )
+
+    val all = categoryDefinitions + analysisDefinitions + otherDefinitions
 }
 
 /**

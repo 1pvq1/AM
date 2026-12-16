@@ -377,6 +377,45 @@ class FileWorkspaceTest {
         assertEquals(first.first().path, organized.first().file.path)
     }
 
+    @Test
+    fun thumbnailsHaveSeparateCountsPagesAndRuleScopes() = fixture { dao, _, _, _ ->
+        val paths = listOf("/DCIM/.thumbnails/preview.jpg", "/Pictures/.THUMBNAILS/sub/a.png",
+            "/DCIM/photo.jpg", "/.thumbnails-backup/normal.jpg", "/.thumbnails/catalog.bin")
+        dao.upsertFiles(paths.map { FileMetadata(it, it.substringAfterLast('/'), false, 1, 50, it.substringBeforeLast('/')) })
+        val counts = dao.observeCategoryTotals("", null, 0).first().groupBy { it.category }
+            .mapValues { (_, groups) -> groups.sumOf { it.count } }
+        assertEquals(mapOf("Images" to 2, "Thumbnails" to 2, "Other" to 1), counts)
+        for ((type, expected) in listOf("Images" to paths.slice(2..3), "Thumbnails" to paths.take(2))) {
+            val rows = dao.observeClassifyPage("", null, type, null, null, false, "", "DATE", 100).first()
+            assertEquals(expected.toSet(), rows.map { it.path }.toSet())
+            val matches = dao.suggestionPage("/", "0", type, null, 0, null, null, "", "", 60)
+            assertEquals(expected.toSet(), matches.map { it.path }.toSet())
+        }
+    }
+
+    @Test
+    fun appTreeCombinesIndexedSourcesAndRespectsVolumeAndTrash() = fixture { dao, _, _, _ ->
+        val root = "/storage/emulated/0"
+        val media = "$root/Android/media/org.sample.app/dir/song.mp3"
+        val download = "$root/Download/song.mp3"
+        val trashed = "$root/Download/deleted.mp3"
+        val apk = "$root/Download/sample.apk"
+        val sd = "/storage/other/Download/song.mp3"
+        dao.upsertFiles(listOf(media, download, trashed, apk, sd).map {
+            FileMetadata(it, it.substringAfterLast('/'), false, 1, 50, it.substringBeforeLast('/'), isTrash = it == trashed)
+        })
+        val attribution = object : AppAttribution {
+            override suspend fun mediaOwners(volume: String?) =
+                listOf(media, download, trashed, sd, "$root/missing").associateWith { "org.sample.app" }
+            override suspend fun archivePackage(path: String) = "org.sample.app"
+            override fun describe(packageName: String) = AppDescriptor("Sample", "Audio")
+        }
+        val branch = AppFilesRepository(dao, attribution).observe(root).first().branches.single()
+        assertEquals(setOf(media, download, apk), branch.files.map { it.path }.toSet())
+        assertEquals(150L, branch.bytes)
+        assertEquals("Audio", branch.app.category)
+    }
+
     private fun fixture(block: suspend (FileMetadataDao, FakeStorage, FileIndexer, FileWorkspaceRepository) -> Unit) = runBlocking {
         val database = Room.inMemoryDatabaseBuilder<AppDatabase>(factory = ::AppDatabase_Impl)
             .setDriver(BundledSQLiteDriver()).build()

@@ -3,6 +3,12 @@ package com.example.androidmaiden.data.local
 import androidx.room.*
 import kotlinx.coroutines.flow.Flow
 
+// Classify existing indexes immediately, including files discovered before this view existed.
+private const val DISPLAY_TYPE = """
+    CASE WHEN category = 'Images' AND instr(lower(path), '/.thumbnails/') > 0
+         THEN 'Thumbnails' ELSE category END
+"""
+
 /**
  * Data Access Object (DAO) for managing file metadata and related entities in the local database.
  */
@@ -382,16 +388,27 @@ interface FileMetadataDao {
     suspend fun folderTotals(prefix: String, upper: String): FileIndexTotals
 
     @Query("""
-        SELECT category, subcategory, COUNT(*) AS count, SUM(size) AS bytes,
+        SELECT $DISPLAY_TYPE AS category, subcategory, COUNT(*) AS count, SUM(size) AS bytes,
             COUNT(CASE WHEN size > 52428800 THEN 1 END) AS largeCount,
             COALESCE(SUM(CASE WHEN size > 52428800 THEN size END), 0) AS largeBytes,
             COUNT(CASE WHEN lastModified > :recentSince THEN 1 END) AS recentCount,
             COALESCE(SUM(CASE WHEN lastModified > :recentSince THEN size END), 0) AS recentBytes
         FROM file_metadata
         WHERE path >= :prefix AND (:upper IS NULL OR path < :upper) AND isTrash = 0 AND isDirectory = 0
-        GROUP BY category, subcategory
+        GROUP BY 1, subcategory
     """)
     fun observeCategoryTotals(prefix: String, upper: String?, recentSince: Long): Flow<List<FileCategoryTotals>>
+
+    @Query("""
+        SELECT path, size FROM file_metadata
+        WHERE isTrash = 0 AND isDirectory = 0 AND path >= :prefix AND (:upper IS NULL OR path < :upper)
+          AND (instr(lower(path), '/android/media/') > 0 OR lower(name) LIKE '%.apk')
+        ORDER BY path
+    """)
+    fun observePackageFiles(prefix: String, upper: String?): Flow<List<IndexedAppFile>>
+
+    @Query("SELECT path, size FROM file_metadata WHERE path IN (:paths) AND isTrash = 0 AND isDirectory = 0")
+    suspend fun indexedAppFiles(paths: List<String>): List<IndexedAppFile>
 
     @Query("""
         SELECT category, SUM(size) AS bytes FROM file_metadata
@@ -448,7 +465,7 @@ interface FileMetadataDao {
     @Query("""
         SELECT * FROM file_metadata
         WHERE path >= :prefix AND (:upper IS NULL OR path < :upper) AND (:search != '' OR isDirectory = 0) AND isTrash = 0
-            AND (:category IS NULL OR category = :category)
+            AND (:category IS NULL OR ($DISPLAY_TYPE) = :category)
             AND (:subcategory IS NULL OR subcategory = :subcategory)
             AND (:recentSince IS NULL OR lastModified > :recentSince)
             AND (:largeOnly = 0 OR size > 52428800)
@@ -530,7 +547,7 @@ interface FileMetadataDao {
         SELECT * FROM file_metadata
         WHERE isTrash = 0 AND isDirectory = 0 AND path > :after
           AND path >= :start AND (:end IS NULL OR path < :end)
-          AND (:category IS NULL OR category = :category)
+          AND (:category IS NULL OR ($DISPLAY_TYPE) = :category)
           AND (:subcategory IS NULL OR subcategory = :subcategory)
           AND (:modifiedAfter IS NULL OR lastModified > :modifiedAfter)
           AND size >= :minimumBytes
@@ -706,3 +723,5 @@ data class FolderIndexReport(
     val totals: FileIndexTotals, val types: List<FolderTypeBytes>, val largest: List<FolderIndexedChild>,
     val root: FileScanDirectory?, val incomplete: Boolean
 )
+
+data class IndexedAppFile(val path: String, val size: Long)

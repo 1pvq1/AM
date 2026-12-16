@@ -167,9 +167,12 @@ fun VirtualChatView(
                     it.sender == Sender.CHARACTER && it.status != ReplyStatus.GENERATING &&
                         (it.message.isNotBlank() || it.status == ReplyStatus.INTERRUPTED)
                 }
+                val progress = workspace?.progress?.collectAsState()?.value
                 val latestReply = live?.text ?: saved?.message
                 val interrupted = saved?.takeIf { live == null && it.status == ReplyStatus.INTERRUPTED }
-                if (!latestReply.isNullOrBlank() || interrupted != null) key(sessionId, live?.id ?: saved?.id) {
+                if (progress != null && live?.id != progress.replyId && progress.replyId != null) {
+                    TurnIndicator(progress)
+                } else if (!latestReply.isNullOrBlank() || interrupted != null) key(sessionId, live?.id ?: saved?.id) {
                     val speech = if (live == null && saved != null) readingReply(workspace, saved.id) else null
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -206,6 +209,7 @@ fun VirtualChatView(
                                     if (workspace != null) {
                                         if (saved.parentId != null) ReplyRecoveryAction(workspace, saved)
                                         ReadAloudAction(workspace, saved)
+                                        SavedSegments(workspace, saved)
                                     }
                                 }
                             }

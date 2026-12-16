@@ -11,7 +11,8 @@ data class ChatMessage(
     val parentId: Long? = null,
     val status: ReplyStatus = ReplyStatus.COMPLETE,
     val hasImage: Boolean = false,
-    val parts: List<com.example.androidmaiden.domain.service.ChatContentPart> = emptyList()
+    val parts: List<com.example.androidmaiden.domain.service.ChatContentPart> = emptyList(),
+    val audioIntent: String? = null
 )
 
 /**

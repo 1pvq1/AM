@@ -82,6 +82,33 @@ class InstalledMediaTest {
             ask("Compare these two pictures.", listOf(picture, picture))
             ask("Use one short sentence about the audio, then one about the image.", listOf(picture, ChatContentPart.Audio(audio.wave)))
             ask("Describe the sound briefly.", listOf(ChatContentPart.Audio(audio.wave)))
+            ask("", listOf(ChatContentPart.Audio(audio.wave)))
+
+            val service = object : LlmService {
+                override suspend fun getAvailableModels() = listOf(model.id)
+                override suspend fun validate() = true
+                override fun generateContentStream(prompt: String, history: List<ChatMessage>) =
+                    engine.generateResponseStream(model, prompt, history)
+                override fun streamTurn(request: LlmTurnRequest) = flow {
+                    emitAll(engine.streamEvents(model, request, null))
+                    emit(LlmTurnEvent.Finished())
+                }
+                override suspend fun audioEvidenceBudget(request: LlmTurnRequest) =
+                    engine.audioEvidenceBudget(model, request)
+            }
+            val clip = processor.windows(song.absolutePath).take(2).toList()
+            val received = mutableListOf<AudioSegment>()
+            val states = mutableListOf<Int>()
+            val combined = AudioTurnProcessor(service).stream(
+                LlmTurnRequest("Describe the background sounds briefly. Do not quote any words.", emptyList()),
+                "recording", clip.last().endMillis, clip.asFlow(), AudioIntent.ASK, { received += it }
+            ) { it.active?.index?.let(states::add) }.toList()
+            assertEquals(listOf(0, 1), states.distinct())
+            assertEquals(2, received.size)
+            assertTrue(received.all { it.status == SegmentStatus.DONE })
+            assertTrue(combined.filterIsInstance<LlmTurnEvent.TextDelta>().any { it.text.isNotBlank() })
+            assertIs<LlmTurnEvent.Finished>(combined.last())
+            println("Two recording windows produced one combined answer.")
         } finally {
             engine.shutdown()
         }

@@ -61,7 +61,7 @@ fun ChatMessageBubble(
                         ) {
                             Icon(Icons.Default.AttachFile, contentDescription = null, modifier = Modifier.size(ChatLayout.iconSize),
                                 tint = colors.onSurfaceVariant)
-                            Text(stringResource("media_attached"), style = MaterialTheme.typography.labelMedium)
+                            Text(stringResource(if (chatMessage.audioIntent == null) "media_attached" else "audio_file"), style = MaterialTheme.typography.labelMedium)
                         }
                     }
                     if (chatMessage.message.isNotBlank()) {

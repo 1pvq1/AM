@@ -63,7 +63,7 @@ class VoiceComposerRenderingTest {
                                             "failed" -> listOf(text.copy(part = null, problem = "File missing"))
                                             "unsupported" -> listOf(audio)
                                             else -> listOf(text, audio)
-                                        }, case == "ready", case != "unsupported", true, {}, {}, { _, _ -> }, {}, {}, {})
+                                        }, case == "ready", true, {}, {}, { _, _ -> }, {}, null, {})
                                 }
                                 ChatInput(if (case in listOf("empty", "ready")) "Draft text" else "", {}, {})
                             }

@@ -12,18 +12,18 @@ import kotlin.test.*
 
 class FileWorkspaceMigrationTest {
     @Test
-    fun upgradesExportedSchemasThroughV13AndKeepsUserAssociationsWhenIndexRowsArePruned() = runBlocking {
-        for (version in listOf(8, 9, 10, 11, 12)) {
+    fun upgradesExportedSchemasThroughV14AndKeepsUserAssociationsWhenIndexRowsArePruned() = runBlocking {
+        for (version in listOf(8, 9, 10, 11, 12, 13)) {
             val folder = createTempDirectory("file-workspace-migration").toFile()
             val file = folder.resolve("test.db")
             try {
                 createFixture(file, version)
                 val database = Room.databaseBuilder<AppDatabase>(file.path, factory = ::AppDatabase_Impl)
                     .setDriver(BundledSQLiteDriver())
-                    .addMigrations(chatMigration8To9, fileWorkspaceMigration9To10, fileDiagnosticsMigration10To11, fileOrganizationMigration11To12, com.example.androidmaiden.data.local.chatMigration12To13)
+                    .addMigrations(chatMigration8To9, fileWorkspaceMigration9To10, fileDiagnosticsMigration10To11, fileOrganizationMigration11To12, com.example.androidmaiden.data.local.chatMigration12To13, com.example.androidmaiden.data.local.chatMigration13To14)
                     .build()
                 try {
-                    if (version == 12) {
+                    if (version >= 12) {
                         val old = database.chatDao().members("legacy-chat", 42).single()
                         assertEquals("one.png", old.name)
                         assertTrue(old.legacy!!.contentEquals(byteArrayOf(1, 2)))
@@ -97,9 +97,10 @@ class FileWorkspaceMigrationTest {
             connection.execSQL("INSERT INTO trash_metadata VALUES ('/root/trashed.txt','/trash/trashed.txt',1,'trashed.txt',5,0)")
             connection.execSQL("INSERT INTO ChatSession (id,title,lastMessageAt,isPinned) VALUES ('legacy-chat','Keep',1,0)")
             connection.execSQL("INSERT INTO todos (id,text,isChecked,category,priority,createdAt,orderIndex,reminderFrequency) VALUES (2,'Keep me',0,'Home','HIGH',1,0,'ONCE')")
-            if (version == 12) {
+            if (version >= 12) {
                 connection.execSQL("UPDATE file_metadata SET category='Documents',subcategory='doc_code'")
                 connection.execSQL("INSERT INTO ChatAttachment VALUES (42,'legacy-chat','one.png','image/png',X'0102')")
+                if (version == 13) connection.execSQL("INSERT INTO AttachmentMember VALUES (42,0,'legacy-42','one.png','image/png',2,'PICKER',X'0102')")
                 connection.execSQL("INSERT INTO ChatDraft VALUES ('legacy-chat','image',5,5,'old',42)")
             }
             if (version >= 10) {

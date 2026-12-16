@@ -35,16 +35,25 @@ internal fun DropNotice() {
 }
 
 @Composable
+internal fun AudioActions(selected: String?, enabled: Boolean, select: (AudioIntent) -> Unit) {
+    AdaptiveActionButton(Icons.Default.Subtitles, stringResource("media_transcribe"),
+        onClick = { select(AudioIntent.TRANSCRIBE) }, enabled = enabled, prominent = selected == AudioIntent.TRANSCRIBE.name)
+    AdaptiveActionButton(Icons.Default.Translate, stringResource("media_translate"),
+        onClick = { select(AudioIntent.TRANSLATE) }, enabled = enabled, prominent = selected == AudioIntent.TRANSLATE.name)
+    AdaptiveActionButton(Icons.Default.Forum, stringResource("media_ask"),
+        onClick = { select(AudioIntent.ASK) }, enabled = enabled, prominent = selected == AudioIntent.ASK.name)
+}
+
+@Composable
 internal fun AttachmentTray(
     attachments: List<PreparedAttachment>,
     compatible: Boolean,
-    audio: Boolean,
     enabled: Boolean,
     remove: (AttachmentMember) -> Unit,
     retry: () -> Unit,
-    extract: (PreparedAttachment, Boolean) -> Unit,
+    selectIntent: (PreparedAttachment, AudioIntent) -> Unit,
     chooseModel: () -> Unit,
-    ask: () -> Unit,
+    selectedIntent: String?,
     insertText: (String) -> Unit
 ) {
     var preview by remember { mutableStateOf<String?>(null) }
@@ -73,7 +82,7 @@ internal fun AttachmentTray(
                             Column(Modifier.widthIn(max = 160.dp)) {
                                 Text(item.member.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.labelLarge)
-                                Text(item.problem ?: item.details, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                Text(if (item.preparing) stringResource("media_processing") else item.problem ?: item.details, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                     color = if (item.problem == null) colors.onSurfaceVariant else colors.error,
                                     style = MaterialTheme.typography.labelSmall.withTabularFigures())
                             }
@@ -88,10 +97,9 @@ internal fun AttachmentTray(
         }
         if (!compatible && attachments.none { it.problem != null }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val long = audio && attachments.any { it.waveform != null && it.part == null }
-                Text(stringResource(if (long) "media_long" else "media_mismatch"),
+                Text(stringResource("media_mismatch"),
                     Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-                if (!long) AdaptiveActionButton(Icons.Default.SwapHoriz, stringResource("media_switch"), onClick = chooseModel)
+                AdaptiveActionButton(Icons.Default.SwapHoriz, stringResource("media_switch"), onClick = chooseModel)
             }
         }
     }
@@ -140,6 +148,9 @@ internal fun AttachmentTray(
                                 Modifier.fillMaxWidth().height(64.dp))
                         }
                     }
+                    if (item.kind == ChatAttachmentKind.AUDIO && item.problem == null) {
+                        Text(stringResource("audio_hint"), style = MaterialTheme.typography.bodySmall)
+                    }
                     FlowRow(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                         if (document != null) {
                             val range = excerpt.selection
@@ -151,16 +162,11 @@ internal fun AttachmentTray(
                                     remove(item.member)
                                 }, enabled = enabled && chosen.isNotBlank())
                         }
-                        if (audio && item.kind == ChatAttachmentKind.AUDIO && item.problem == null) {
-                            AdaptiveActionButton(Icons.Default.Subtitles, stringResource("media_transcribe"),
-                                onClick = { preview = null; extract(item, false) }, enabled = enabled)
-                            AdaptiveActionButton(Icons.Default.Translate, stringResource("media_translate"),
-                                onClick = { preview = null; extract(item, true) }, enabled = enabled)
-                            if (item.part != null) AdaptiveActionButton(Icons.Default.Forum, stringResource("media_ask"),
-                                onClick = {
-                                    preview = null
-                                    ask()
-                                }, enabled = enabled)
+                        if (item.kind == ChatAttachmentKind.AUDIO && item.problem == null) {
+                            AudioActions(selectedIntent, enabled && !item.preparing) {
+                                preview = null
+                                selectIntent(item, it)
+                            }
                         }
                         AdaptiveActionButton(Icons.Default.Close, stringResource("chat_voice_dismiss"), onClick = { preview = null })
                     }

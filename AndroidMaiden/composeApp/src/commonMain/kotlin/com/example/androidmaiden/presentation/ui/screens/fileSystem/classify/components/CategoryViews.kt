@@ -17,6 +17,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalDensity
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.formatFileNumber
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImagePainter
 import coil3.compose.SubcomposeAsyncImage
@@ -49,11 +51,11 @@ fun CategoryListView(
         categories.filter { it.name in commonNames }
     }
     val analysisTypes = remember(categories) {
-        val analysisNames = FileCategoryDefinitions.analysisDefinitions.filter { it.type != "Other" }.map { it.name }
+        val analysisNames = FileCategoryDefinitions.analysisDefinitions.map { it.name }
         categories.filter { it.name in analysisNames }
     }
     val otherTypes = remember(categories) {
-        val knownNames = (FileCategoryDefinitions.categoryDefinitions + FileCategoryDefinitions.analysisDefinitions.filter { it.type != "Other" }).map { it.name }
+        val knownNames = (FileCategoryDefinitions.categoryDefinitions + FileCategoryDefinitions.analysisDefinitions).map { it.name }
         categories.filter { it.name !in knownNames }
     }
 
@@ -105,38 +107,38 @@ fun CategoryGridView(
         categories.filter { it.name in commonNames }
     }
     val analysisTypes = remember(categories) {
-        val analysisNames = FileCategoryDefinitions.analysisDefinitions.filter { it.type != "Other" }.map { it.name }
+        val analysisNames = FileCategoryDefinitions.analysisDefinitions.map { it.name }
         categories.filter { it.name in analysisNames }
     }
     val otherTypes = remember(categories) {
-        val knownNames = (FileCategoryDefinitions.categoryDefinitions + FileCategoryDefinitions.analysisDefinitions.filter { it.type != "Other" }).map { it.name }
+        val knownNames = (FileCategoryDefinitions.categoryDefinitions + FileCategoryDefinitions.analysisDefinitions).map { it.name }
         categories.filter { it.name !in knownNames }
     }
 
     LazyVerticalGrid(
-        columns = GridCells.Fixed(2),
+        columns = GridCells.Adaptive(156.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)),
         contentPadding = PaddingValues(16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (headerContent != null) {
-            item(span = { GridItemSpan(2) }) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 headerContent()
             }
         }
 
         if (commonTypes.isNotEmpty()) {
-            item(span = { GridItemSpan(2) }) { SectionHeader("Common Types") }
+            item(span = { GridItemSpan(maxLineSpan) }) { SectionHeader("Common Types") }
             items(commonTypes) { FileCategoryStrip(it, onClick = { onSelect(it) }) }
         }
 
         if (analysisTypes.isNotEmpty()) {
-            item(span = { GridItemSpan(2) }) { SectionHeader("Size and Date") }
+            item(span = { GridItemSpan(maxLineSpan) }) { SectionHeader("Size and Date") }
             items(analysisTypes) { FileCategoryStrip(it, onClick = { onSelect(it) }) }
         }
 
         if (otherTypes.isNotEmpty()) {
-            item(span = { GridItemSpan(2) }) { SectionHeader("Other") }
+            item(span = { GridItemSpan(maxLineSpan) }) { SectionHeader("Other") }
             items(otherTypes) {
                 FileCategoryStrip(it, onClick = { onSelect(it) })
             }
@@ -175,7 +177,12 @@ fun FileCategoryStrip(category: FileCategory, onClick: () -> Unit) {
                     style = MaterialTheme.typography.labelLarge
                 )
                 Text(
-                    text = "${category.count ?: 0} items",
+                    text = when {
+                        category.type == "Apps" -> "By app"
+                        category.count == null -> "…"
+                        category.count == 1 -> "1 file"
+                        else -> "${formatFileNumber(category.count)} files"
+                    },
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -192,8 +199,9 @@ fun FileCategoryStrip(category: FileCategory, onClick: () -> Unit) {
  */
 @Composable
 fun FileCategoryCard(category: FileCategory, onClick: () -> Unit) {
-    val description = if (category.count != null && category.totalSizeBytes != null) {
-        "${category.count} files • ${formatWorkspaceSize(category.totalSizeBytes)}"
+    val description = if (category.type == "Apps") "Browse related files" else if (category.count != null && category.totalSizeBytes != null) {
+        val files = if (category.count == 1) "1 file" else "${formatFileNumber(category.count)} files"
+        "$files • ${formatWorkspaceSize(category.totalSizeBytes)}"
     } else {
         "Calculating..."
     }
@@ -227,7 +235,7 @@ fun FileCategoryCard(category: FileCategory, onClick: () -> Unit) {
                 Text(category.name, style = MaterialTheme.typography.titleMedium)
                 Text(
                     text = description,
-                    style = MaterialTheme.typography.bodySmall
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
                 )
                 if (subcategorySummary != null) {
                     Text(

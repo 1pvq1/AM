@@ -10,7 +10,7 @@ plugins {
     alias(libs.plugins.composeHotReload)
 }
 
-val releaseName = "0.3.0-alpha04"
+val releaseName = "0.3.0-alpha05"
 val previewBuild = '-' in releaseName
 
 kotlin {
@@ -119,7 +119,7 @@ android {
         applicationId = "com.example.androidmaiden"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 4
+        versionCode = 5
         versionName = releaseName
     }
     packaging {

@@ -6,6 +6,8 @@ import kotlinx.coroutines.*
 import com.example.androidmaiden.core.experimental.job.BackgroundJobManager
 import com.example.androidmaiden.data.local.*
 import com.example.androidmaiden.domain.service.*
+import com.example.androidmaiden.data.repository.AppFilesRepository
+import com.example.androidmaiden.platform.AndroidAppAttribution
 import com.example.androidmaiden.data.repository.FileIndexer
 import com.example.androidmaiden.data.repository.FileClearRepository
 import com.example.androidmaiden.data.repository.FileDiagnosticsRepository
@@ -41,7 +43,7 @@ val platformModule = module {
             context = androidContext(),
             name = dbFile.absolutePath
         )
-        .addMigrations(AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_5_6, todoMigration6To7, todoMigration7To8, chatMigration8To9, fileWorkspaceMigration9To10, fileDiagnosticsMigration10To11, fileOrganizationMigration11To12, com.example.androidmaiden.data.local.chatMigration12To13)
+        .addMigrations(AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_5_6, todoMigration6To7, todoMigration7To8, chatMigration8To9, fileWorkspaceMigration9To10, fileDiagnosticsMigration10To11, fileOrganizationMigration11To12, com.example.androidmaiden.data.local.chatMigration12To13, com.example.androidmaiden.data.local.chatMigration13To14)
         /* Require explicit upgrades so a missing migration cannot clear the database. */
         .setDriver(BundledSQLiteDriver())
         .setQueryCoroutineContext(Dispatchers.IO)
@@ -65,6 +67,7 @@ val platformModule = module {
     single<FileStorage> { get<AndroidFileStorage>() }
     single<CleanupStorage> { get<AndroidFileStorage>() }
     single { FileClearRepository(get(), get(), get(), get()) }
+    single { AppFilesRepository(get(), AndroidAppAttribution(androidContext(), get())) }
     single { FileDiagnosticsRepository(get(), get(), get()) }
     single { FileStorageCoordinator() }
     single { FileIndexer(get(), get(), get(), get()) }

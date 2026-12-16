@@ -54,6 +54,16 @@ class DesktopInferenceEngine internal constructor(
         turnInstruction: String?
     ): Flow<String> = generate(model, prompt, history, turnInstruction)
 
+    override suspend fun audioEvidenceBudget(model: LocalAiModel, request: LlmTurnRequest): Int {
+        val profile = profileFor(model)
+        val text = request.history.sumOf { it.message.length } + request.prompt.length +
+            request.parts.filterIsInstance<ChatContentPart.Text>().sumOf { it.value.length } +
+            (profile.instruction?.length ?: 0)
+        // Leave room for the output, prompt framing and multilingual input. This is an estimate.
+        return ((profile.profile.contextTokens - profile.profile.replyTokens - 256 - text) / 2)
+            .coerceIn(256, 2400)
+    }
+
     override suspend fun inputs(model: LocalAiModel) = withContext(Dispatchers.IO) {
         if (!model.isAvailable || !model.name.equals("gemma-4-E4B-it", true)) return@withContext ModelInputCapabilities()
         val header = try {
@@ -63,8 +73,12 @@ class DesktopInferenceEngine internal constructor(
         }
         val vision = "tf_lite_vision_encoder" in header && "tf_lite_vision_adapter" in header
         val sound = "tf_lite_audio_encoder" in header && "tf_lite_audio_adapter" in header
-        ModelInputCapabilities(images = if (vision) 2 else 0, audio = if (sound) 1 else 0, mixed = vision && sound)
+        ModelInputCapabilities(images = if (vision) 2 else 0, audio = if (sound) 1 else 0, mixed = vision && sound,
+            segmentedAudio = sound, audioOnly = sound)
     }
+
+    override fun streamEvents(model: LocalAiModel, request: LlmTurnRequest, instruction: String?) =
+        generateEvents(model, request.prompt, request.history, instruction, request.parts)
 
     override fun streamContent(model: LocalAiModel, request: LlmTurnRequest, instruction: String?) =
         generate(model, request.prompt, request.history, instruction, request.parts)
@@ -111,7 +125,13 @@ class DesktopInferenceEngine internal constructor(
         history: List<ChatMessage>,
         turnInstruction: String? = null,
         parts: List<ChatContentPart> = emptyList()
-    ): Flow<String> = flow {
+    ): Flow<String> = generateEvents(model, prompt, history, turnInstruction, parts)
+        .filterIsInstance<LlmTurnEvent.TextDelta>().map { it.text }
+
+    private fun generateEvents(
+        model: LocalAiModel?, prompt: String, history: List<ChatMessage>,
+        turnInstruction: String?, parts: List<ChatContentPart>
+    ): Flow<LlmTurnEvent> = flow {
         useEngine {
             val selected = model ?: checkNotNull(loaded) { "Select an on-device model first." }.configuration.model
             val profile = profileFor(selected)
@@ -142,11 +162,14 @@ class DesktopInferenceEngine internal constructor(
                     "Media exceeds the active model limit. Start a new context or remove attachments."
                 }
             }
-            prepare(selected, profile.profile, kinds.filter { it != ChatAttachmentKind.TEXT }.toSet())
+            prepare(selected, profile.profile, kinds.filter { it != ChatAttachmentKind.TEXT }.toSet()) {
+                emit(LlmTurnEvent.Progress(InferencePhase.LOADING))
+            }
+            emit(LlmTurnEvent.Progress(InferencePhase.PROCESSING))
             val engine = checkNotNull(loaded)
             measure(LocalInferenceActivity.GENERATING, selected) {
                 engine.runtime.conversation(history, benchmark = false, profile = requestProfile).use { turn ->
-                    emitAll(turn.stream(prompt, parts))
+                    turn.stream(prompt, parts).collect { emit(LlmTurnEvent.TextDelta(it)) }
                 }
             }
         }
@@ -165,7 +188,8 @@ class DesktopInferenceEngine internal constructor(
     }
 
     /** Reuses matching engines, or opens the selected backend with Auto fallback. */
-    private suspend fun prepare(model: LocalAiModel, requested: LocalModelProfile, media: Set<ChatAttachmentKind> = emptySet()): Double? {
+    private suspend fun prepare(model: LocalAiModel, requested: LocalModelProfile, media: Set<ChatAttachmentKind> = emptySet(),
+        loading: suspend () -> Unit = {}): Double? {
         val path = Paths.get(model.path)
         val attributes = try {
             Files.readAttributes(path, BasicFileAttributes::class.java)
@@ -184,6 +208,7 @@ class DesktopInferenceEngine internal constructor(
             previous.configuration.cpuThreads == requested.threadsFor(previous.configuration.backend)
         ) return null
 
+        loading()
         release()
         state.value = LocalInferenceStatus(activity = LocalInferenceActivity.LOADING, modelId = model.id, modelName = model.name, encoders = media)
         return measure(LocalInferenceActivity.LOADING, model) { load(model, fingerprint, requested, media) }

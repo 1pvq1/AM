@@ -120,29 +120,37 @@ fun FileClassifyPage(onBack: () -> Unit = {}) {
                 onDeleteFile = { vm.deleteFile(it.path) },
                 categoryContent = { category ->
                     key(category.type, selectedStoragePath) {
-                        var subcategory by rememberSaveable { mutableStateOf<String?>(null) }
-                        var sort by rememberSaveable { mutableStateOf(SortBy.DATE) }
-                        var limit by key(subcategory, sort) { rememberSaveable { mutableIntStateOf(100) } }
-                        val files by key(subcategory, sort) {
-                            remember(limit) { vm.page(selectedStoragePath, category.type, subcategory, "", sort.name, limit + 1) }
-                                .collectAsState(emptyList())
-                        }
-                        FilesListPage(
-                            categoryName = category.name, files = files.take(limit), subcategories = category.subcategories,
-                            onBack = {
+                        if (category.type == "Apps") {
+                            AppFilesPage(selectedStoragePath) {
                                 restoredCategory = null
                                 vm.selectCategory(null)
                                 save("classify_category", "")
-                            },
-                            selectedSubcategoryId = subcategory,
-                            onSelectSubcategory = { subcategory = it },
-                            onDelete = { vm.deleteFile(it.path) },
-                            pagedSort = sort, onSortChange = { sort = it },
-                            onMore = if (files.size > limit) ({ limit += 100 }) else null,
-                            onSuggestions = openRules?.let { open -> {
-                                open(SuggestionScope(selectedStoragePath, category.type, subcategory = subcategory), false)
-                            } }
-                        )
+                            }
+                        } else {
+                            var subcategory by rememberSaveable { mutableStateOf<String?>(null) }
+                            var sort by rememberSaveable { mutableStateOf(SortBy.DATE) }
+                            var limit by key(subcategory, sort) { rememberSaveable { mutableIntStateOf(100) } }
+                            val files by key(subcategory, sort) {
+                                remember(limit) { vm.page(selectedStoragePath, category.type, subcategory, "", sort.name, limit + 1) }
+                                    .collectAsState(emptyList())
+                            }
+                            FilesListPage(
+                                categoryName = category.name, files = files.take(limit), subcategories = category.subcategories,
+                                onBack = {
+                                    restoredCategory = null
+                                    vm.selectCategory(null)
+                                    save("classify_category", "")
+                                },
+                                selectedSubcategoryId = subcategory,
+                                onSelectSubcategory = { subcategory = it },
+                                onDelete = { vm.deleteFile(it.path) },
+                                pagedSort = sort, onSortChange = { sort = it },
+                                onMore = if (files.size > limit) ({ limit += 100 }) else null,
+                                onSuggestions = openRules?.let { open -> {
+                                    open(SuggestionScope(selectedStoragePath, category.type, subcategory = subcategory), false)
+                                } }
+                            )
+                        }
                     }
                 },
                 onMoreSearchResults = if (searchResults.size > searchLimit) ({ searchLimit += searchPageSize }) else null,

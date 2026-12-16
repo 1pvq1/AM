@@ -31,6 +31,9 @@ interface LlmService {
         emit(LlmTurnEvent.Finished())
     }
 
+    /** Conservative evidence budget in characters for combining window observations. */
+    suspend fun audioEvidenceBudget(request: LlmTurnRequest): Int = 1200
+
     suspend fun modelCapabilities(modelId: String?): LlmModelCapabilities = LlmModelCapabilities()
 
     /** A provider can opt into trimming by counting the exact rendered prompt, including its own framing. */
@@ -67,7 +70,10 @@ data class LlmUsage(
     val tokensPerSecond: Double? = null
 )
 
+enum class InferencePhase { LOADING, PROCESSING, ASSEMBLING }
+
 sealed interface LlmTurnEvent {
+    data class Progress(val phase: InferencePhase) : LlmTurnEvent
     data class TextDelta(val text: String) : LlmTurnEvent
     data class ToolFinished(val callId: String, val result: CharacterToolResult) : LlmTurnEvent
     data class Failed(val message: String) : LlmTurnEvent

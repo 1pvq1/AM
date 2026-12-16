@@ -92,7 +92,7 @@ The script verifies the runtime, purpose strings and helpers before updating a s
 Releases use `~/Applications/AndroidMaiden.app` and `~/.androidmaiden`. The v0.3.0 alpha uses
 `~/Applications/AndroidMaiden Preview.app` and `~/.androidmaiden-preview`. Both can discover
 the same Gallery model. The preview starts with its own settings and chats. Previous bundles
-remain in `.artifacts/macos-arm64`. Never open a migrated v13 database with v0.2.0.
+remain in `.artifacts/macos-arm64`. Quit any older preview before launching Alpha 5. It migrates the preview profile to Room v14, which earlier builds cannot open.
 
 Media preparation requires local FFmpeg and ffprobe in a Homebrew or system bin directory.
 Alternatively set `MAIDEN_FFMPEG` to the absolute executable path with ffprobe alongside.

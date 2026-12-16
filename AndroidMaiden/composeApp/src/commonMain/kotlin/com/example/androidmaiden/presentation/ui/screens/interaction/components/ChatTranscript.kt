@@ -136,7 +136,12 @@ private fun TranscriptMessage(
     val streaming = message.status == ReplyStatus.GENERATING
     val text = if (streaming) {
         val live = workspace?.liveReply?.collectAsState()?.value
-        live?.text?.takeIf { live.id == message.id } ?: return
+        val progress = workspace?.progress?.collectAsState()?.value
+        if (live?.id != message.id) {
+            if (progress?.replyId == message.id) TurnIndicator(progress)
+            return
+        }
+        live.text
     } else message.message
 
     val speech = if (!streaming && message.sender == Sender.CHARACTER) readingReply(workspace, message.id) else null
@@ -222,6 +227,7 @@ private fun MessageActions(workspace: CharacterInteractionViewModel, message: Ch
         } else {
             if (message.parentId != null) ReplyRecoveryAction(workspace, message)
             ReadAloudAction(workspace, message)
+            SavedSegments(workspace, message)
         }
         if (index >= 0 && versions.size > 1) {
             AdaptiveActionButton(

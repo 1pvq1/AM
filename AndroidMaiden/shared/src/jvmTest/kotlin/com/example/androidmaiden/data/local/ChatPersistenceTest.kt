@@ -5,6 +5,7 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import com.example.androidmaiden.core.experimental.time.SystemTimeProvider
 import com.example.androidmaiden.data.repository.ChatRepository
+import com.example.androidmaiden.domain.service.*
 import com.example.androidmaiden.domain.model.ChatImage
 import com.example.androidmaiden.domain.model.ReplyStatus
 import kotlinx.coroutines.flow.first
@@ -15,6 +16,43 @@ import kotlin.io.path.createTempDirectory
 import kotlin.test.*
 
 class ChatPersistenceTest {
+    @Test
+    fun savedAudioSegmentsAreScopedToTheReplyVersionAndSurviveRestart() = runBlocking {
+        val folder = createTempDirectory("audio-versions").toFile()
+        val file = folder.resolve("db")
+        val draft = ChatDraft("session", "Translate", 2, 4, "revision",
+            audioKey = "clip", audioIntent = "TRANSLATE", audioInstruction = "Into Chinese")
+        val member = AttachmentMember(0, 0, "clip", "clip.wav", "audio/wav", 128, "PICKER")
+        var first = 0L
+        var second = 0L
+        try {
+            withOpenDatabase(file) { db -> db.chatDao().replaceMembers(draft, 1, listOf(member)) }
+            withOpenDatabase(file) { db ->
+                val repository = ChatRepository(db.chatDao(), SystemTimeProvider())
+                val restored = assertNotNull(repository.draft("session"))
+                assertEquals(draft, restored.copy(attachmentId = null))
+                val attempt = repository.startAttempt(restored)
+                first = attempt.replyId
+                repository.saveSegment(first, AudioSegment("clip", 0, 0, 20000, SegmentStatus.DONE, "first"))
+                repository.finish("session", first, "first", ReplyStatus.INTERRUPTED)
+                second = repository.startAttempt(restored, replyTo = attempt.prompt.id).replyId
+                repository.saveSegment(second, AudioSegment("clip", 0, 0, 20000, SegmentStatus.DONE, "second"))
+                repository.finish("session", second, "second", ReplyStatus.COMPLETE)
+            }
+            withOpenDatabase(file) { db ->
+                val repository = ChatRepository(db.chatDao(), SystemTimeProvider())
+                assertEquals("first", repository.segments(first).single().text)
+                assertEquals("second", repository.segments(second).single().text)
+                assertEquals("TRANSLATE", repository.message("session", second)?.audioIntent)
+                repository.deleteSession("session")
+                assertTrue(repository.segments(first).isEmpty())
+                assertTrue(repository.segments(second).isEmpty())
+            }
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
     @Test
     fun orderedAttachmentsSurviveRestartEditsRegenerationAndRemoval() = runBlocking {
         val folder = createTempDirectory("ordered-chat").toFile()
@@ -166,7 +204,7 @@ class ChatPersistenceTest {
     }
 
     private fun open(file: File) = Room.databaseBuilder<AppDatabase>(file.path, factory = ::AppDatabase_Impl)
-        .setDriver(BundledSQLiteDriver()).addMigrations(chatMigration8To9, fileWorkspaceMigration9To10, fileDiagnosticsMigration10To11, fileOrganizationMigration11To12, com.example.androidmaiden.data.local.chatMigration12To13).build()
+        .setDriver(BundledSQLiteDriver()).addMigrations(chatMigration8To9, fileWorkspaceMigration9To10, fileDiagnosticsMigration10To11, fileOrganizationMigration11To12, com.example.androidmaiden.data.local.chatMigration12To13, com.example.androidmaiden.data.local.chatMigration13To14).build()
 
     private suspend fun withDatabase(migrate: Boolean = false, block: suspend (ChatDao) -> Unit) {
         val dir = createTempDirectory("chat-persistence").toFile()

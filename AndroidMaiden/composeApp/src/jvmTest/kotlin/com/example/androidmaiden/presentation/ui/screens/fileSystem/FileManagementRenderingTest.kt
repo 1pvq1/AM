@@ -22,6 +22,11 @@ import com.example.androidmaiden.data.local.FileSuggestionDraft
 import com.example.androidmaiden.data.local.FileSuggestionSelection
 import com.example.androidmaiden.data.repository.FolderDiagnosticSummary
 import com.example.androidmaiden.data.repository.SuggestionPreview
+import com.example.androidmaiden.data.repository.AppBranch
+import com.example.androidmaiden.data.repository.AppDescriptor
+import com.example.androidmaiden.data.repository.AppFile
+import com.example.androidmaiden.data.repository.AppTree
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.AppFilesTree
 import com.example.androidmaiden.presentation.ui.screens.settings.appearance.ImmersiveDisplay
 import com.example.androidmaiden.presentation.ui.screens.settings.appearance.ImmersiveDisplaySetting
 import com.example.androidmaiden.domain.model.FileItem
@@ -90,6 +95,19 @@ class FileManagementRenderingTest {
                         StorageLocationInfo("External SD Card Storage", "/sd", true, 128_000_000_000)),
                     selectedPath = "/storage", isCompactWidth = !wide, onStorageSelect = {}
                 )
+            },
+            "app-files" to {
+                CompositionLocalProvider(LocalStageFile provides {}) {
+                    AppFilesTree(AppTree(listOf(
+                        AppBranch("org.example.gallery", AppDescriptor("Example Gallery", "Photography"), listOf(
+                            AppFile("/storage/emulated/0/Android/media/org.example.gallery/Long image name.jpg", 1345, "Android media folder"),
+                            AppFile("/storage/emulated/0/Download/Export.jpg", 123456, "MediaStore contributor")
+                        )),
+                        AppBranch("org.sample.music", AppDescriptor("Music", "Audio"), listOf(
+                            AppFile("/storage/emulated/0/Music/sample.wav", 32000, "MediaStore contributor")
+                        ))
+                    ), false), "org.example.gallery")
+                }
             },
             "clean" to { FileCleanPreview() },
             "rules" to {

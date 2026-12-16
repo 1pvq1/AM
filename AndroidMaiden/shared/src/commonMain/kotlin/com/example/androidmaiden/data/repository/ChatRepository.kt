@@ -3,6 +3,7 @@ package com.example.androidmaiden.data.repository
 import com.example.androidmaiden.core.experimental.time.TimeProvider
 import com.example.androidmaiden.data.local.*
 import com.example.androidmaiden.domain.model.*
+import com.example.androidmaiden.domain.service.*
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -27,16 +28,32 @@ class ChatRepository(private val dao: ChatDao, private val clock: TimeProvider, 
     suspend fun replaceMembers(draft: ChatDraft, items: List<AttachmentMember>) =
         dao.replaceMembers(draft, clock.nowMillis(), items)
 
-    suspend fun parts(row: ChatMessageEntity) = members(row.sessionId, row.attachmentId).map {
-        val prepared = checkNotNull(files).prepare(it)
-        checkNotNull(prepared.part) { prepared.problem ?: "Transcribe long recordings before sending." }
+    // Follow-ups use the saved reply. Only the originating turn should decode audio.
+    suspend fun parts(row: ChatMessageEntity) = members(row.sessionId, row.attachmentId)
+        .filterNot { it.kind == ChatAttachmentKind.AUDIO }.map {
+            val prepared = checkNotNull(files).prepare(it)
+            checkNotNull(prepared.part) { prepared.problem ?: "Could not prepare attachment." }
+        }
+
+    suspend fun segments(reply: Long) = dao.segments(reply).map {
+        AudioSegment(it.attachmentKey, it.position, it.startMillis, it.endMillis,
+            if (it.complete) SegmentStatus.DONE else SegmentStatus.INTERRUPTED, it.text)
     }
 
-    suspend fun startAttempt(draft: ChatDraft, editId: Long? = null, replyTo: Long? = null) =
+    suspend fun saveSegment(reply: Long, item: AudioSegment) = dao.saveSegment(
+        SavedAudioSegment(reply, item.index, item.key, item.startMillis, item.endMillis, item.text,
+            item.status == SegmentStatus.DONE)
+    )
+
+    suspend fun message(session: String, id: Long) = dao.getMessage(session, id)
+
+    suspend fun startAttempt(draft: ChatDraft, editId: Long? = null, replyTo: Long? = null,
+        retainedDraft: ChatDraft? = null) =
         dao.startAttempt(
             draft.sessionId, draft.text, shortChatTitle(draft.text), clock.nowMillis(),
             draft.revision.takeIf { editId == null && replyTo == null }, editId, replyTo,
-            draft.attachmentId.takeIf { editId == null && replyTo == null }
+            draft.attachmentId.takeIf { editId == null && replyTo == null },
+            draft.audioIntent, retainedDraft
         )
 
     suspend fun contextBefore(prompt: ChatMessageEntity): List<ChatMessageEntity> {

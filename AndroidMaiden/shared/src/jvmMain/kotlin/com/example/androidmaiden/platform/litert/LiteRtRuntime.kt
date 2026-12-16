@@ -94,7 +94,8 @@ private fun contents(prompt: String, parts: List<ChatContentPart>): Contents {
             is ChatContentPart.Text -> Content.Text(it.value)
         }
     }
-    return Contents.of(*(items + Content.Text(prompt)).toTypedArray())
+    val content = if (items.isNotEmpty() && prompt.isBlank()) items else items + Content.Text(prompt)
+    return Contents.of(*content.toTypedArray())
 }
 
 private class NativeLiteRtRuntime(private val engine: Engine) : LiteRtRuntime {

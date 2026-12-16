@@ -166,7 +166,7 @@ class TodoPersistenceTest {
             if (version != null) createLegacyFixture(path, version)
             val db = Room.databaseBuilder<AppDatabase>(path, factory = ::AppDatabase_Impl)
                 .setDriver(BundledSQLiteDriver())
-                .addMigrations(AppDatabase.MIGRATION_5_6, todoMigration6To7, todoMigration7To8, chatMigration8To9, fileWorkspaceMigration9To10, fileDiagnosticsMigration10To11, fileOrganizationMigration11To12, com.example.androidmaiden.data.local.chatMigration12To13)
+                .addMigrations(AppDatabase.MIGRATION_5_6, todoMigration6To7, todoMigration7To8, chatMigration8To9, fileWorkspaceMigration9To10, fileDiagnosticsMigration10To11, fileOrganizationMigration11To12, com.example.androidmaiden.data.local.chatMigration12To13, com.example.androidmaiden.data.local.chatMigration13To14)
                 .build()
             try {
                 action(db, path)

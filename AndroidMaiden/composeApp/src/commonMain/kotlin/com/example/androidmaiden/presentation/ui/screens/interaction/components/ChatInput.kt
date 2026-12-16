@@ -29,14 +29,13 @@ import com.example.androidmaiden.data.network.LlmProviderType
 import com.example.androidmaiden.domain.model.ButtonDisplayStyle
 import com.example.androidmaiden.domain.model.PromptPreset
 import com.example.androidmaiden.domain.model.PromptPresetType
-import com.example.androidmaiden.domain.service.VoiceState
-import com.example.androidmaiden.domain.service.isCapturing
 import com.example.androidmaiden.platform.rememberAttachmentPicker
 import com.example.androidmaiden.platform.composerDrop
-import com.example.androidmaiden.domain.service.AttachmentState
+import com.example.androidmaiden.domain.service.*
 import com.example.androidmaiden.platform.rememberDictationAction
 import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.presentation.ui.components.AdaptiveActionButton
+import com.example.androidmaiden.presentation.ui.screens.interaction.CharacterInteractionViewModel
 import com.example.androidmaiden.presentation.ui.screens.interaction.ChatProviderIssue
 import com.example.androidmaiden.presentation.ui.screens.interaction.LocalChatWorkspace
 import com.example.androidmaiden.presentation.ui.theme.core.*
@@ -115,7 +114,11 @@ fun ChatInput(
     val caps = workspace?.capabilities?.collectAsState()?.value?.inputs
     val batch = workspace?.attachments?.collectAsState()?.value
     val items = batch?.takeIf { it.first == (draft?.sessionId to draft?.attachmentId) }?.second.orEmpty()
-    val preparing = draft?.attachmentId != null && items.isEmpty()
+    val preparing = draft?.attachmentId != null && (items.isEmpty() || items.any { it.preparing })
+    val queued = workspace?.waitingToSend == true
+    val hasAudio = items.any { it.kind == ChatAttachmentKind.AUDIO }
+    val transcribe = stringResource("audio_transcribe_prompt")
+    val translate = stringResource("audio_translate_prompt", voiceSettings?.translation ?: "zh-CN")
     val stage = when {
         intake != null -> AttachmentState.IMPORTING
         preparing -> AttachmentState.PROCESSING
@@ -132,6 +135,24 @@ fun ChatInput(
     val colors = MaterialTheme.colorScheme
     val panelColor = colors.chatPanel.copy(alpha = if (useTransparentStyle) ChatOpacity.overlay else 1f)
 
+    if (workspace?.reviewAudio == true) {
+        AlertDialog(
+            onDismissRequest = workspace::cancelPendingSend,
+            title = { Text(stringResource("audio_file")) },
+            text = { Text(stringResource("audio_review")) },
+            confirmButton = {
+                FlowRow {
+                    AdaptiveActionButton(Icons.Default.SwapHoriz, stringResource("media_switch"),
+                        onClick = { workspace.cancelPendingSend(); onProviderClick() })
+                    AdaptiveActionButton(Icons.AutoMirrored.Filled.Send, stringResource("audio_text_only"),
+                        onClick = workspace::sendTextOnly, enabled = composeText.isNotBlank() && providerIssue == null)
+                    AdaptiveActionButton(Icons.Default.Close, stringResource("chat_action_cancel"),
+                        onClick = workspace::cancelPendingSend)
+                }
+            }
+        )
+    }
+
     Surface(
         modifier = Modifier.fillMaxWidth().then(drop),
         shape = MaterialTheme.shapes.large,
@@ -141,6 +162,7 @@ fun ChatInput(
     ) {
         Column(if (useTransparentStyle) Modifier.verticalScroll(rememberScrollState()) else Modifier) {
             ReadAloudDock(workspace)
+            if (workspace != null && isSending) DispatchIndicator(workspace)
             if (workspace != null) {
                 VoiceComposerPanel(
                     state = voiceState,
@@ -183,9 +205,10 @@ fun ChatInput(
             if (workspace != null && editing == null) {
                 if (hovering) DropNotice()
                 if (stage != null) {
-                    ComposerNotice(Icons.Default.HourglassTop, intake ?: stringResource("media_processing")) {
+                    ComposerNotice(Icons.Default.HourglassTop, if (queued) stringResource("audio_queued")
+                        else intake?.let { stringResource("audio_import", it) } ?: stringResource("media_processing")) {
                         if (intake != null) AdaptiveActionButton(Icons.Default.Close, stringResource("chat_action_cancel"),
-                            onClick = workspace::cancelIntake)
+                            onClick = workspace::skipCurrentImport)
                     }
                 }
                 for ((file, reason) in workspace.importFailures) {
@@ -199,13 +222,24 @@ fun ChatInput(
                     }
                 }
                 if (items.isNotEmpty()) {
-                    AttachmentTray(items, compatible, caps?.audio != 0, enabled, workspace::removeFile,
-                        workspace::retryPreparation, workspace::extractAudio,
-                        if (availableModels.size > 1) onModelClick else onProviderClick,
-                        ask = {
-                            if (composeText.isBlank()) workspace.onTextChanged(audioQuestion)
+                    AttachmentTray(items, compatible || preparing, !isSending, workspace::removeFile,
+                        workspace::retryPreparation, { item, intent ->
+                            workspace.chooseAudio(item, intent, when (intent) {
+                                AudioIntent.TRANSCRIBE -> transcribe
+                                AudioIntent.TRANSLATE -> translate
+                                AudioIntent.ASK -> audioQuestion
+                            })
                             focus.requestFocus()
-                        }, insertText = workspace::insertDictation)
+                        }, if (hasAudio) onProviderClick else if (availableModels.size > 1) onModelClick else onProviderClick,
+                        draft?.audioIntent, workspace::insertDictation)
+                    draft?.audioInstruction?.let { instruction ->
+                        OutlinedTextField(instruction, workspace::editInstruction, maxLines = 3,
+                            label = { Text(stringResource("audio_instruction")) },
+                            trailingIcon = {
+                                AdaptiveActionButton(Icons.Default.Close, stringResource("chat_action_remove"),
+                                    onClick = { workspace.editInstruction("") })
+                            }, modifier = Modifier.fillMaxWidth().padding(horizontal = ChatSpacing.medium))
+                    }
                 }
             }
 
@@ -280,12 +314,12 @@ fun ChatInput(
                     }
                     ChatContextButton(selectedProvider, selectedModel, modelName)
                     ComposerSubmit(
-                        mode,
-                        canSend = providerIssue == null && !voiceState.isCapturing && intake == null &&
-                            (editing != null || (!preparing && compatible)) &&
-                            (composeText.isNotBlank() || (editing?.hasImage ?: (draft?.attachmentId != null))),
+                        if (queued) ComposerMode.REPLYING else mode,
+                        canSend = !voiceState.isCapturing && (providerIssue == null || hasAudio || preparing || intake != null) &&
+                            (editing != null || hasAudio || preparing || intake != null || compatible) &&
+                            (composeText.isNotBlank() || intake != null || (editing?.hasImage ?: (draft?.attachmentId != null))),
                         onSendMessage,
-                        onStopMessage
+                        if (queued && workspace != null) workspace::cancelPendingSend else onStopMessage
                     )
                 }
             )
@@ -500,4 +534,10 @@ private fun ChatInputErrorPreview() {
         ChatInput(text = "Try again", onTextChange = {}, onSendMessage = {},
             generationError = "Select a readable model in Advanced LLM Settings.")
     }
+}
+
+@Composable
+private fun DispatchIndicator(workspace: CharacterInteractionViewModel) {
+    val turn = workspace.progress.collectAsState().value ?: return
+    if (turn.replyId == null) TurnIndicator(turn, limited = true)
 }
