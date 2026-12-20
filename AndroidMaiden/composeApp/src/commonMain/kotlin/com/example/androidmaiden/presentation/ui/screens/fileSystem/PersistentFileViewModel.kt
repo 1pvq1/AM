@@ -1,6 +1,9 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem
 
 import androidx.lifecycle.viewModelScope
+import com.example.androidmaiden.data.repository.FileWorkspaceRepository
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.example.androidmaiden.core.experimental.time.TimeProvider
 import com.example.androidmaiden.core.util.FileTypeUtils
 import com.example.androidmaiden.data.local.FileCategoryTotals
@@ -81,7 +84,19 @@ class PersistentFileViewModel(
         .map { StorageStats(it.bytes, it.files, it.folders) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), StorageStats())
 
-    private val recentSince = timeProvider.nowMillis() - 7.days.inWholeMilliseconds
+    private val browsingWrites = Mutex()
+
+    internal fun saveBrowsing(workspace: FileWorkspaceRepository?, key: String, value: String, clearPosition: Boolean = false) {
+        if (workspace == null) return
+        viewModelScope.launch {
+            browsingWrites.withLock {
+                if (clearPosition) workspace.saveSetting("position_$key", "")
+                workspace.saveSetting(key, value)
+            }
+        }
+    }
+
+    internal val recentSince = timeProvider.nowMillis() - 7.days.inWholeMilliseconds
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val categories: StateFlow<List<FileCategory>> = selectedStoragePath

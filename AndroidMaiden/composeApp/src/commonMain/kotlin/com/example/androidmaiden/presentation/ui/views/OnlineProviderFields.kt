@@ -13,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.androidmaiden.presentation.ui.theme.core.AppSpacing
 
 /**
  * Common fields for online LLM providers (API key inputs).
@@ -24,7 +25,7 @@ fun OnlineProviderFields(
     apiKeyLabel: String,
     placeholder: String
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
         OutlinedTextField(
             value = apiKey,
             visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),

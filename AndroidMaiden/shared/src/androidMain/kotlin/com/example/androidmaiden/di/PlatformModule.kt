@@ -1,5 +1,8 @@
 package com.example.androidmaiden.di
 
+import com.example.androidmaiden.domain.models.*
+import com.example.androidmaiden.platform.litert.*
+import com.example.androidmaiden.data.repository.LocalModelProfiles
 import androidx.room.*
 import androidx.sqlite.driver.bundled.*
 import kotlinx.coroutines.*
@@ -43,7 +46,7 @@ val platformModule = module {
             context = androidContext(),
             name = dbFile.absolutePath
         )
-        .addMigrations(AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_5_6, todoMigration6To7, todoMigration7To8, chatMigration8To9, fileWorkspaceMigration9To10, fileDiagnosticsMigration10To11, fileOrganizationMigration11To12, com.example.androidmaiden.data.local.chatMigration12To13, com.example.androidmaiden.data.local.chatMigration13To14)
+        .addMigrations(AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_5_6, todoMigration6To7, todoMigration7To8, chatMigration8To9, fileWorkspaceMigration9To10, fileDiagnosticsMigration10To11, fileOrganizationMigration11To12, com.example.androidmaiden.data.local.chatMigration12To13, com.example.androidmaiden.data.local.chatMigration13To14, com.example.androidmaiden.data.local.fileAppMigration14To15, com.example.androidmaiden.data.local.modelMigration15To16, com.example.androidmaiden.data.local.cleanMigration16To17, com.example.androidmaiden.data.local.cleanMigration17To18)
         /* Require explicit upgrades so a missing migration cannot clear the database. */
         .setDriver(BundledSQLiteDriver())
         .setQueryCoroutineContext(Dispatchers.IO)
@@ -66,18 +69,39 @@ val platformModule = module {
     single { AndroidFileStorage(androidContext(), get()) }
     single<FileStorage> { get<AndroidFileStorage>() }
     single<CleanupStorage> { get<AndroidFileStorage>() }
-    single { FileClearRepository(get(), get(), get(), get()) }
+    single { FileClearRepository(get(), get(), get(), get(), privacy = get(), indexer = get()) }
     single { AppFilesRepository(get(), AndroidAppAttribution(androidContext(), get())) }
     single { FileDiagnosticsRepository(get(), get(), get()) }
     single { FileStorageCoordinator() }
     single { FileIndexer(get(), get(), get(), get()) }
-    single { FileWorkspaceRepository(get(), get(), get(), get(), get(), get()) }
-    single { FileOrganizationRepository(get(), get(), get(), get()) }
+    single { FileWorkspaceRepository(get(), get(), get(), get(), get(), get(), privacy = get()) }
+    single { FileOrganizationRepository(get(), get(), get(), get(), privacy = get()) }
 
     // 6. Provide Local Model Scanner, Repository, and On-Device Inference Engine
     single<ModelScanner> { AndroidModelScanner(androidContext()) }
     single<com.example.androidmaiden.domain.repository.LocalModelRepository> { 
-        com.example.androidmaiden.data.repository.LocalModelRepositoryImpl(get(), get()) 
+        DesktopLocalModelRepository(get(), get())
     }
-    single<OnDeviceInferenceEngine> { MediaPipeInferenceEngine(androidContext()) }
+    single {
+        val app = androidContext()
+        val storage = ModelStorage(app.filesDir.resolve("models"), AndroidModelVault(app), { dir ->
+            DeviceFit(dir.usableSpace, app.memoryInfo().totalMem, dir.canWrite(), app.connection(),
+                "Android · " + android.os.Build.SUPPORTED_ABIS.firstOrNull().orEmpty(), when (if (android.os.Build.VERSION.SDK_INT >= 31) android.os.Build.SOC_MODEL else null) {
+                    "Google Tensor G5" -> ModelTarget.TensorG5
+                    "Google Tensor G6" -> ModelTarget.TensorG6
+                    else -> null
+                }, host = ModelHost.Android)
+        })
+        ModelLibrary(get(), get<AppDatabase>().modelDao(), SharedModelStorage(app, storage), get(), get(), app::scheduleModels)
+    }
+    single { TierRouter(get(), get(), get(), 120000L, { androidContext().memoryInfo().availMem }) { get() } }
+    single<ModelActions> { get<TierRouter>() }
+    single {
+        DesktopInferenceEngine(
+            profileFor = { get<LocalModelProfiles>().snapshot(it.id) }, router = get(),
+            openRuntime = LiteRtRuntimeFactory(androidContext().cacheDir.resolve("litert-lm"))::open
+        )
+    }
+    single<OnDeviceInferenceEngine> { get<DesktopInferenceEngine>() }
+    single<LocalInferenceControls> { get<DesktopInferenceEngine>() }
 }

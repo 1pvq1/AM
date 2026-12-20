@@ -26,7 +26,8 @@ class FileWorkspaceRepository(
     private val clock: TimeProvider,
     private val scope: CoroutineScope,
     private val coordinator: FileStorageCoordinator,
-    private val indexer: FileIndexer
+    private val indexer: FileIndexer,
+    private val privacy: SettingsRepository? = null
 ) {
     val tray = dao.observeTray()
     val settings = dao.observeWorkspace().map { rows -> rows.associate { it.key to it.value } }
@@ -39,7 +40,7 @@ class FileWorkspaceRepository(
     val notice = _notice.asStateFlow()
 
     init {
-        launchOperation { recoverInterrupted() }
+        launchOperation(recovery = true) { recoverInterrupted() }
         scope.launch { indexer.recoverInterrupted() }
     }
 
@@ -59,13 +60,19 @@ class FileWorkspaceRepository(
 
     suspend fun capability(path: String) = storage.capability(path)
 
+    suspend fun refreshVolumes() = indexer.refresh()
+
     suspend fun refreshSubtree(path: String) = indexer.refreshSubtree(path)
 
     val scanRuns = dao.observeScanRuns()
 
-    suspend fun stage(path: String) {
+    suspend fun stage(path: String, expected: FileIdentity? = null) {
         try {
             val identity = storage.identify(path) ?: throw FileStorageException(FileAccess.Missing)
+            if (expected != null && (expected.stamp != identity.stamp || expected.objectKey != identity.objectKey)) {
+                _notice.value = "File changed. Refresh the review."
+                return
+            }
             val file = identity.file
             if (file.isDirectory) return
             dao.stageFile(FileTrayEntry(file.path, file.name, file.size, identity.stamp, clock.nowMillis(), null))
@@ -401,11 +408,12 @@ class FileWorkspaceRepository(
         }
     }
 
-    private fun launchOperation(action: suspend () -> Unit) {
+    private fun launchOperation(recovery: Boolean = false, action: suspend () -> Unit) {
         if (!_busy.compareAndSet(false, true)) return
         scope.launch {
             coordinator.exclusive {
                 try {
+                    if (!recovery && privacy?.filesProtected() == true) return@exclusive
                     action()
                 } catch (error: CancellationException) {
                     throw error

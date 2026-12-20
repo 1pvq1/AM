@@ -3,7 +3,7 @@ package com.example.androidmaiden.presentation.ui.views
 import androidx.compose.animation.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import com.example.androidmaiden.presentation.ui.theme.core.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -24,6 +24,8 @@ fun ExpandableLlmProviderItem(
     name: String,
     icon: ImageVector,
     description: String,
+    status: String,
+    failed: Boolean = false,
     content: @Composable () -> Unit
 ) {
     var isExpanded by remember { mutableStateOf(false) }
@@ -31,40 +33,38 @@ fun ExpandableLlmProviderItem(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
-            .clickable { isExpanded = !isExpanded },
+            .clip(MaterialTheme.shapes.medium),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
         )
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.padding(AppSpacing.medium)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().clickable { isExpanded = !isExpanded }
             ) {
                 Surface(
                     modifier = Modifier.size(40.dp),
-                    shape = RoundedCornerShape(8.dp),
+                    shape = MaterialTheme.shapes.small,
                     color = MaterialTheme.colorScheme.primaryContainer
                 ) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        modifier = Modifier.padding(8.dp),
+                        modifier = Modifier.padding(AppSpacing.small),
                         tint = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                 }
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(AppSpacing.medium))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(text = name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
                     Text(text = description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                IconButton(onClick = { isExpanded = !isExpanded }) {
-                    Icon(
-                        imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        contentDescription = if (isExpanded) "Collapse" else "Expand"
-                    )
+                Surface(shape = MaterialTheme.shapes.small, color = if (failed) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer) {
+                    Text(status, Modifier.padding(AppSpacing.small), style = MaterialTheme.typography.labelMedium.withTabularFigures())
                 }
+                Icon(if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    if (isExpanded) "Collapse" else "Expand")
             }
 
             AnimatedVisibility(
@@ -74,10 +74,10 @@ fun ExpandableLlmProviderItem(
             ) {
                 Column(
                     modifier = Modifier
-                        .padding(top = 16.dp)
+                        .padding(top = AppSpacing.large)
                         .fillMaxWidth()
                 ) {
-                    HorizontalDivider(modifier = Modifier.padding(bottom = 16.dp))
+                    HorizontalDivider(modifier = Modifier.padding(bottom = AppSpacing.large))
                     content()
                 }
             }

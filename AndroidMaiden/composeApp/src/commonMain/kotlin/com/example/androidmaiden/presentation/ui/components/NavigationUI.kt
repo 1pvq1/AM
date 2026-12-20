@@ -1,5 +1,9 @@
 package com.example.androidmaiden.presentation.ui.components
 
+import androidx.compose.runtime.*
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.input.key.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -35,6 +39,17 @@ fun AppNavigationBar(
     onScreenSelected: (Screen) -> Unit,
     overAvatar: Boolean = false
 ) {
+    val recent = LocalNavigation.current?.recent?.collectAsState()?.value.orEmpty()
+    SkillsNavigationBar(currentScreen, onScreenSelected, overAvatar, recent)
+}
+
+@Composable
+internal fun SkillsNavigationBar(
+    currentScreen: Screen,
+    onScreenSelected: (Screen) -> Unit,
+    overAvatar: Boolean,
+    recent: List<SkillLink>
+) {
     val color = NavigationBarDefaults.containerColor
     NavigationBar(
         containerColor = if (overAvatar) color.copy(alpha = 0.76f) else color,
@@ -46,12 +61,9 @@ fun AppNavigationBar(
             icon = { Icon(Icons.Filled.Home, contentDescription = stringResource(id = "nav_home")) },
             label = { Text(stringResource(id = "nav_home")) }
         )
-        NavigationBarItem(
-            selected = currentScreen is Screen.Skills,
-            onClick = { onScreenSelected(Screen.Skills) },
-            icon = { Icon(Icons.Default.Star, contentDescription = stringResource(id = "nav_skills")) },
-            label = { Text(stringResource(id = "nav_skills")) }
-        )
+        if (recent.isNotEmpty()) ShortcutSlot(recent.getOrNull(1), Modifier.width(48.dp))
+        SkillsButton(currentScreen == Screen.Skills, Modifier.weight(1f)) { onScreenSelected(Screen.Skills) }
+        if (recent.isNotEmpty()) ShortcutSlot(recent.first(), Modifier.width(48.dp))
         NavigationBarItem(
             selected = currentScreen is Screen.Settings,
             onClick = { onScreenSelected(Screen.Settings) },
@@ -102,13 +114,11 @@ fun AppNavigationRail(
             label = stringResource(id = "nav_home"),
             isExpanded = isExpanded
         )
-        AppNavigationRailItem(
-            selected = currentScreen is Screen.Skills,
-            onClick = { onScreenSelected(Screen.Skills) },
-            icon = Icons.Default.Star,
-            label = stringResource(id = "nav_skills"),
-            isExpanded = isExpanded
-        )
+        val nav = LocalNavigation.current
+        val recent = nav?.recent?.collectAsState()?.value.orEmpty()
+        if (recent.isNotEmpty()) ShortcutSlot(recent.getOrNull(1), Modifier.fillMaxWidth())
+        SkillsButton(currentScreen == Screen.Skills, Modifier.fillMaxWidth()) { onScreenSelected(Screen.Skills) }
+        if (recent.isNotEmpty()) ShortcutSlot(recent.first(), Modifier.fillMaxWidth())
         AppNavigationRailItem(
             selected = currentScreen is Screen.Settings,
             onClick = { onScreenSelected(Screen.Settings) },
@@ -234,5 +244,36 @@ private fun NavigationBrand(size: Int) {
             modifier = Modifier.size(size.dp),
             tint = MaterialTheme.colorScheme.primary
         )
+    }
+}
+
+@Composable
+private fun ShortcutSlot(link: SkillLink?, modifier: Modifier) {
+    val nav = LocalNavigation.current
+    Box(modifier.height(48.dp), contentAlignment = Alignment.Center) {
+        if (link != null) IconButton(onClick = { nav?.jump(link) }) {
+            Icon(link.icon, link.category ?: link.screen.title)
+        }
+    }
+}
+
+@Composable
+private fun SkillsButton(selected: Boolean, modifier: Modifier, open: () -> Unit) {
+    val nav = LocalNavigation.current
+    val clear = stringResource("skills_clear_recent")
+    val label = stringResource("nav_skills")
+    Column(modifier.heightIn(min = 56.dp).onPreviewKeyEvent {
+        if (it.type == KeyEventType.KeyUp && it.key == Key.Delete) {
+            nav?.record(null)
+            true
+        } else false
+    }.combinedClickable(onLongClickLabel = clear, onLongClick = { nav?.record(null) }, onClick = open)
+        .semantics { this.selected = selected }, horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center) {
+        Surface(shape = MaterialTheme.shapes.extraLarge, color = if (selected) MaterialTheme.colorScheme.secondaryContainer
+            else androidx.compose.ui.graphics.Color.Transparent) {
+            Icon(Icons.Default.Star, null, Modifier.padding(horizontal = 14.dp, vertical = 4.dp))
+        }
+        Text(label, style = MaterialTheme.typography.labelMedium)
     }
 }

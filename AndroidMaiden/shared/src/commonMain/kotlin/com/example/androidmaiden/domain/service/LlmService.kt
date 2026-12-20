@@ -40,6 +40,9 @@ interface LlmService {
     suspend fun countPromptTokens(request: LlmTurnRequest): Int? = null
 
     suspend fun getAvailableModels(): List<String>
+
+    /** Refresh the LAN directory independently of the selected chat provider. */
+    suspend fun getLanModels(): List<String> = getAvailableModels()
     suspend fun validate(): Boolean
 }
 

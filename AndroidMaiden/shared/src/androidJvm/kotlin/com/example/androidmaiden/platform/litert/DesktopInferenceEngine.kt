@@ -2,10 +2,8 @@ package com.example.androidmaiden.platform.litert
 
 import com.example.androidmaiden.domain.model.*
 import com.example.androidmaiden.domain.service.*
-import com.example.androidmaiden.platform.hardware.*
+import com.example.androidmaiden.domain.models.*
 import java.io.*
-import java.nio.file.*
-import java.nio.file.attribute.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.*
@@ -14,9 +12,10 @@ import kotlin.time.*
 /** Serializes engine ownership, chat generation, and benchmarks for the desktop window. */
 class DesktopInferenceEngine internal constructor(
     private val profileFor: suspend (LocalAiModel) -> LocalRequestProfile,
-    private val monitor: JvmResourceMonitor? = null,
+    private val monitor: RuntimeMeter? = null,
+    private val router: TierRouter? = null,
     private val openRuntime: (LiteRtConfiguration) -> LiteRtRuntime
-) : OnDeviceInferenceEngine, LocalInferenceControls {
+) : OnDeviceInferenceEngine, LocalInferenceControls, ReplacementRuntime {
     override val supportsTurnInstructions: Boolean get() = true
 
     private data class Loaded(
@@ -31,6 +30,7 @@ class DesktopInferenceEngine internal constructor(
     private val completedBenchmark = MutableStateFlow<CompletedLocalBenchmark?>(null)
     override val latestBenchmark = completedBenchmark.asStateFlow()
 
+    private var standby: Loaded? = null
     private var loaded: Loaded? = null
     private val operation = MutableStateFlow<Job?>(null)
     private val shuttingDown = MutableStateFlow(false)
@@ -54,6 +54,7 @@ class DesktopInferenceEngine internal constructor(
         turnInstruction: String?
     ): Flow<String> = generate(model, prompt, history, turnInstruction)
 
+    /** Reserves prompt and response space for audio evidence. */
     override suspend fun audioEvidenceBudget(model: LocalAiModel, request: LlmTurnRequest): Int {
         val profile = profileFor(model)
         val text = request.history.sumOf { it.message.length } + request.prompt.length +
@@ -64,10 +65,16 @@ class DesktopInferenceEngine internal constructor(
             .coerceIn(256, 2400)
     }
 
-    override suspend fun inputs(model: LocalAiModel) = withContext(Dispatchers.IO) {
-        if (!model.isAvailable || !model.name.equals("gemma-4-E4B-it", true)) return@withContext ModelInputCapabilities()
+    /** Reports the richest actual eligible input set without inventing mixed support. */
+    override suspend fun inputs(model: LocalAiModel): ModelInputCapabilities =
+        (router?.candidates(model) ?: listOf(model)).map { nativeInputs(it) }
+            .maxByOrNull { it.images + it.audio } ?: ModelInputCapabilities()
+
+    /** Checks the embedded encoders without loading any weights. */
+    private suspend fun nativeInputs(model: LocalAiModel) = withContext(Dispatchers.IO) {
+        if (!model.isAvailable || !model.name.matches(Regex("gemma-4-E[24]B-it(-gpu)?", RegexOption.IGNORE_CASE))) return@withContext ModelInputCapabilities()
         val header = try {
-            File(model.path).inputStream().use { it.readNBytes(16384).decodeToString() }
+            File(model.path).inputStream().use { input -> ByteArray(16384).also { input.read(it) }.decodeToString() }
         } catch (_: IOException) {
             return@withContext ModelInputCapabilities()
         }
@@ -105,6 +112,50 @@ class DesktopInferenceEngine internal constructor(
         }
     }
 
+    /** Interrupts the current native stream only for an explicit immediate switch. */
+    override fun stopCurrent() { operation.value?.cancel() }
+
+    /** Drains old work, probes the exact revision without tier routing and restores on failure. */
+    override suspend fun replace(previous: LocalAiModel, candidate: LocalAiModel,
+                                 validate: suspend () -> Unit, commit: suspend () -> Unit) {
+        withContext(Dispatchers.IO) {
+            lock.withLock {
+                check(!shuttingDown.value)
+                val prior = loaded?.configuration
+                val profile = profileFor(previous)
+                profile.profile.validationError(Runtime.getRuntime().availableProcessors())?.let { error(it) }
+                router?.report(Residency.Switching, candidate)
+                release(false)
+                try {
+                    validate()
+                    val path = File(candidate.path)
+                    val key = "${path.canonicalPath}:${path.length()}:${path.lastModified()}"
+                    state.value = LocalInferenceStatus(LocalInferenceActivity.LOADING, modelId = candidate.id, modelName = candidate.name)
+                    load(candidate, key, profile.profile, emptySet())
+                    val trial = profile.copy(profile = profile.profile.copy(replyTokens = 16), instruction = null)
+                    val response = withTimeoutOrNull(60000L) {
+                        checkNotNull(loaded).runtime.conversation(emptyList(), false, trial).use {
+                            it.stream("Reply with the single word OK.").toList().joinToString("")
+                        }
+                    }
+                    check(!response.isNullOrBlank()) { "The new version returned no text. Previous version retained." }
+                    currentCoroutineContext().ensureActive()
+                    commit()
+                    router?.report(Residency.Ready, candidate)
+                } catch (failure: Throwable) {
+                    release()
+                    if (prior != null && !shuttingDown.value) withContext(NonCancellable) {
+                        runCatching { prepare(prior.model, profileFor(prior.model).profile, prior.media) }
+                            .onFailure { failure.addSuppressed(it) }
+                    }
+                    throw failure
+                } finally {
+                    state.update { it.copy(activity = LocalInferenceActivity.IDLE) }
+                }
+            }
+        }
+    }
+
     /** Releases the currently loaded engine. */
     override suspend fun close() = unload()
 
@@ -128,9 +179,63 @@ class DesktopInferenceEngine internal constructor(
     ): Flow<String> = generateEvents(model, prompt, history, turnInstruction, parts)
         .filterIsInstance<LlmTurnEvent.TextDelta>().map { it.text }
 
+    /** Checks capabilities and trust before the composer is cleared. */
+    override suspend fun preflight(model: LocalAiModel, request: LlmTurnRequest) = withContext(Dispatchers.IO) {
+        if (router != null) {
+            val target = resolve(model, request.prompt, request.history, request.parts).primary
+            if (state.value.modelId != target.id || state.value.backend == null) router.library.authorize(target)
+        }
+    }
+
+    /** Estimates the context required by the entire turn, including text attachments. */
+    private suspend fun resolve(model: LocalAiModel, prompt: String, history: List<ChatMessage>,
+        parts: List<ChatContentPart>): Route {
+        val content = history.flatMap { it.parts } + parts
+        val kinds = content.map { when (it) {
+            is ChatContentPart.Audio -> ChatAttachmentKind.AUDIO
+            is ChatContentPart.Image -> ChatAttachmentKind.IMAGE
+            is ChatContentPart.Text -> ChatAttachmentKind.TEXT
+        } }
+        val characters = history.sumOf { it.message.length } + prompt.length
+        val estimate = (if (content.any { it is ChatContentPart.Text }) {
+            history.sumOf { it.message.encodeToByteArray().size } + prompt.encodeToByteArray().size
+        } else characters / 3) +
+            content.filterIsInstance<ChatContentPart.Text>().sumOf { it.value.encodeToByteArray().size }
+        val complex = content.isNotEmpty() || estimate > 384 ||
+            Regex("explain|analy[sz]e|reason|compare|code|prove|详细|分析|推理", RegexOption.IGNORE_CASE).containsMatchIn(prompt)
+        return checkNotNull(router).route(model, complex) {
+            val caps = nativeInputs(it)
+            val config = profileFor(it).profile
+            caps.accepts(kinds) && content.all { part -> caps.accepts(part) } &&
+                estimate + config.replyTokens + 128 <= config.contextTokens
+        }
+    }
+
+    /** Routes before opening a conversation, preserving history on a Quality load failure. */
     private fun generateEvents(
         model: LocalAiModel?, prompt: String, history: List<ChatMessage>,
         turnInstruction: String?, parts: List<ChatContentPart>
+    ): Flow<LlmTurnEvent> = flow {
+        if (router == null || model == null) {
+            emitAll(runTurn(model, prompt, history, turnInstruction, parts))
+            return@flow
+        }
+        val route = resolve(model, prompt, history, parts)
+        try {
+            emitAll(runTurn(route.primary, prompt, history, turnInstruction, parts, route.reason))
+        } catch (e: LoadFailure) {
+            currentCoroutineContext().ensureActive()
+            val fallback = route.fallback ?: throw e
+            emitAll(runTurn(fallback, prompt, history, turnInstruction, parts, "Quality failed to load. Using Fast."))
+        }
+    }.flowOn(Dispatchers.IO)
+
+    private class LoadFailure(cause: Throwable) : IllegalStateException(cause.message, cause)
+
+    /** Runs a single selected engine and marks the precise boundary for safe fallback. */
+    private fun runTurn(
+        model: LocalAiModel?, prompt: String, history: List<ChatMessage>,
+        turnInstruction: String?, parts: List<ChatContentPart>, reason: String? = null
     ): Flow<LlmTurnEvent> = flow {
         useEngine {
             val selected = model ?: checkNotNull(loaded) { "Select an on-device model first." }.configuration.model
@@ -157,13 +262,17 @@ class DesktopInferenceEngine internal constructor(
                 }
             }
             if (kinds.isNotEmpty()) {
-                val limits = inputs(selected)
+                val limits = nativeInputs(selected)
                 require(limits.accepts(kinds) && content.all { limits.accepts(it) }) {
                     "Media exceeds the active model limit. Start a new context or remove attachments."
                 }
             }
             prepare(selected, profile.profile, kinds.filter { it != ChatAttachmentKind.TEXT }.toSet()) {
                 emit(LlmTurnEvent.Progress(InferencePhase.LOADING))
+            }
+            if (reason != null) {
+                router?.report(Residency.FallbackActive, selected, reason)
+                state.update { it.copy(notice = reason) }
             }
             emit(LlmTurnEvent.Progress(InferencePhase.PROCESSING))
             val engine = checkNotNull(loaded)
@@ -181,6 +290,12 @@ class DesktopInferenceEngine internal constructor(
         try {
             check(!shuttingDown.value) { "The local runtime is shutting down." }
             block()
+        } catch (e: CancellationException) {
+            router?.report(if (loaded == null) Residency.Unloaded else Residency.Ready, loaded?.configuration?.model)
+            throw e
+        } catch (e: Exception) {
+            router?.report(Residency.Error, loaded?.configuration?.model, e.message)
+            throw e
         } finally {
             operation.value = null
             state.update { it.copy(activity = LocalInferenceActivity.IDLE) }
@@ -190,28 +305,61 @@ class DesktopInferenceEngine internal constructor(
     /** Reuses matching engines, or opens the selected backend with Auto fallback. */
     private suspend fun prepare(model: LocalAiModel, requested: LocalModelProfile, media: Set<ChatAttachmentKind> = emptySet(),
         loading: suspend () -> Unit = {}): Double? {
-        val path = Paths.get(model.path)
-        val attributes = try {
-            Files.readAttributes(path, BasicFileAttributes::class.java)
-        } catch (error: IOException) {
-            throw IllegalStateException("Model is unavailable. Check its location and rescan.", error)
+        val path = File(model.path)
+        require(path.isFile && path.canRead()) { "Model is unreadable. Check its location and rescan." }
+        val fingerprint = "${path.canonicalPath}:${path.length()}:${path.lastModified()}"
+        val policy = router
+        val registered = policy?.library?.jobs?.value?.find { it.installedAt == model.path }
+        if (registered != null) check(registered.phase == Transfer.Ready && !registered.corrupt && !registered.copyRemoved) {
+            "Model unavailable. Verify or restore the installed version first."
         }
-        require(attributes.isRegularFile && Files.isReadable(path)) {
-            "Model is unreadable. Check its location and rescan."
+        if (standby != null && policy?.roomFor(model) != true) {
+            standby?.runtime?.close()
+            standby = null
         }
-        val fingerprint = "${model.path}:${attributes.size()}:${attributes.lastModifiedTime()}:${attributes.fileKey()}"
         val previous = loaded
-        if (previous != null && previous.requestedBackend == requested.backend &&
-            previous.configuration.fingerprint == fingerprint && previous.configuration.media.containsAll(media) &&
-            previous.configuration.contextTokens == requested.contextTokens &&
-            previous.configuration.speculativeDecoding == requested.usesSpeculativeDecoding(model, previous.configuration.backend) &&
-            previous.configuration.cpuThreads == requested.threadsFor(previous.configuration.backend)
-        ) return null
+        val match = listOfNotNull(previous, standby).find {
+            it.requestedBackend == requested.backend && it.configuration.fingerprint == fingerprint &&
+                it.configuration.media.containsAll(media) && it.configuration.contextTokens == requested.contextTokens &&
+                it.configuration.speculativeDecoding == requested.usesSpeculativeDecoding(model, it.configuration.backend) &&
+                it.configuration.cpuThreads == requested.threadsFor(it.configuration.backend)
+        }
+        if (match != null) {
+            if (match !== previous) {
+                standby = previous
+                loaded = match
+            }
+            state.value = LocalInferenceStatus(backend = match.configuration.backend, modelId = model.id,
+                modelName = model.name, encoders = match.configuration.media)
+            policy?.report(Residency.Ready, model)
+            return null
+        }
 
         loading()
-        release()
+        if (policy?.snapshot?.value?.state != Residency.Warming) {
+            policy?.report(if (previous == null) Residency.Loading else Residency.Switching, model)
+        }
+        policy?.library?.authorize(model)
+        val pair = policy?.tiers?.value
+        val retain = previous != null && previous.configuration.model.id != model.id && pair != null &&
+            setOf(pair.fast, pair.quality) == setOf(previous.configuration.model.id, model.id) && policy.roomFor(model)
+        if (retain) {
+            standby?.runtime?.close()
+            standby = previous
+            loaded = null
+        } else release(false)
         state.value = LocalInferenceStatus(activity = LocalInferenceActivity.LOADING, modelId = model.id, modelName = model.name, encoders = media)
-        return measure(LocalInferenceActivity.LOADING, model) { load(model, fingerprint, requested, media) }
+        return try {
+            measure(LocalInferenceActivity.LOADING, model) { load(model, fingerprint, requested, media) }.also {
+                policy?.report(Residency.Ready, model, state.value.notice)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            state.value = LocalInferenceStatus(notice = error.message)
+            if (policy == null) throw error
+            throw LoadFailure(error)
+        }
     }
 
     /** Opens the requested native backend and records the effective configuration. */
@@ -239,7 +387,7 @@ class DesktopInferenceEngine internal constructor(
                 throw cpuError
             }
         } catch (error: LinkageError) {
-            throw IllegalStateException("LiteRT-LM could not start on this desktop.", error)
+            throw IllegalStateException("LiteRT-LM could not start on this device.", error)
         }
         loaded = Loaded(requested.backend, configuration, runtime)
         state.value = LocalInferenceStatus(LocalInferenceActivity.LOADING, configuration.backend, model.id, notice, model.name, media)
@@ -266,7 +414,10 @@ class DesktopInferenceEngine internal constructor(
         cpuThreads.takeIf { backend == LocalBackend.CPU }
 
     /** Clears the active handle before closing it. Call while holding the engine lock. */
-    private fun release() {
+    private fun release(report: Boolean = true) {
+        if (report) router?.report(Residency.Unloaded)
+        standby?.runtime?.close()
+        standby = null
         val engine = loaded
         loaded = null
         state.value = LocalInferenceStatus()

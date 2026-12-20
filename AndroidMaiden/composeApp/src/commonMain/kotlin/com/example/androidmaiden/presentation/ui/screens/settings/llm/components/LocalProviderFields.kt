@@ -3,6 +3,7 @@ package com.example.androidmaiden.presentation.ui.screens.settings.llm.component
 import com.example.androidmaiden.presentation.ui.screens.settings.general.ProbeResult
 import com.example.androidmaiden.presentation.ui.screens.settings.llm.ProbeState
 import androidx.compose.foundation.layout.*
+import com.example.androidmaiden.presentation.ui.screens.settings.llm.FieldGrid
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.VpnKey
@@ -11,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.androidmaiden.presentation.ui.theme.core.AppSpacing
 import com.example.androidmaiden.platform.stringResource
 import org.jetbrains.compose.ui.tooling.preview.Preview
 
@@ -30,36 +32,37 @@ fun LocalProviderFields(
     onManageModels: () -> Unit
 ) {
     val isConnecting = probe == ProbeState.Checking
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        OutlinedTextField(
-            value = address,
-            onValueChange = onAddressChange,
-            label = { Text(stringResource(id = "settings_advanced_llm_local_address_label")) },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true
-        )
+    Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.large)) {
+        FieldGrid { field ->
+            OutlinedTextField(
+                value = address,
+                onValueChange = onAddressChange,
+                label = { Text(stringResource(id = "settings_advanced_llm_local_address_label")) },
+                modifier = field,
+                singleLine = true
+            )
 
-        OutlinedTextField(
-            value = apiKey,
-            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-            onValueChange = onApiKeyChange,
-            label = { Text("API Key (Optional)") },
-            placeholder = { Text("sk-...") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            trailingIcon = {
-                Icon(Icons.Default.VpnKey, contentDescription = null, modifier = Modifier.size(20.dp))
-            }
-        )
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = apiKey,
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                onValueChange = onApiKeyChange,
+                label = { Text(stringResource("llm_optional_key")) },
+                placeholder = { Text("sk-...") },
+                modifier = field,
+                singleLine = true,
+                trailingIcon = {
+                    Icon(Icons.Default.VpnKey, contentDescription = null, modifier = Modifier.size(20.dp))
+                }
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.small), verticalAlignment = Alignment.CenterVertically) {
             Button(
                 onClick = onConnect,
                 enabled = !isConnecting,
                 modifier = Modifier.weight(1f)
             ) {
                 if (isConnecting) {
-                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(modifier = Modifier.size(AppSpacing.section), strokeWidth = AppSpacing.tiny / 2)
                 } else {
                     Text(stringResource(id = "settings_advanced_llm_local_connect_button"))
                 }
@@ -70,7 +73,7 @@ fun LocalProviderFields(
                 modifier = Modifier.weight(1f)
             ) {
                 Icon(Icons.AutoMirrored.Filled.List, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(AppSpacing.small))
                 Text("Manage Models")
             }
         }

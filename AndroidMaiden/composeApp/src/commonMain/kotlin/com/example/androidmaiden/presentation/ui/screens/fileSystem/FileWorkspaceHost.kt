@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem
 
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import androidx.compose.foundation.layout.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -49,6 +50,7 @@ internal fun FileWorkspaceHost(content: @Composable () -> Unit) {
     val history by workspace.history.collectAsState(initial = emptyList())
     val tags by remember(repository) { repository.getAllTags() }.collectAsState(initial = emptyList())
     val busy by workspace.busy.collectAsState()
+    val privacy = LocalPrivacy.current
     val notice by workspace.notice.collectAsState()
     val requestAccess = rememberStoragePermissionRequest(repository::startIncrementalSync)
     val snackbar = remember { SnackbarHostState() }
@@ -75,8 +77,15 @@ internal fun FileWorkspaceHost(content: @Composable () -> Unit) {
         val saved = workspace.settings.first()
         if (saved["tray_collapsed"] == "false" && workspace.tray.first().isNotEmpty()) sheet = WorkspaceSheet.Tray
     }
-    LaunchedEffect(notice) {
-        notice?.let { snackbar.showSnackbar(it); workspace.clearNotice() }
+    LaunchedEffect(privacy.active) {
+        if (privacy.active) {
+            approval = null
+            review = null
+            if (sheet !in setOf(WorkspaceSheet.Tray, WorkspaceSheet.History, WorkspaceSheet.Rules)) sheet = null
+        }
+    }
+    LaunchedEffect(notice, privacy) {
+        notice?.let { snackbar.showSnackbar(privacy.detail(it)); workspace.clearNotice() }
     }
 
     CompositionLocalProvider(
@@ -108,12 +117,14 @@ internal fun FileWorkspaceHost(content: @Composable () -> Unit) {
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 52.dp))
         }
 
-        sheet?.let { current ->
+        sheet?.takeIf { !privacy.active || it in setOf(WorkspaceSheet.Tray, WorkspaceSheet.History, WorkspaceSheet.Rules) }?.let { current ->
             ModalBottomSheet(onDismissRequest = ::closeSheet) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).heightIn(max = 560.dp)) {
                     when (current) {
-                        WorkspaceSheet.Rules -> FileOrganizationPanel(rules, workspace, ruleScope, manageRules, tags, busy,
-                            settings["last_destination"], requestAccess) { sheet = WorkspaceSheet.History }
+                        WorkspaceSheet.Rules -> key(privacy.active) {
+                            FileOrganizationPanel(rules, workspace, ruleScope, manageRules, tags, busy,
+                                settings["last_destination"], requestAccess) { sheet = WorkspaceSheet.History }
+                        }
                         WorkspaceSheet.Tray -> {
                             TrayContents(tray, busy, onRemove = { path -> scope.launch { workspace.unstage(path) } },
                                 onTransfer = { selected -> kind = selected; sheet = WorkspaceSheet.Destination },
@@ -144,14 +155,14 @@ internal fun FileWorkspaceHost(content: @Composable () -> Unit) {
                             workspace.changeTags(add, remove)
                             sheet = WorkspaceSheet.History
                         }
-                        WorkspaceSheet.History -> HistoryContents(history, busy, workspace::undo, workspace::restoreBackup) {
+                        WorkspaceSheet.History -> HistoryContents(history, busy || privacy.active, workspace::undo, workspace::restoreBackup) {
                             approval = it
                         }
                     }
                 }
             }
         }
-        approval?.let { id ->
+        if (!privacy.active) approval?.let { id ->
             AlertDialog(
                 onDismissRequest = { approval = null },
                 title = { Text("Discard recovery backup?") },
@@ -179,7 +190,7 @@ private fun TrayContents(
     }
     Text(describeBatch(tray.size, tray.sumOf { it.size }),
         style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"))
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    if (LocalPrivacy.current.active) com.example.androidmaiden.presentation.privacy.ProtectionHint() else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         TextButton(onClick = { onTransfer(FileOperationKind.Move) }, enabled = !busy) { Text("Move") }
         TextButton(onClick = { onTransfer(FileOperationKind.Copy) }, enabled = !busy) { Text("Copy") }
         TextButton(onClick = onTags, enabled = !busy) { Text("Tags") }
@@ -187,8 +198,8 @@ private fun TrayContents(
     LazyColumn {
         items(tray, key = { it.path }) { item ->
             ListItem(
-                headlineContent = { Text(item.name) },
-                supportingContent = { Text(item.issue ?: item.path) },
+                headlineContent = { Text(LocalPrivacy.current.name(item.path, item.name)) },
+                supportingContent = { Text(item.issue?.let { LocalPrivacy.current.detail(it) } ?: LocalPrivacy.current.path(item.path, false)) },
                 trailingContent = { TextButton(onClick = { onRemove(item.path) }, enabled = !busy) { Text("Remove") } }
             )
         }
@@ -219,10 +230,10 @@ internal fun DestinationPicker(
     }
     Text("Choose destination", style = MaterialTheme.typography.titleLarge)
     FlowRow {
-        for (volume in volumes) TextButton(onClick = { folder = volume.path }) { Text(volume.name) }
+        for (volume in volumes) TextButton(onClick = { folder = volume.path }) { Text(LocalPrivacy.current.volume(volume.path, volume.name)) }
     }
     val selected = folder ?: return
-    Text(selected)
+    Text(LocalPrivacy.current.path(selected))
     val root = volumes.firstOrNull { selected == it.path || selected.startsWith(it.path + "/") }
     TextButton(onClick = { folder = selected.substringBeforeLast('/') },
         enabled = root != null && selected != root.path) { Text("Parent folder") }
@@ -237,7 +248,7 @@ internal fun DestinationPicker(
     }
     LazyColumn {
         items(result.entries.filter { it.isDirectory }.sortedBy { it.name.lowercase() }, key = { it.path }) { directory ->
-            TextButton(onClick = { folder = directory.path }) { Text(directory.name) }
+            TextButton(onClick = { folder = directory.path }) { Text(LocalPrivacy.current.name(directory.path, directory.name, true)) }
         }
     }
 }
@@ -254,13 +265,13 @@ internal fun TransferConfirmation(
     Text("Review ${kind.name.lowercase()}", style = MaterialTheme.typography.titleLarge)
     Text(describeBatch(review.entries.size, review.entries.sumOf { it.size }) + " · ${formatFileNumber(review.entries.sumOf { it.size })} bytes",
         style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"))
-    Text(review.folder)
+    Text(LocalPrivacy.current.path(review.folder))
     Button(onClick = { onConfirm(decisions.toMap()) }, enabled = !busy) { Text("Confirm ${kind.name.lowercase()}") }
     LazyColumn {
         items(review.conflicts, key = { it.source }) { conflict ->
-            Text(conflict.destination.substringAfterLast('/'), style = MaterialTheme.typography.titleSmall)
+            Text(LocalPrivacy.current.name(conflict.destination), style = MaterialTheme.typography.titleSmall)
             conflict.issue?.let {
-                Text(it, color = MaterialTheme.colorScheme.error)
+                Text(LocalPrivacy.current.detail(it), color = MaterialTheme.colorScheme.error)
                 return@items
             }
             val selected = decisions[conflict.source]?.policy ?: FileConflictPolicy.Skip
@@ -289,7 +300,7 @@ internal fun TagBatchPicker(tags: List<Tag>, busy: Boolean, onApply: (Set<Long>,
     }
     LazyColumn {
         items(tags, key = { it.id }) { tag ->
-            Text(tag.name)
+            Text(LocalPrivacy.current.tag(tag.id, tag.name))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(selected = changes[tag.id] == true, onClick = {
                     if (changes[tag.id] == true) changes.remove(tag.id) else changes[tag.id] = true
@@ -318,7 +329,7 @@ private fun HistoryContents(
         for (batch in history) {
             item(key = batch.operation.id) {
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(listOfNotNull(batch.operation.kind, batch.operation.ruleName, formatDateTime(batch.operation.startedAt)).joinToString(" · "),
+                    Text(listOfNotNull(batch.operation.kind, batch.operation.ruleName?.let { LocalPrivacy.current.detail(it) }, formatDateTime(batch.operation.startedAt)).joinToString(" · "),
                         style = MaterialTheme.typography.titleSmall)
                     if (batch.items.any { it.state == "Succeeded" || it.state == "UndoConflict" }) {
                         TextButton(onClick = { onUndo(batch.operation.id) }, enabled = !busy) { Text("Undo") }
@@ -327,12 +338,12 @@ private fun HistoryContents(
             }
             items(batch.items, key = { it.id }) { entry ->
                 ListItem(
-                    headlineContent = { Text(entry.source.substringAfterLast('/')) },
+                    headlineContent = { Text(LocalPrivacy.current.name(entry.source)) },
                     supportingContent = {
                         Column {
                             Text(if (entry.state == "NeedsReview") "Needs review" else entry.state)
-                            entry.destination?.let { Text(it) }
-                            entry.issue?.let { Text(it) }
+                            entry.destination?.let { Text(LocalPrivacy.current.path(it, false)) }
+                            entry.issue?.let { Text(LocalPrivacy.current.detail(it)) }
                             if (entry.backupStamp != null) {
                                 if (entry.state == "NeedsReview") {
                                     TextButton(onClick = { onRecover(entry.id) }, enabled = !busy) { Text("Restore backup") }

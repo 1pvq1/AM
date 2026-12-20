@@ -10,7 +10,13 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import com.example.androidmaiden.presentation.ui.theme.core.withTabularFigures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import com.example.androidmaiden.presentation.ui.components.TooltipAction
+import com.example.androidmaiden.domain.models.ModelLibrary
+import com.example.androidmaiden.domain.models.Review
+import com.example.androidmaiden.presentation.ui.screens.settings.llm.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -18,6 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.androidmaiden.presentation.ui.theme.core.AppSpacing
 import com.example.androidmaiden.domain.model.*
 import com.example.androidmaiden.presentation.ui.screens.settings.llm.LocalModelUiState
 import org.jetbrains.compose.ui.tooling.preview.*
@@ -40,114 +47,46 @@ fun LocalModelPickerSection(
     onSelectModel: (String) -> Unit,
     onImportClick: () -> Unit,
     onAddFolderClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    library: ModelLibrary? = null,
+    openCatalog: (() -> Unit)? = null
 ) {
     val enabled = !uiState.isScanning && !uiState.runtimeBusy
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                itemVerticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.SmartToy,
-                        contentDescription = "Local Models",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = "On-Device AI Models",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    IconButton(onClick = onAddFolderClick, enabled = enabled) {
-                        Icon(
-                            imageVector = Icons.Default.CreateNewFolder,
-                            contentDescription = "Add Model Folder",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    if (uiState.canImportFile) IconButton(onClick = onImportClick, enabled = enabled) {
-                        Icon(
-                            imageVector = Icons.Default.FolderOpen,
-                            contentDescription = "Import Model File",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    IconButton(onClick = onScanClick, enabled = enabled) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = "Scan Models",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
+    val checked = library?.checkedModels?.collectAsState()?.value.orEmpty()
+    val jobs = library?.jobs?.collectAsState()?.value.orEmpty()
+    val pending = library?.review?.collectAsState()?.value
+    val catalog = library?.catalog?.collectAsState()?.value
+    val installed = remember(jobs, uiState.availableModels, library) {
+        jobs.mapNotNull { library?.installed(it, uiState.availableModels)?.id }.toSet()
+    }
+    Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.padding(AppSpacing.large), verticalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                itemVerticalAlignment = Alignment.CenterVertically) {
+                Text("On-device AI models", style = MaterialTheme.typography.titleMedium)
+                Row {
+                    if (uiState.canImportFile) ModelAction("Import model", Icons.Default.Add, enabled, onImportClick)
+                    ModelAction("Open model folder", Icons.Default.FolderOpen, enabled, onAddFolderClick)
+                    ModelAction("Refresh models", Icons.Default.Refresh, enabled, onScanClick)
+                    if (openCatalog != null) ModelAction("Catalog and downloads", Icons.Default.Download, true, openCatalog)
                 }
             }
-
-            Text(
-                text = if (uiState.hasDesktopRuntime) {
-                    "Select a .litertlm file from AI Edge Gallery or an added folder for on-device chat."
-                } else {
-                    "Scans downloaded models (.task, .bin, .tflite, .gguf, .onnx) from public storage, AI Edge Gallery, and user-added folder trees."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            if (uiState.grantedFolders.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "Granted Folders (${uiState.grantedFolders.size})",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
-                    uiState.grantedFolders.forEach { folderUri ->
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.surface
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = if (uiState.hasDesktopRuntime) folderUri else folderUri.substringAfterLast('%').take(40),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.outline,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-                    }
+            if (catalog?.busy == true) LinearProgressIndicator(Modifier.fillMaxWidth())
+            catalog?.notice?.let { Text(it, style = MaterialTheme.typography.bodySmall.withTabularFigures()) }
+            uiState.grantedFolders.forEach { path ->
+                TooltipAction(path) {
+                    Text(path, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-
             if (uiState.isScanning) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = AppSpacing.small),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.size(24.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
+                    CircularProgressIndicator(modifier = Modifier.size(AppSpacing.section))
+                    Spacer(modifier = Modifier.width(AppSpacing.small))
                     Text(text = "Scanning model storage...", style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -164,17 +103,17 @@ fun LocalModelPickerSection(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 12.dp),
+                        .padding(vertical = AppSpacing.medium),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "No on-device models found. Tap 'Add Folder' or 'Import File' to load models.",
+                        text = "No on-device models found. Open a model folder or use the catalog above.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.outline
                     )
                 }
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
                     uiState.availableModels.forEach { model ->
                         val isSelected = uiState.activeModel?.id == model.id
                         LocalModelItemRow(
@@ -182,7 +121,18 @@ fun LocalModelPickerSection(
                             isSelected = isSelected,
                             enabled = enabled && model.isAvailable,
                             onClick = { onSelectModel(model.id) }
-                        )
+                        ) {
+                            if (library == null || !model.isAvailable) return@LocalModelItemRow
+                            val review = pending?.takeIf { it.model.id == model.id }
+                            val verified = model.id in checked || model.id in installed
+                            Column {
+                            InstalledVersion(model, library)
+                            if (model.path.startsWith("content:")) return@Column
+                            Fingerprint(model.id, review, catalog?.busy == true, { library.review(model) }, verified) {
+                                library.trust(it)
+                            }
+                            }
+                        }
                     }
                 }
             }
@@ -198,11 +148,12 @@ fun LocalModelPickerSection(
  * @param onClick Selection handler.
  */
 @Composable
-private fun LocalModelItemRow(
+internal fun LocalModelItemRow(
     model: LocalAiModel,
     isSelected: Boolean,
     enabled: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    fingerprint: @Composable () -> Unit
 ) {
     val path = model.path.ifBlank { model.uriString }
     var inspect by remember(model.id, path) { mutableStateOf(false) }
@@ -228,35 +179,38 @@ private fun LocalModelItemRow(
     val colors = MaterialTheme.colorScheme
     Surface(
         shape = MaterialTheme.shapes.medium,
-        color = if (isSelected) colors.primaryContainer else colors.surface
+        color = if (isSelected) colors.primaryContainer else colors.surfaceContainer
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(
-                Modifier.weight(1f).selectable(isSelected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
-                    .padding(start = 12.dp, top = 12.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(model.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    RadioButton(selected = isSelected, onClick = null, enabled = enabled)
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                    listOf(model.format.name, model.sourceTag).forEach { label ->
-                        Surface(shape = MaterialTheme.shapes.small, color = colors.secondaryContainer) {
-                            Text(label, Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                style = MaterialTheme.typography.labelSmall)
-                        }
+        Column {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(
+                    Modifier.weight(1f).selectable(isSelected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+                        .padding(start = AppSpacing.medium, top = AppSpacing.medium, bottom = AppSpacing.medium),
+                    verticalArrangement = Arrangement.spacedBy(AppSpacing.medium / 2)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(model.name, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        RadioButton(selected = isSelected, onClick = null, enabled = enabled)
                     }
-                    Text(model.getFormattedSize(), style = MaterialTheme.typography.labelMedium.withTabularFigures())
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium / 2),
+                        verticalArrangement = Arrangement.spacedBy(AppSpacing.tiny), itemVerticalAlignment = Alignment.CenterVertically) {
+                        listOf(model.format.name, model.sourceTag).forEach { label ->
+                            Surface(shape = MaterialTheme.shapes.small, color = colors.secondaryContainer) {
+                                Text(label, Modifier.padding(horizontal = AppSpacing.medium / 2, vertical = AppSpacing.tiny / 2),
+                                    style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                        Text(model.getFormattedSize(), style = MaterialTheme.typography.labelMedium.withTabularFigures())
+                    }
+                    TooltipAction(path) { Text(path, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall) }
+                    if (!model.isAvailable) Text("File unavailable", color = colors.error)
                 }
-                Text(path, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
-                if (!model.isAvailable) Text("File unavailable", color = colors.error)
+                IconButton(onClick = { inspect = true }, enabled = path.isNotBlank()) {
+                    Icon(Icons.Default.Info, "Inspect path for ${model.name}")
+                }
             }
-            IconButton(onClick = { inspect = true }, enabled = path.isNotBlank()) {
-                Icon(Icons.Default.Info, "Inspect path for ${model.name}")
-            }
+            Box(Modifier.padding(horizontal = AppSpacing.medium)) { fingerprint() }
         }
     }
 }
@@ -278,5 +232,36 @@ private fun LocalModelPickerPreview() {
             ),
             onScanClick = {}, onSelectModel = {}, onImportClick = {}, onAddFolderClick = {}
         )
+    }
+}
+
+
+@Composable
+private fun ModelAction(label: String, icon: ImageVector, enabled: Boolean, action: () -> Unit) {
+    TooltipAction(label) { IconButton(action, enabled = enabled) { Icon(icon, label) } }
+}
+
+@Composable
+internal fun Fingerprint(id: String, review: Review?, busy: Boolean, check: () -> Unit, verified: Boolean = false, trust: (Review) -> Unit) {
+    var open by remember(id, review) { mutableStateOf(review != null) }
+    val requester = remember { BringIntoViewRequester() }
+    Column(Modifier.bringIntoViewRequester(requester)) {
+        AssistChip(
+            onClick = { if (review == null) check() else open = !open },
+            enabled = !busy,
+            label = { Text(when {
+                review?.changed == true -> "Unverified · changed"
+                review != null -> "Unverified"
+                verified -> "SHA-256 checked · check again"
+                else -> "Check SHA-256"
+            }, style = MaterialTheme.typography.labelMedium.withTabularFigures()) },
+            leadingIcon = { Icon(Icons.Default.Fingerprint, null) }
+        )
+        if (open && review != null) {
+            LaunchedEffect(review) { requester.bringIntoView() }
+            Text("Compare this SHA-256 digest with the publisher before trusting the file.")
+            DigestText(review.digest)
+            Button({ trust(review) }, enabled = !busy) { Text("Trust this fingerprint") }
+        }
     }
 }

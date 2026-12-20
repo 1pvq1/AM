@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.organize.components
 
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.formatWorkspaceSize
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -35,7 +36,7 @@ fun TaggedFilesView(
             LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(files, key = { it.path }) { file ->
                     ListItem(
-                        headlineContent = { Text(file.name) },
+                        headlineContent = { Text(LocalPrivacy.current.name(file.path, file.name, file.isDirectory)) },
                         supportingContent = { Text(formatWorkspaceSize(file.size)) },
                         leadingContent = {
                             Icon(
@@ -44,7 +45,7 @@ fun TaggedFilesView(
                             )
                         },
                         trailingContent = {
-                            IconButton(onClick = { onRemoveTag(file) }) {
+                            IconButton(enabled = !LocalPrivacy.current.active, onClick = { onRemoveTag(file) }) {
                                 Icon(
                                     Icons.Default.RemoveCircleOutline, 
                                     "Remove Tag", 

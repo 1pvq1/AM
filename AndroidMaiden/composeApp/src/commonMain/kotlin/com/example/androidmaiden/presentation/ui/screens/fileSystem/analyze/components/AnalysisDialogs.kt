@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.analyze.components
 
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -19,6 +20,7 @@ fun DeleteConfirmDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    if (LocalPrivacy.current.active) return
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Delete Item") },
@@ -50,6 +52,7 @@ fun RenameDialog(
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    if (LocalPrivacy.current.active) return
     var newName by remember { mutableStateOf(node.name) }
     AlertDialog(
         onDismissRequest = onDismiss,

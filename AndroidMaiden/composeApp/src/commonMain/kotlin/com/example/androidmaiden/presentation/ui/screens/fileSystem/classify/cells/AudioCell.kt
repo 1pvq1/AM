@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.cells
 
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.formatWorkspaceSize
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -13,13 +14,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
 import com.example.androidmaiden.core.util.*
 import com.example.androidmaiden.domain.model.AudioSubcategory
 import com.example.androidmaiden.domain.model.FileItem
@@ -68,21 +67,13 @@ fun AudioCell(
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                     modifier = Modifier.size(46.dp)
                 ) {
-                    AsyncImage(
-                        model = file.path,
-                        contentDescription = file.name,
-                        placeholder = defaultPainter,
-                        error = defaultPainter,
-                        fallback = defaultPainter,
-                        modifier = Modifier
+                    FileThumbnail(file, defaultPainter, Modifier
                             .fillMaxSize()
-                            .clip(MaterialTheme.shapes.medium),
-                        contentScale = ContentScale.Crop
-                    )
+                            .clip(MaterialTheme.shapes.medium))
                 }
 
                 Text(
-                    text = file.name,
+                    text = LocalPrivacy.current.name(file.path, file.name, file.isDirectory),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
@@ -107,7 +98,7 @@ fun AudioCell(
         ListItem(
             headlineContent = {
                 Text(
-                    text = file.name,
+                    text = LocalPrivacy.current.name(file.path, file.name, file.isDirectory),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     fontWeight = FontWeight.Medium
@@ -131,17 +122,9 @@ fun AudioCell(
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                     modifier = Modifier.size(42.dp)
                 ) {
-                    AsyncImage(
-                        model = file.path,
-                        contentDescription = file.name,
-                        placeholder = defaultPainter,
-                        error = defaultPainter,
-                        fallback = defaultPainter,
-                        modifier = Modifier
+                    FileThumbnail(file, defaultPainter, Modifier
                             .fillMaxSize()
-                            .clip(MaterialTheme.shapes.small),
-                        contentScale = ContentScale.Crop
-                    )
+                            .clip(MaterialTheme.shapes.small))
                 }
             },
             trailingContent = {

@@ -3,118 +3,128 @@ package com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.ce
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.androidmaiden.data.local.FileBucket
+import com.example.androidmaiden.data.local.FileOrder
 import com.example.androidmaiden.domain.model.FileItem
-import com.example.androidmaiden.presentation.ui.components.StickyDateHeader
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
+import com.example.androidmaiden.presentation.ui.components.*
 import com.example.androidmaiden.presentation.ui.features.fileSys.ViewMode
-import kotlin.time.Instant
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toLocalDateTime
-import kotlin.time.ExperimentalTime
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.BrowseWindow
+import com.example.androidmaiden.presentation.ui.theme.core.AppSpacing
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
-/**
- * Factory composable for creating file cells based on view mode and category.
- * Routes file item metadata to specialized atomic cell composables.
- *
- * @param viewMode Current layout view mode (LIST or GRID).
- * @param categoryType File classification category name ("Images", "Videos", "Audio", "Documents", "APKs", "Archives", "Other").
- * @param files List of [FileItem] metadata.
- * @param gridColumns Number of grid columns for GRID view mode.
- * @param onFileClick Callback when a file item is tapped.
- * @param onFileLongClick Callback when a file item is long pressed.
- */
-@OptIn(ExperimentalTime::class, ExperimentalFoundationApi::class)
+internal data class Section(val bucket: FileBucket, val start: Int, val header: Int)
+
+internal fun sections(groups: List<FileBucket>): List<Section> {
+    var start = 0
+    return groups.mapIndexed { i, bucket ->
+        Section(bucket, start, start + i).also { start += bucket.total }
+    }
+}
+
+private fun Section.anchor(order: FileOrder, protected: Boolean): IndexAnchor<Int> {
+    val key = bucket.label
+    val label = when (order) {
+        FileOrder.NAME -> if (protected) "Files" else key
+        FileOrder.DATE -> key
+        FileOrder.SIZE -> when (key) {
+            "3" -> "≥ 1 GiB"
+            "2" -> "500 MiB – <1 GiB"
+            "1" -> "100 – <500 MiB"
+            else -> "< 100 MiB"
+        }
+    }
+    val short = when (order) {
+        FileOrder.SIZE -> listOf("<100", "100", "500", "1G")[key.toInt()]
+        FileOrder.DATE -> key.takeLast(2)
+        FileOrder.NAME -> label
+    }
+    return IndexAnchor(key, short, label, header)
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun FileCellFactory(
+internal fun FileCellFactory(
     viewMode: ViewMode,
     categoryType: String,
     files: List<FileItem>,
     gridColumns: Int,
+    window: BrowseWindow?,
     onFileClick: (FileItem) -> Unit,
-    onFileLongClick: (FileItem) -> Unit = {}
+    onFileLongClick: (FileItem) -> Unit,
+    scrollState: LazyGridState? = null
 ) {
-    val isMedia = categoryType == "Images" || categoryType == "Videos"
-    val useGrid = viewMode == ViewMode.GRID
-
-    if (useGrid) {
-        if (isMedia) {
-            val groupedFiles = remember(files) {
-                files.groupBy { file ->
-                    val instant = Instant.fromEpochMilliseconds(file.lastModified)
-                    val local = instant.toLocalDateTime(TimeZone.currentSystemDefault())
-                    "${local.month.name} ${local.year}"
+    val grid = viewMode == ViewMode.GRID
+    val groups = window?.groups ?: listOf(FileBucket("Files", files.size))
+    val sections = remember(groups) { sections(groups) }
+    if (sections.isEmpty()) return
+    val hidden = LocalPrivacy.current.hideNames
+    val order = window?.query?.order ?: FileOrder.NAME
+    val anchors = remember(sections, order, hidden) { sections.map { it.anchor(order, hidden) } }
+    val initial = window?.initial ?: 0
+    val first = remember(sections, initial) { sections.last { it.start <= initial } }
+    val state = scrollState ?: rememberLazyGridState(if (initial == first.start) first.header else initial + first.header - first.start + 1)
+    val active by remember(sections, state) {
+        derivedStateOf { sections.indexOfLast { it.header <= state.firstVisibleItemIndex }.coerceAtLeast(0) }
+    }
+    val top by remember(sections, state) {
+        derivedStateOf { maxOf(sections[active].start, state.firstVisibleItemIndex - active - 1) }
+    }
+    val offset = window?.offset ?: 0
+    val path = files.getOrNull(top - offset)?.path
+    LaunchedEffect(top) { window?.onVisible?.invoke(top) }
+    LaunchedEffect(path, state.isScrollInProgress) {
+        if (path != null && !state.isScrollInProgress) window?.onRest?.invoke(path)
+    }
+    val scope = rememberCoroutineScope()
+    var pending by remember { mutableStateOf<Job?>(null) }
+    val gap = if (grid) AppSpacing.small else 0.dp
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(if (grid) gridColumns else 1),
+            state = state,
+            contentPadding = PaddingValues(bottom = AppSpacing.large),
+            horizontalArrangement = Arrangement.spacedBy(gap),
+        ) {
+            sections.forEachIndexed { i, section ->
+                stickyHeader(key = section.bucket.label) {
+                    StickySectionHeader(anchors[i].fullLabel, section.bucket.total)
                 }
-            }
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(gridColumns),
-                contentPadding = PaddingValues(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                groupedFiles.forEach { (date, items) ->
-                    item(span = { GridItemSpan(this.maxLineSpan) }) {
-                        StickyDateHeader(date, count = items.size)
-                    }
-                    items(items) { file ->
-                        val modifier = Modifier.combinedClickable(
-                            onClick = { onFileClick(file) },
-                            onLongClick = { onFileLongClick(file) }
+                items(section.bucket.total) { local ->
+                    val file = files.getOrNull(section.start + local - offset)
+                    if (file == null) {
+                        Surface(Modifier.fillMaxWidth().then(
+                            if (grid) Modifier.aspectRatio(1f) else Modifier.height(72.dp)
+                        ), color = MaterialTheme.colorScheme.surfaceContainerLow) {}
+                    } else key(file.path) {
+                        val modifier = Modifier.padding(vertical = gap / 2).combinedClickable(
+                            onClick = { onFileClick(file) }, onLongClick = { onFileLongClick(file) }
                         )
                         when (categoryType) {
-                            "Images" -> ImagesCell(file, ViewMode.GRID, modifier)
-                            "Videos" -> VideosCell(file, ViewMode.GRID, modifier)
-                            else -> GenericItemCell(file, ViewMode.GRID, modifier)
+                            "Other" -> UnknownFileCell(file, window?.sources?.get(file.path), grid, modifier)
+                            "Images", "Thumbnails" -> ImagesCell(file, viewMode, modifier, thumbnail = categoryType == "Thumbnails")
+                            "Videos" -> VideosCell(file, viewMode, modifier)
+                            "Audio" -> AudioCell(file, viewMode, modifier)
+                            "APKs" -> APKCell(file, viewMode, modifier)
+                            "Documents" -> if (grid) GenericItemCell(file, viewMode, modifier) else DocumentsCell(file, viewMode, modifier)
+                            "Archives" -> if (grid) GenericItemCell(file, viewMode, modifier) else ArchiveCell(file, viewMode, modifier)
+                            else -> GenericItemCell(file, viewMode, modifier)
                         }
                     }
                 }
             }
-        } else {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(gridColumns),
-                contentPadding = PaddingValues(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(files) { file ->
-                    val modifier = Modifier.combinedClickable(
-                        onClick = { onFileClick(file) },
-                        onLongClick = { onFileLongClick(file) }
-                    )
-                    when (categoryType) {
-                        "APKs" -> APKCell(file, ViewMode.GRID, modifier)
-                        "Audio" -> AudioCell(file, ViewMode.GRID, modifier)
-                        else -> GenericItemCell(file, ViewMode.GRID, modifier)
-                    }
-                }
-            }
         }
-    } else {
-        LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
-            items(files) { file ->
-                val modifier = Modifier.combinedClickable(
-                    onClick = { onFileClick(file) },
-                    onLongClick = { onFileLongClick(file) }
-                )
-                when (categoryType) {
-                    "Images" -> ImagesCell(file, viewMode, modifier)
-                    "Videos" -> VideosCell(file, viewMode, modifier)
-                    "Audio" -> AudioCell(file, viewMode, modifier)
-                    "Documents" -> DocumentsCell(file, viewMode, modifier)
-                    "APKs" -> APKCell(file, viewMode, modifier)
-                    "Archives" -> ArchiveCell(file, viewMode, modifier)
-                    else -> GenericItemCell(file, viewMode, modifier)
-                }
-                if (viewMode == ViewMode.LIST) HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+        if (!(hidden && order == FileOrder.NAME)) {
+            EdgeIndex(anchors, active, state.isScrollInProgress, "Jump to group") { index ->
+                pending?.cancel()
+                pending = scope.launch { state.scrollToItem(index) }
             }
         }
     }

@@ -4,7 +4,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.*
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.*
 import com.example.androidmaiden.domain.model.ChatViewMode
 import com.example.androidmaiden.domain.model.AvatarArtStyle
 import com.example.androidmaiden.presentation.ui.adaptive.LocalWindowSizeClass
@@ -25,6 +25,13 @@ internal fun CharacterInteractionScreen(
     onFullScreenChange: (Boolean) -> Unit = {},
     appContentPadding: PaddingValues = PaddingValues(0.dp)
 ) {
+    val local = viewModel.selectedProvider?.id == "on_device"
+    if (local) {
+        LifecycleStartEffect(viewModel) {
+            viewModel.router?.visible(true)
+            onStopOrDispose { viewModel.router?.visible(false) }
+        }
+    }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         viewModel.endVoice()
         viewModel.flushDrafts()

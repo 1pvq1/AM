@@ -56,7 +56,7 @@ The project follows a **Clean Architecture** approach with **MVVM** (Model-View-
 
 ## 🗺️ Roadmap & TODO
 
-The **v0.2.0 Local Intelligence & Voice** macOS candidate is packaged. The **v0.3.0 Multimodal Composer** preview uses an isolated desktop profile. See the [feature matrix and outstanding release checks](Docs/qa/LocalVoiceMultimodal.md).
+The [v0.3.0 Multimodal Composer APK](https://github.com/1pvq1/AM/releases/tag/0.3.0) supports Android 7.0+ on arm64-v8a and x86_64. Local inference needs a compatible model, downloaded or imported separately. See the [feature matrix and outstanding release checks](Docs/qa/LocalVoiceMultimodal.md).
 
 ### Future Vision (v1.0.0+)
 - [ ] **Plugin System:** Allow users to add custom "Skills".

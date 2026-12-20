@@ -1,6 +1,9 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.classify
 
+import com.example.androidmaiden.presentation.ui.components.LocalNavigation
 import androidx.compose.runtime.*
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.components.LocalFileHeaderPosition
+import com.example.androidmaiden.presentation.ui.screens.settings.SettingsViewModel
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
@@ -45,6 +48,7 @@ fun FileClassifyPage(onBack: () -> Unit = {}) {
     // Local UI state
     var isSearchActive by remember { mutableStateOf(false) }
 
+    val nav = LocalNavigation.current
     val workspace = LocalFileWorkspace.current
     val access = LocalRequestFileAccess.current
     val openRules = LocalOpenOrganizationRules.current
@@ -59,7 +63,7 @@ fun FileClassifyPage(onBack: () -> Unit = {}) {
         val settings = workspace?.settings?.first().orEmpty()
         vm.selectStorageLocation(settings["classify_volume"]?.takeIf { it.isNotEmpty() })
         ViewMode.entries.firstOrNull { it.name == settings["classify_view"] }?.let(vm::setViewMode)
-        restoredCategory = settings["classify_category"]?.takeIf { it.isNotEmpty() }
+        restoredCategory = nav?.shortcut?.category ?: settings["classify_category"]?.takeIf { it.isNotEmpty() }
         if (vm.repository.scanVolumes.first().isEmpty()) vm.startSync()
     }
 
@@ -76,8 +80,9 @@ fun FileClassifyPage(onBack: () -> Unit = {}) {
     } else emptyList()
     val windowSizeClass = LocalWindowSizeClass.current
 
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f)) {
+    val controls by koinViewModel<SettingsViewModel>().controlAppearanceConfig.collectAsState()
+    CompositionLocalProvider(LocalFileHeaderPosition provides controls.fileHeaderPosition) {
+        Box(Modifier.fillMaxSize()) {
             FileClassifyCoordinator(
                 windowSizeClass = windowSizeClass,
                 categories = categories,
@@ -104,6 +109,7 @@ fun FileClassifyPage(onBack: () -> Unit = {}) {
                 },
                 onSearchQueryChange = { vm.updateSearchQuery(it) },
                 onCategorySelect = {
+                    nav?.record(it.type)
                     restoredCategory = it.type
                     vm.selectCategory(it)
                     save("classify_category", it.type)
@@ -127,27 +133,14 @@ fun FileClassifyPage(onBack: () -> Unit = {}) {
                                 save("classify_category", "")
                             }
                         } else {
-                            var subcategory by rememberSaveable { mutableStateOf<String?>(null) }
-                            var sort by rememberSaveable { mutableStateOf(SortBy.DATE) }
-                            var limit by key(subcategory, sort) { rememberSaveable { mutableIntStateOf(100) } }
-                            val files by key(subcategory, sort) {
-                                remember(limit) { vm.page(selectedStoragePath, category.type, subcategory, "", sort.name, limit + 1) }
-                                    .collectAsState(emptyList())
-                            }
-                            FilesListPage(
-                                categoryName = category.name, files = files.take(limit), subcategories = category.subcategories,
+                            ClassifiedFiles(vm, category, selectedStoragePath,
                                 onBack = {
                                     restoredCategory = null
                                     vm.selectCategory(null)
                                     save("classify_category", "")
                                 },
-                                selectedSubcategoryId = subcategory,
-                                onSelectSubcategory = { subcategory = it },
-                                onDelete = { vm.deleteFile(it.path) },
-                                pagedSort = sort, onSortChange = { sort = it },
-                                onMore = if (files.size > limit) ({ limit += 100 }) else null,
-                                onSuggestions = openRules?.let { open -> {
-                                    open(SuggestionScope(selectedStoragePath, category.type, subcategory = subcategory), false)
+                                suggestions = openRules?.let { open -> { subtype ->
+                                    open(SuggestionScope(selectedStoragePath, category.type, subcategory = subtype), false)
                                 } }
                             )
                         }

@@ -4,11 +4,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import com.example.androidmaiden.presentation.ui.theme.core.withTabularFigures
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.androidmaiden.presentation.ui.theme.core.AppSpacing
 import com.example.androidmaiden.domain.model.*
 import org.jetbrains.compose.ui.tooling.preview.*
 
@@ -22,76 +24,73 @@ internal fun LocalModelProfileEditor(
     enabled: Boolean,
     onSave: (String, LocalModelProfile) -> Unit
 ) {
-    var backend by remember(model.id, profile) { mutableStateOf(profile.backend) }
-    var speculative by remember(model.id, profile) { mutableStateOf(profile.speculativeDecoding) }
-    var threads by remember(model.id, profile) { mutableStateOf(profile.cpuThreads?.toString().orEmpty()) }
-    var context by remember(model.id, profile) { mutableStateOf(profile.contextTokens) }
-    var reply by remember(model.id, profile) { mutableStateOf(profile.replyTokens.toString()) }
-    var customSampling by remember(model.id, profile) { mutableStateOf(profile.sampling != null) }
+    var backend by rememberSaveable(model.id, profile) { mutableStateOf(profile.backend) }
+    var speculative by rememberSaveable(model.id, profile) { mutableStateOf(profile.speculativeDecoding) }
+    var threads by rememberSaveable(model.id, profile) { mutableStateOf(profile.cpuThreads?.toString().orEmpty()) }
+    var context by rememberSaveable(model.id, profile) { mutableStateOf(profile.contextTokens) }
+    var reply by rememberSaveable(model.id, profile) { mutableStateOf(profile.replyTokens.toString()) }
+    var customSampling by rememberSaveable(model.id, profile) { mutableStateOf(profile.sampling != null) }
     val sampler = profile.sampling ?: LocalSampling()
-    var temperature by remember(model.id, profile) { mutableStateOf(sampler.temperature.toString()) }
-    var topK by remember(model.id, profile) { mutableStateOf(sampler.topK.toString()) }
-    var topP by remember(model.id, profile) { mutableStateOf(sampler.topP.toString()) }
-    var warning by remember(model.id, profile) { mutableStateOf(profile.memoryWarningMiB?.toString().orEmpty()) }
-    var instructionId by remember(model.id, profile) { mutableStateOf(profile.instructionId) }
-    var error by remember(model.id, profile) { mutableStateOf<String?>(null) }
+    var temperature by rememberSaveable(model.id, profile) { mutableStateOf(sampler.temperature.toString()) }
+    var topK by rememberSaveable(model.id, profile) { mutableStateOf(sampler.topK.toString()) }
+    var topP by rememberSaveable(model.id, profile) { mutableStateOf(sampler.topP.toString()) }
+    var warning by rememberSaveable(model.id, profile) { mutableStateOf(profile.memoryWarningMiB?.toString().orEmpty()) }
+    var instructionId by rememberSaveable(model.id, profile) { mutableStateOf(profile.instructionId) }
+    var error by rememberSaveable(model.id, profile) { mutableStateOf<String?>(null) }
 
     Text(model.name, style = MaterialTheme.typography.titleSmall)
-    Text("Backend", style = MaterialTheme.typography.labelLarge)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        LocalBackend.entries.forEach { option ->
-            FilterChip(
-                selected = backend == option, onClick = { backend = option }, enabled = enabled,
-                label = { Text(if (option == LocalBackend.AUTO) "Auto" else option.name) }
-            )
+    ParameterGrid { field ->
+        Column(field) {
+            Text("Backend", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSpacing.tiny)) {
+                LocalBackend.entries.forEach { option ->
+                    FilterChip(backend == option, { backend = option },
+                        { Text(if (option == LocalBackend.AUTO) "Auto" else option.name) }, enabled = enabled)
+                }
+            }
         }
-    }
-    if (model.supportsSpeculativeDecoding) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Checkbox(
-                checked = speculative && backend != LocalBackend.CPU,
-                onCheckedChange = { speculative = it },
-                enabled = enabled && backend != LocalBackend.CPU
-            )
-            Text("Speculative decoding (GPU)", modifier = Modifier.padding(top = 14.dp))
+        Row(field, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Checkbox(model.supportsSpeculativeDecoding && speculative && backend != LocalBackend.CPU, { speculative = it },
+                enabled = model.supportsSpeculativeDecoding && enabled && backend != LocalBackend.CPU)
+            Text(if (model.supportsSpeculativeDecoding) "Speculative decoding (GPU)" else "Speculative decoding · unavailable")
         }
-    }
-    Text("Context tokens", style = MaterialTheme.typography.labelLarge)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        LocalModelProfile.contextChoices.forEach { size ->
-            FilterChip(selected = context == size, onClick = { context = size }, enabled = enabled,
-                label = { Text(size.toString(), style = MaterialTheme.typography.labelLarge.withTabularFigures()) })
+        Column(field) {
+            Text("Context tokens", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSpacing.tiny)) {
+                LocalModelProfile.contextChoices.forEach { size ->
+                    FilterChip(context == size, { context = size }, enabled = enabled,
+                        label = { Text(size.toString(), style = MaterialTheme.typography.labelLarge.withTabularFigures()) })
+                }
+            }
         }
+        ProfileNumberField("Reply tokens", reply, { reply = it }, enabled, modifier = field)
+        ProfileNumberField("CPU worker threads", threads, { threads = it }, enabled && backend != LocalBackend.GPU,
+            placeholder = "Default", note = if (backend == LocalBackend.GPU) "CPU only" else "1–$logicalProcessors or leave blank", modifier = field)
+        ProfileNumberField("App memory warning (MiB)", warning, { warning = it }, enabled,
+            placeholder = "Off", modifier = field)
     }
-    ParameterGrid {
-        if (backend != LocalBackend.GPU) {
-            ProfileNumberField("CPU worker threads", threads, { threads = it }, enabled,
-                placeholder = "Default", note = "1–$logicalProcessors or leave blank", modifier = it)
+    var advanced by rememberSaveable(model.id) { mutableStateOf(false) }
+    TextButton({ advanced = !advanced }) { Text(if (advanced) "Hide advanced parameters" else "Advanced parameters") }
+    if (advanced) {
+        Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
+            Checkbox(checked = customSampling, onCheckedChange = { customSampling = it }, enabled = enabled)
+            Text("Use custom sampling", modifier = Modifier.padding(top = AppSpacing.medium))
         }
-        ProfileNumberField("Reply tokens", reply, { reply = it }, enabled, modifier = it)
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Checkbox(checked = customSampling, onCheckedChange = { customSampling = it }, enabled = enabled)
-        Text("Use custom sampling", modifier = Modifier.padding(top = 14.dp))
-    }
-    if (customSampling) {
-        ParameterGrid { field ->
-            ProfileNumberField("Temperature", temperature, { temperature = it }, enabled, decimal = true, modifier = field)
-            ProfileNumberField("Top-k", topK, { topK = it }, enabled, modifier = field)
-            ProfileNumberField("Top-p", topP, { topP = it }, enabled, decimal = true, modifier = field)
+        if (customSampling) {
+            ParameterGrid { field ->
+                ProfileNumberField("Temperature", temperature, { temperature = it }, enabled, decimal = true, modifier = field)
+                ProfileNumberField("Top-k", topK, { topK = it }, enabled, modifier = field)
+                ProfileNumberField("Top-p", topP, { topP = it }, enabled, decimal = true, modifier = field)
+            }
         }
+        InstructionPicker(presets, instructionId, enabled) { instructionId = it }
     }
-    InstructionPicker(presets, instructionId, enabled) { instructionId = it }
-    ProfileNumberField(
-        "App memory warning (MiB)", warning, { warning = it }, enabled,
-        placeholder = "Off", note = "Advisory threshold for AndroidMaiden resident memory"
-    )
     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     Button(enabled = enabled, onClick = {
         val draft = LocalModelProfile(
             backend = backend,
-            speculativeDecoding = speculative,
-            cpuThreads = if (threads.isBlank()) null else threads.trim().toIntOrNull() ?: 0,
+            speculativeDecoding = model.supportsSpeculativeDecoding && speculative,
+            cpuThreads = if (backend == LocalBackend.GPU) profile.cpuThreads else if (threads.isBlank()) null else threads.trim().toIntOrNull() ?: 0,
             contextTokens = context,
             replyTokens = reply.trim().toIntOrNull() ?: 0,
             sampling = if (!customSampling) null else LocalSampling(
@@ -103,16 +102,19 @@ internal fun LocalModelProfileEditor(
             memoryWarningMiB = if (warning.isBlank()) null else warning.trim().toIntOrNull() ?: 0
         )
         error = draft.validationError(logicalProcessors)
-        if (error == null) onSave(model.id, draft)
+        if (error == null) onSave(model.id, draft) else advanced = true
     }) { Text("Save profile") }
 }
 
 @Composable
 private fun ParameterGrid(fields: @Composable (Modifier) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val count = (maxWidth.value / (192 * LocalDensity.current.fontScale)).toInt().coerceIn(1, 3)
-        val field = Modifier.width((maxWidth - 8.dp * (count - 1)) / count)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val count = (maxWidth.value / (192 * LocalDensity.current.fontScale)).toInt().coerceIn(1, 2)
+        val pixels = constraints.maxWidth
+        val field = Modifier.width(with(LocalDensity.current) {
+            ((pixels - AppSpacing.small.roundToPx() * (count - 1)) / count).toDp()
+        })
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSpacing.small), verticalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
             fields(field)
         }
     }
@@ -134,7 +136,7 @@ private fun ProfileNumberField(
         modifier = modifier, textStyle = MaterialTheme.typography.bodyLarge.withTabularFigures(),
         value = value, onValueChange = onValue, label = { Text(label) },
         placeholder = placeholder?.let { { Text(it) } },
-        supportingText = note?.let { { Text(it) } },
+        supportingText = note?.let { { Text(it, style = MaterialTheme.typography.bodySmall.withTabularFigures()) } },
         enabled = enabled, singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = if (decimal) KeyboardType.Decimal else KeyboardType.Number)
     )
@@ -169,7 +171,7 @@ private fun InstructionPicker(
 @Composable
 private fun LocalModelProfilePreview() {
     MaterialTheme {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(AppSpacing.large), verticalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
             LocalModelProfileEditor(
                 LocalAiModel("gemma", "Gemma 4 E4B", "/models/gemma.litertlm", supportsSpeculativeDecoding = true),
                 LocalModelProfile(cpuThreads = 4, sampling = LocalSampling(), instructionId = "concise", memoryWarningMiB = 6000),

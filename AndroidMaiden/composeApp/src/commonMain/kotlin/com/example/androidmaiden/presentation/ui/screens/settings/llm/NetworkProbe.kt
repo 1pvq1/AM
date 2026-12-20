@@ -22,3 +22,6 @@ sealed interface ProbeState {
     }
     data class Failed(val reason: FailureKind, val millis: Long) : ProbeState
 }
+
+internal val ProbeState?.unsuccessful: Boolean
+    get() = this is ProbeState.Failed || (this is ProbeState.Http && !success)

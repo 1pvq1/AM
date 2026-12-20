@@ -21,17 +21,18 @@ fun HardwareScreen(
     viewModel: HardwareViewModel = koinViewModel(),
     onModelSettings: () -> Unit = {}
 ) {
+    val routing = viewModel.dispatch?.collectAsState()?.value
     val desktop = viewModel.desktop
     if (desktop != null) {
         val state by desktop.collectAsState()
         var display by rememberSaveable { mutableStateOf(HardwareDisplay.BOTH) }
-        DesktopHardwareContent(state, display, { display = it }, onBack, onModelSettings)
+        DesktopHardwareContent(state.copy(routing = routing), display, { display = it }, onBack, onModelSettings)
         return
     }
     val uiState by viewModel.uiState.collectAsState()
 
     HardwareContent(
-        uiState = uiState,
+        uiState = uiState.copy(routing = routing),
         onBack = onBack,
         onStartStress = { viewModel.startStressTest(it) }
     ) { viewModel.stopStressTest() }

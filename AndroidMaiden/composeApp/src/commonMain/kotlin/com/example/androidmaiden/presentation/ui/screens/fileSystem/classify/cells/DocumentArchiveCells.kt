@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.cells
 
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.formatWorkspaceSize
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -36,8 +37,8 @@ fun GenericItemCell(
 ) {
     if (viewMode == ViewMode.LIST) {
         ListItem(
-            headlineContent = { Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            supportingContent = { Text("${formatWorkspaceSize(file.size)} • ${file.path}") },
+            headlineContent = { Text(LocalPrivacy.current.name(file.path, file.name, file.isDirectory), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            supportingContent = { Text("${formatWorkspaceSize(file.size)} • ${LocalPrivacy.current.path(file.path, file.isDirectory)}") },
             leadingContent = {
                 Icon(
                     imageVector = if (file.isDirectory) Icons.Default.Folder else Icons.AutoMirrored.Filled.InsertDriveFile,
@@ -51,7 +52,7 @@ fun GenericItemCell(
         Card(modifier = modifier.fillMaxWidth().padding(4.dp)) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(8.dp)) {
                 Icon(Icons.AutoMirrored.Filled.InsertDriveFile, null, modifier = Modifier.size(48.dp))
-                Text(file.name, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(LocalPrivacy.current.name(file.path, file.name, file.isDirectory), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -71,11 +72,11 @@ fun DocumentsCell(
     modifier: Modifier = Modifier
 ) {
     val fileTypeColors = LocalFileTypeColors.current
-    val ext = file.name.substringAfterLast(".").uppercase()
+    val ext = if (LocalPrivacy.current.hideNames) "DOC" else file.name.substringAfterLast(".").uppercase()
     val subcategory = remember(file) { FileTypeUtils.getDocumentSubcategory(file) }
 
     ListItem(
-        headlineContent = { Text(file.name) },
+        headlineContent = { Text(LocalPrivacy.current.name(file.path, file.name, file.isDirectory)) },
         supportingContent = { Text("${formatWorkspaceSize(file.size)} • ${formatDateTime(file.lastModified)} • ${subcategory.displayName}") },
         leadingContent = {
             Surface(
@@ -112,7 +113,7 @@ fun ArchiveCell(
     val subcategory = remember(file) { FileTypeUtils.getArchiveSubcategory(file) }
 
     ListItem(
-        headlineContent = { Text(file.name) },
+        headlineContent = { Text(LocalPrivacy.current.name(file.path, file.name, file.isDirectory)) },
         supportingContent = { Text("${formatWorkspaceSize(file.size)} • ${formatDateTime(file.lastModified)} • ${subcategory.displayName}") },
         leadingContent = { Icon(Icons.Default.Archive, null, tint = fileTypeColors.archive) },
         modifier = modifier

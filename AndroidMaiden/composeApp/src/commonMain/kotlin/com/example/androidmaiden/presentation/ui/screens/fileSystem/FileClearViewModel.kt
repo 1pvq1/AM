@@ -1,17 +1,25 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem
 
+import com.example.androidmaiden.data.local.CleanReview
+import com.example.androidmaiden.data.local.CleanTotal
+import com.example.androidmaiden.data.repository.CleanupReason
+import kotlinx.coroutines.flow.update
 import androidx.lifecycle.viewModelScope
 import com.example.androidmaiden.data.repository.CleanupBatchResult
 import com.example.androidmaiden.data.repository.CleanupFinding
 import com.example.androidmaiden.data.repository.FileClearRepository
 import com.example.androidmaiden.presentation.viewmodel.BaseViewModel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+internal const val CleanPageSize = 100
+
 data class CleanupUiState(
-    val findings: List<CleanupFinding> = emptyList(),
+    val review: CleanReview? = null,
+    val totals: List<CleanTotal> = emptyList(),
     val busy: Boolean = true,
     val outcome: CleanupBatchResult? = null,
     val error: String? = null,
@@ -21,18 +29,44 @@ data class CleanupUiState(
 class FileClearViewModel(private val repository: FileClearRepository) : BaseViewModel() {
     private val _state = MutableStateFlow(CleanupUiState())
     val state = _state.asStateFlow()
+    val downloadDays = repository.downloadDays
     val rules = repository.rules
     val bin = repository.recycleBin
     val legacy = repository.legacyTrash
     private var verifiedDuplicates = false
+    private var accessCheck: Job? = null
 
     init {
         viewModelScope.launch {
             update {
+                val saved = repository.savedReview()
+                if (saved != null) show(saved)
                 repository.recoverInterrupted()
-                reload()
+                if (saved == null) reload()
             }
         }
+    }
+
+    fun checkAccess() {
+        accessCheck?.cancel()
+        accessCheck = viewModelScope.launch {
+            try {
+                val volumes = repository.availableVolumes()
+                _state.update { it.copy(availableVolumes = volumes) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _state.update { it.copy(availableVolumes = emptySet()) }
+            }
+        }
+    }
+
+    suspend fun page(review: CleanReview, reason: CleanupReason?, query: String, exact: String?, offset: Int) =
+        repository.page(review, reason, query, exact, CleanPageSize + 1, offset)
+
+    fun verifyStorage() = run {
+        repository.verifyStorage()
+        reload()
     }
 
     fun review(checkDuplicates: Boolean = verifiedDuplicates) = run {
@@ -74,9 +108,13 @@ class FileClearViewModel(private val repository: FileClearRepository) : BaseView
         _state.value = _state.value.copy(outcome = repository.purge(ids))
     }
 
-    private suspend fun reload() {
-        val volumes = repository.availableVolumes()
-        _state.value = _state.value.copy(availableVolumes = volumes, findings = repository.findings(verifiedDuplicates))
+    private suspend fun reload() = show(repository.refreshReview(verifiedDuplicates))
+
+    private suspend fun show(review: CleanReview) {
+        verifiedDuplicates = review.duplicates
+        val totals = repository.totals(review)
+        _state.update { it.copy(review = review, totals = totals) }
+        checkAccess()
     }
 
     private fun run(action: suspend () -> Unit) {

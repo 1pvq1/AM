@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem
 
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -74,7 +75,9 @@ internal fun FileOrganizationPanel(
         panel = OrganizationPanel.Preview
     }
 
+    val protected = LocalPrivacy.current.active
     fun edit(rule: FileOrganizationRule) {
+        if (protected) return
         editing = rule
         panel = OrganizationPanel.Edit
     }
@@ -84,7 +87,8 @@ internal fun FileOrganizationPanel(
         onHistory()
     }
 
-    error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(vertical = 6.dp)) }
+    error?.let { Text(LocalPrivacy.current.detail(it), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(vertical = 6.dp)) }
+    if (protected) com.example.androidmaiden.presentation.privacy.ProtectionHint()
     if (working) LinearProgressIndicator(Modifier.fillMaxWidth())
     if (panel != OrganizationPanel.Rules) {
         TextButton(onClick = {
@@ -98,15 +102,15 @@ internal fun FileOrganizationPanel(
     when (panel) {
         OrganizationPanel.Rules -> {
             Text(if (manage) "Organization rules" else "Suggestions", style = MaterialTheme.typography.titleLarge)
-            initialScope.folder?.let { Text(displayFilePath(it), style = MaterialTheme.typography.bodySmall) }
+            initialScope.folder?.let { Text(displayFilePath(LocalPrivacy.current.path(it)), style = MaterialTheme.typography.bodySmall) }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (draft != null) TextButton(onClick = { work { openPreview() } }, enabled = !working) {
                     Text("Resume review")
                 }
-                TextButton(onClick = { edit(FileOrganizationRepository.newRule()) }, enabled = !working) { Text("New rule") }
+                if (!protected) TextButton(onClick = { edit(FileOrganizationRepository.newRule()) }, enabled = !working) { Text("New rule") }
             }
             LazyColumn {
-                item {
+                if (!protected) item {
                     Text("Presets", style = MaterialTheme.typography.titleSmall)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         AssistChip(onClick = {
@@ -208,12 +212,12 @@ internal fun OrganizationRuleRow(rule: FileOrganizationRule, busy: Boolean, onPr
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(rule.name, style = MaterialTheme.typography.titleMedium)
+            Text(LocalPrivacy.current.rule(rule.id, rule.name), style = MaterialTheme.typography.titleMedium)
             Text(ruleConditions(rule),
                 style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.ContentOrLtr))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(onClick = onPreview, enabled = !busy) { Text("Preview") }
-                TextButton(onClick = onEdit, enabled = !busy) { Text("Edit") }
+                TextButton(onClick = onEdit, enabled = !busy && !LocalPrivacy.current.active) { Text("Edit") }
             }
         }
     }
@@ -281,10 +285,10 @@ internal fun SuggestionResults(
 ) {
     val selection = remember(preview.selected) { preview.selected.mapTo(hashSetOf()) { it.path } }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(preview.rule.name, style = MaterialTheme.typography.titleLarge)
+        Text(LocalPrivacy.current.rule(preview.rule.id, preview.rule.name), style = MaterialTheme.typography.titleLarge)
         Text(ruleConditions(preview.rule), style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.ContentOrLtr))
         SelectionMetrics(preview)
-        val canApply = selection.isNotEmpty() && !busy
+        val canApply = !LocalPrivacy.current.active && selection.isNotEmpty() && !busy
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             FilledTonalButton(onStage, enabled = canApply) { Text("Stage") }
             FilledTonalButton(onTags, enabled = canApply) { Text("Change tags") }
@@ -298,8 +302,8 @@ internal fun SuggestionResults(
             LazyColumn {
                 items(preview.exclusions.entries.toList(), key = { "excluded:${it.key}" }) { (path, reason) ->
                     ListItem(
-                        headlineContent = { Text(path.substringAfterLast('/')) },
-                        supportingContent = { Text(reason, color = MaterialTheme.colorScheme.error) },
+                        headlineContent = { Text(LocalPrivacy.current.name(path)) },
+                        supportingContent = { Text(LocalPrivacy.current.detail(reason), color = MaterialTheme.colorScheme.error) },
                         trailingContent = { TextButton(onClick = { onRemove(path) }, enabled = !busy) { Text("Deselect") } }
                     )
                 }
@@ -307,11 +311,11 @@ internal fun SuggestionResults(
                 items(preview.files, key = { it.path }) { file ->
                     val checked = file.path in selection
                     ListItem(
-                        headlineContent = { Text(file.name) },
+                        headlineContent = { Text(LocalPrivacy.current.name(file.path, file.name)) },
                         supportingContent = {
                             Column {
                                 Text(formatWorkspaceSize(file.size), style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"))
-                                Text(displayFilePath(file.parentPath), style = MaterialTheme.typography.bodySmall)
+                                Text(displayFilePath(LocalPrivacy.current.path(file.parentPath)), style = MaterialTheme.typography.bodySmall)
                             }
                         },
                         leadingContent = { Checkbox(checked, onCheckedChange = null, enabled = !busy) },
@@ -331,8 +335,9 @@ private fun SelectionMetrics(preview: SuggestionPreview) {
     if (preview.exclusions.isNotEmpty()) Text("${formatFileNumber(preview.exclusions.size)} need review", style = style)
 }
 
+@Composable
 private fun ruleConditions(rule: FileOrganizationRule): String = listOfNotNull(
-    rule.folder?.let(::displayFilePath), rule.category, rule.minimumBytes?.let { "$it bytes or more" },
+    rule.folder?.let { displayFilePath(LocalPrivacy.current.path(it)) }, rule.category, rule.minimumBytes?.let { "$it bytes or more" },
     rule.minimumDays?.let { "At least $it days old" }
 ).joinToString(" · ").ifEmpty { "All regular files in scope" }
 

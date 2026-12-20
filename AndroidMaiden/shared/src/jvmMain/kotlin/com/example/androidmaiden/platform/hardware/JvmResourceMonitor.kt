@@ -13,7 +13,7 @@ internal class JvmResourceMonitor(
     scope: CoroutineScope,
     override val logicalProcessors: Int,
     private val read: () -> DesktopResources
-) : DesktopResourceMonitor {
+) : DesktopResourceMonitor, com.example.androidmaiden.platform.litert.RuntimeMeter {
     private data class Sample(val takenAt: Long, val resources: DesktopResources)
 
     private val samplingLock = Mutex()
@@ -28,7 +28,7 @@ internal class JvmResourceMonitor(
     override val samples = readings.map { it.resources }
 
     /** Records start and finish even if the operation ends before the next periodic sample. */
-    suspend fun <T> measure(
+    override suspend fun <T> measure(
         activity: LocalInferenceActivity,
         model: LocalAiModel,
         block: suspend () -> T

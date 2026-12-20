@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.features.fileSys
 
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -188,7 +189,7 @@ fun FileTreeNode(
             folderIcon(node.folderType)?.let { icon ->
                 Icon(
                     imageVector = icon,
-                    contentDescription = node.name,
+                    contentDescription = LocalPrivacy.current.name(node.path ?: node.name, node.name, node.isFolder),
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(24.dp)
                 )
@@ -197,7 +198,7 @@ fun FileTreeNode(
             Spacer(Modifier.width(8.dp))
 
             Text(
-                text = node.name,
+                text = LocalPrivacy.current.name(node.path ?: node.name, node.name, node.isFolder),
                 style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.weight(1f)
             )

@@ -43,6 +43,7 @@ enum class AppBarType {
  * @param actions A composable lambda for adding actions to the `TopAppBar`.
  * @param scrollBehavior A `TopAppBarScrollBehavior` to control the collapsing behavior of the app bar.
  * @param appBarType The type of `TopAppBar` to display. Defaults to `AppBarType.MEDIUM`.
+ * @param header Optional complete header slot for compact and specialized screens.
  * @param content A composable lambda that defines the main content of the page.
  *                It receives `PaddingValues` to apply appropriate padding from the `Scaffold`.
  */
@@ -56,6 +57,7 @@ fun BasePage(
     actions: @Composable RowScope.() -> Unit = {},
     scrollBehavior: TopAppBarScrollBehavior? = null,
     appBarType: AppBarType = AppBarType.MEDIUM,
+    header: (@Composable () -> Unit)? = null,
     content: @Composable (PaddingValues) -> Unit
 ) {
     val scaffoldModifier = if (scrollBehavior != null) {
@@ -79,7 +81,7 @@ fun BasePage(
     Scaffold(
         modifier = scaffoldModifier,
         topBar = {
-            when (appBarType) {
+            if (header != null) header() else when (appBarType) {
                 AppBarType.SMALL -> TopAppBar(
                     title = titleContent,
                     navigationIcon = navIconContent,

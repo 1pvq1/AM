@@ -1,6 +1,9 @@
 package com.example.androidmaiden.presentation.ui.screens.settings.llm
 
 import androidx.compose.foundation.layout.*
+import com.example.androidmaiden.presentation.ui.screens.settings.llm.sections.*
+import com.example.androidmaiden.presentation.ui.screens.settings.appearance.*
+import com.example.androidmaiden.domain.models.Review
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -55,15 +58,69 @@ class AdvancedSettingsRenderingTest {
         }
         try {
             scene.render().close()
+            if (name == "markdown-sample") {
+                // The rich renderer parses the sample asynchronously.
+                for (attempt in 1..60) {
+                    Thread.sleep(25)
+                    val ready = scene.render().use { frame ->
+                        frame.encodeToData(EncodedImageFormat.PNG)!!.use { it.size > 18000 }
+                    }
+                    if (ready) break
+                }
+            }
             scene.render().use { image ->
                 requireNotNull(image.encodeToData(EncodedImageFormat.PNG)).use {
-                    assertTrue(it.size > 4000)
+                    assertTrue(it.size > if (name == "markdown-sample") 18000 else 4000, name)
                     Files.write(report.resolve("$name.png"), it.bytes)
                 }
             }
         } finally {
             scene.close()
         }
+    }
+
+    @Test
+    fun providerAndPreviewSurfaces() {
+        val state = AdvancedLlmSettingsUiState(geminiApiKey = "example", selected = "example-model",
+            checks = mapOf("openai" to ProbeState.Http(401, 24)),
+            probes = mapOf(NetworkProbe.LOCAL to ProbeState.Http(200, 12)))
+        assertEquals("Invalid key", state.status("openai"))
+        assertEquals("Not set", state.status("custom"))
+        assertEquals("On-device", state.copy(provider = "on_device").source)
+        assertEquals("LAN service", state.copy(provider = "local").source)
+        assertEquals("default", state.copy(defaults = mapOf("gemini" to "default")).currentModel)
+        assertEquals(DeviceReadiness.Available, selected.readiness)
+        assertEquals(DeviceReadiness.Ready, selected.copy(runtimeStatus = ready).readiness)
+        assertEquals(DeviceReadiness.Error, selected.copy(runtimeError = "Failed").readiness)
+        capture("llm-presets", 520, 350) {
+            PromptPresetLibrary(listOf(PromptPreset("1", "Summarize", "Three short lines", PromptPresetType.COMPOSER)),
+                { _, _, _, _ -> }, {})
+        }
+        capture("llm-fingerprint", 720, 360) {
+            LocalModelItemRow(model, true, true, {}) {
+                Fingerprint(model.id, Review(model, "0123456789abcdef".repeat(4), true), false, {}, trust = {})
+            }
+        }
+        capture("llm-accordion", 960, 580) {
+            OnlineModelsSection(state, {}, {}, {}, {}, {}, { _, _ -> })
+            LanService(state, {}, {}, {}, {}, { _, _ -> })
+        }
+        capture("llm-parent", 720, 440) {
+            LlmSettingsContent("example", {}, state.localLlmAddress, {}, {}, state)
+        }
+        capture("llm-lan-parent", 360, 600) {
+            LlmSettingsContent("example", {}, state.localLlmAddress, {}, {}, state.copy(provider = "local"))
+        }
+        capture("llm-tabs", 1080, 800) {
+            AdvancedTabs {
+                LocalModelPickerSection(selected, {}, {}, {}, {}, openCatalog = {})
+                RoutingFields(listOf(model), com.example.androidmaiden.domain.models.Tiers(model.id)) { _, _ -> }
+                LocalInferenceSettings(selected, null, { _, _ -> }, {}, {}, {}, {})
+                LanService(state, {}, {}, {}, {}, { _, _ -> })
+            }
+        }
+        capture("markdown-sample", 760, 880) { MarkdownSamplePage {} }
+        capture("chat-voice", 720, 340) { ChatSample(ChatDisplaySettings(), "sample", "bars") { _, _ -> } }
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.example.androidmaiden
 
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.LocalFileActions
 import android.content.*
 import android.os.*
 import android.util.*
@@ -29,6 +30,7 @@ private const val TAG = "MainActivity"
 
 /** Hosts the Android activity and forwards notification task IDs to Compose. */
 class MainActivity : AppCompatActivity() {
+    private val actions by viewModels<AndroidFileActions>()
     private var openTaskId by mutableStateOf<Long?>(null)
     private var language by mutableStateOf(Language.FOLLOW_SYSTEM)
 
@@ -52,6 +54,7 @@ class MainActivity : AppCompatActivity() {
         }
         setContent {
             CompositionLocalProvider(
+                LocalFileActions provides actions,
                 LocalAppLanguageSelection provides AppLanguageSelection(language, ::setAppLanguage),
                 LocalImmersiveDisplay provides ImmersiveDisplay(immersiveEnabled) { enabled ->
                     lifecycleScope.launch { settings.saveImmersiveDisplay(enabled) }
@@ -63,6 +66,11 @@ class MainActivity : AppCompatActivity() {
                 })
             }
         }
+    }
+
+    override fun onStop() {
+        if (!isChangingConfigurations) actions.background()
+        super.onStop()
     }
 
     override fun onResume() {

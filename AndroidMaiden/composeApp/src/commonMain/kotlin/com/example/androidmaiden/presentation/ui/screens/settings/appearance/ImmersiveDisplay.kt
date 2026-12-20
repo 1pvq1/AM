@@ -22,19 +22,24 @@ internal val LocalImmersiveDisplay = staticCompositionLocalOf<ImmersiveDisplay?>
 
 @Composable
 internal fun ImmersiveDisplaySetting(display: ImmersiveDisplay) {
+    DisplaySwitch("settings_immersive_display", display.enabled, display.onChange)
+}
+
+@Composable
+internal fun DisplaySwitch(label: String, enabled: Boolean, onChange: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().toggleable(display.enabled, role = Role.Switch, onValueChange = display.onChange)
+        Modifier.fillMaxWidth().toggleable(enabled, role = Role.Switch, onValueChange = onChange)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f).padding(end = 16.dp)) {
-            Text(stringResource("settings_immersive_display"), style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(label), style = MaterialTheme.typography.bodyLarge)
             Text(
-                stringResource("settings_immersive_display_summary"),
+                stringResource("${label}_summary"),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        Switch(display.enabled, onCheckedChange = null)
+        Switch(enabled, onCheckedChange = null)
     }
 }

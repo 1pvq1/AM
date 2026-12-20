@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.components
 
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.formatWorkspaceSize
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
@@ -99,12 +100,12 @@ fun ExpandedStorageCard(
 
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = info.name,
+                            text = LocalPrivacy.current.volume(info.path, info.name),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = info.path,
+                            text = LocalPrivacy.current.path(info.path),
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -194,7 +195,7 @@ fun CompactStorageCard(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = info.name,
+                        text = LocalPrivacy.current.volume(info.path, info.name),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold
                     )

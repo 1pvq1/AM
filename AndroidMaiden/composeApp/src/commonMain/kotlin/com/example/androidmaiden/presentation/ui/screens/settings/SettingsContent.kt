@@ -35,17 +35,18 @@ fun SettingsContent(
     onApiKeyChange: (String) -> Unit,
     localLlmAddress: String,
     onLocalLlmAddressChange: (String) -> Unit,
-    useMatureMarkdown: Boolean,
-    onMatureMarkdownToggle: (Boolean) -> Unit,
     networkUiState: AdvancedLlmSettingsUiState,
     onOnlineCheckUrlChange: (String) -> Unit,
     checkOnlineConnection: () -> Unit,
     checkLocalLlmConnection: () -> Unit,
     onNavigateToAdvancedLlmSettings: () -> Unit,
     onNavigateToControlAppearance: () -> Unit = {},
+    checkProvider: (String) -> Unit = {},
+    chooseModel: (String, String) -> Unit = { _, _ -> },
     checkPreset: (NetworkProbe?) -> Unit = {},
     summary: @Composable (SettingsSection) -> String = { "" },
     chatDisplayContent: @Composable () -> Unit = { ChatPersonalizationSettingsGroup() },
+    fileSettings: @Composable () -> Unit = { DownloadAgeSetting(180) {} },
     notificationContent: @Composable () -> Unit = { NotificationsSettingsGroup() },
     developerContent: @Composable () -> Unit = { ChatDeveloperSettingsGroup() }
 ) {
@@ -80,15 +81,15 @@ fun SettingsContent(
             }
             SettingsSection.LLM -> {
                 LlmSettingsContent(
+                    state = networkUiState, checkProvider = checkProvider, chooseModel = chooseModel,
                     apiKey = apiKey,
                     onApiKeyChange = onApiKeyChange,
                     localLlmAddress = localLlmAddress,
                     onLocalLlmAddressChange = onLocalLlmAddressChange,
                     onNavigateToAdvancedLlmSettings = onNavigateToAdvancedLlmSettings,
-                    useMatureMarkdown = useMatureMarkdown,
-                    onMatureMarkdownToggle = onMatureMarkdownToggle
                 )
             }
+            SettingsSection.FILES -> fileSettings()
             SettingsSection.NOTIFICATIONS -> {
                 notificationContent()
             }

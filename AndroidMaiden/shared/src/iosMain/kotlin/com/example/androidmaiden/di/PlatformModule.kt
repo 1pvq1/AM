@@ -24,10 +24,11 @@ val platformModule = module {
     single { createDataStore() }
     single {
         Room.databaseBuilder<AppDatabase>(name = "${documentsDirectory()}/app_database.db")
-            .addMigrations(AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_5_6, todoMigration6To7, todoMigration7To8, chatMigration8To9, fileWorkspaceMigration9To10, fileDiagnosticsMigration10To11, fileOrganizationMigration11To12, com.example.androidmaiden.data.local.chatMigration12To13, com.example.androidmaiden.data.local.chatMigration13To14)
+            .addMigrations(AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_5_6, todoMigration6To7, todoMigration7To8, chatMigration8To9, fileWorkspaceMigration9To10, fileDiagnosticsMigration10To11, fileOrganizationMigration11To12, com.example.androidmaiden.data.local.chatMigration12To13, com.example.androidmaiden.data.local.chatMigration13To14, com.example.androidmaiden.data.local.fileAppMigration14To15, com.example.androidmaiden.data.local.modelMigration15To16, com.example.androidmaiden.data.local.cleanMigration16To17, com.example.androidmaiden.data.local.cleanMigration17To18)
             .setDriver(BundledSQLiteDriver())
             .build()
     }
+    single { com.example.androidmaiden.data.repository.AppFilesRepository(get<AppDatabase>().fileMetadataDao()) }
     single { get<AppDatabase>().chatDao() }
     single { get<AppDatabase>().todoDao() }
 }

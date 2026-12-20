@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.organize.components
 
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -36,6 +37,7 @@ fun CreateTagDialog(
     onDismiss: () -> Unit,
     onConfirm: (String, String) -> Unit
 ) {
+    if (LocalPrivacy.current.active) return
     var name by remember { mutableStateOf(tag?.name ?: "") }
     var color by remember { mutableStateOf(tag?.colorHex ?: ColorUtils.tagPalette.first()) }
     val isEdit = tag != null

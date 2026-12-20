@@ -1,6 +1,9 @@
 @file:OptIn(kotlin.time.ExperimentalTime::class)
 package com.example.androidmaiden.data.repository
 
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import com.example.androidmaiden.domain.model.DisplayOption
+import kotlin.io.path.createTempDirectory
 import androidx.room.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.example.androidmaiden.core.experimental.time.SystemTimeProvider
@@ -13,6 +16,78 @@ import kotlinx.coroutines.flow.first
 import kotlin.test.*
 
 class FileWorkspaceTest {
+    @Test
+    fun classifyIndexReachesUnloadedGroupsAndRestoresFilteredPositions() = fixture { dao, _, _, _ ->
+        val rows = List(3000) { i ->
+            val name = (if (i < 2900) "a" else "Z") + i.toString().padStart(4, '0') + ".txt"
+            FileMetadata("/data/$name", name, false, 1700000000000L + i, i.toLong(), "/data")
+        }
+        dao.upsertFiles(rows)
+        val q = ClassifyQuery("Documents", "/data")
+        assertEquals(listOf(FileBucket("A", 2900), FileBucket("Z", 100)), dao.classifyGroups(q.groups()).first())
+        assertEquals(2900, dao.classifyPosition(q.position(rows[2900].path)))
+        assertEquals(rows.slice(2899..2901), dao.classifyWindow(q.window(2899, 3)).first())
+        assertEquals(rows.last(), dao.classifyWindow(q.copy(descending = true).window(0, 1)).first().single())
+        dao.insertTag(Tag(91, "test", "#ffffff"))
+        dao.insertFileTagXRef(FileTagXRef(rows.last().path, 91))
+        val tagged = q.copy(tag = 91)
+        assertEquals(listOf(FileBucket("Z", 1)), dao.classifyGroups(tagged.groups()).first())
+        assertNull(dao.classifyPosition(tagged.position(rows.first().path)))
+        assertEquals(0, dao.classifyPosition(tagged.position(rows.last().path)))
+        assertEquals(emptyList(), dao.classifyGroups(q.copy(large = true).groups()).first())
+        assertEquals(1, dao.classifyGroups(q.copy(recentSince = rows[2998].lastModified).groups()).first().single().total)
+    }
+
+    @Test
+    fun classifyBoundariesAndTieBreakers() = fixture { dao, _, _, _ ->
+        val sizes = listOf(1L, 104857600L, 524288000L, 1073741824L)
+        dao.upsertFiles(sizes.mapIndexed { i, size ->
+            FileMetadata("/$i.txt", "$i.txt", false, if (i < 2) 1700000000000L else 1600000000000L, size, "/")
+        })
+        val q = ClassifyQuery("Documents")
+        val large = ClassifyQuery("LargeFiles", fileType = "Documents")
+        assertEquals(3, dao.classifyWindow(large.window(0, 100)).first().size)
+        assertTrue(dao.classifyGroups(large.copy(fileType = "Images").groups()).first().isEmpty())
+        assertEquals(listOf("3", "2", "1", "0"), dao.classifyGroups(q.copy(order = FileOrder.SIZE, descending = true).groups()).first().map { it.label })
+        assertEquals(listOf(2, 2), dao.classifyGroups(q.copy(order = FileOrder.DATE).groups()).first().map { it.total })
+        dao.upsertFiles(listOf(FileMetadata("/中文.txt", "中文.txt", false, 1, 2, "/")))
+        assertEquals(listOf(FileBucket("#", 5)), dao.classifyGroups(q.groups()).first())
+        assertEquals("/0.txt", dao.classifyWindow(q.copy(order = FileOrder.DATE, descending = true).window(0, 1)).first().single().path)
+    }
+
+    @Test
+    fun protectionBlocksStaleTransferAndTagCommandsButAllowsStaging() = fixture { dao, storage, indexer, _ ->
+        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        val directory = createTempDirectory("protected-workspace").toFile()
+        try {
+            val settings = SettingsRepository(PreferenceDataStoreFactory.create(scope = scope) {
+                directory.resolve("settings.preferences_pb")
+            })
+            val workspace = FileWorkspaceRepository(dao, storage, SystemTimeProvider(), scope,
+                FileStorageCoordinator(), indexer, settings)
+            idle(workspace)
+            val path = "/internal/private.jpg"
+            storage.put(path)
+            workspace.stage(path)
+            val review = workspace.review("/sd")
+            settings.saveDisplayOption(DisplayOption.PROTECT, true)
+            workspace.transfer(FileOperationKind.Move, review, emptyMap())
+            idle(workspace)
+            dao.insertTag(Tag(1, "personal", "#ffffff"))
+            workspace.changeTags(setOf(1L), emptySet())
+            idle(workspace)
+            assertTrue(dao.tagIds(path).isEmpty())
+            assertNotNull(storage.files[path])
+            assertNull(storage.files["/sd/private.jpg"])
+            storage.put("/internal/second.jpg")
+            workspace.stage("/internal/second.jpg")
+            assertEquals(2, dao.stagedFiles().size)
+        } finally {
+            scope.coroutineContext.job.cancelAndJoin()
+            directory.deleteRecursively()
+        }
+    }
+
     @Test
     fun discoversNewDirectoriesAndPreservesOnlyUnverifiedOrTaggedRowsAsAppropriate() = fixture { dao, storage, indexer, _ ->
         storage.put("/internal/new", directory = true)
@@ -410,8 +485,28 @@ class FileWorkspaceTest {
             override suspend fun archivePackage(path: String) = "org.sample.app"
             override fun describe(packageName: String) = AppDescriptor("Sample", "Audio")
         }
-        val branch = AppFilesRepository(dao, attribution).observe(root).first().branches.single()
-        assertEquals(setOf(media, download, apk), branch.files.map { it.path }.toSet())
+        val repository = AppFilesRepository(dao, attribution)
+        val branch = repository.refresh(root).branches.single()
+        val reopened = AppFilesRepository(dao)
+        val cached = assertNotNull(reopened.cached(root))
+        assertEquals(3, cached.branches.single().count)
+        assertEquals(150L, cached.branches.single().bytes)
+        assertTrue(cached.scannedAt > 0)
+        assertNull(reopened.cached("/storage/other"))
+        assertTrue(branch.files.isEmpty())
+        val members = reopened.members(root, branch.packageName).first()
+        assertEquals("Sample", dao.appSources(listOf(media)).single().displayName)
+        val failure = object : AppAttribution by attribution {
+            override suspend fun mediaOwners(volume: String?): Map<String, String> = error("denied")
+        }
+        assertTrue(AppFilesRepository(dao, failure).refresh(root).partial)
+        assertEquals(cached, reopened.cached(root))
+        dao.deleteByPath(download)
+        assertEquals(2, reopened.members(root, branch.packageName).first().size)
+        assertEquals(2, repository.refresh(root).branches.single().count)
+        assertEquals("org.example.music", packageFromFolder("/storage/abcd/Android/data/org.example.music/a.bin"))
+        assertNull(packageFromFolder("/Download/org.example.music/a.bin"))
+        assertEquals(setOf(media, download, apk), members.map { it.path }.toSet())
         assertEquals(150L, branch.bytes)
         assertEquals("Audio", branch.app.category)
     }

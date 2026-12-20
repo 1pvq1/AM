@@ -27,6 +27,7 @@ class NetworkLlmSettingsViewModel(
     private val _uiState = MutableStateFlow(AdvancedLlmSettingsUiState())
     val uiState = _uiState.asStateFlow()
 
+    private val cloudJobs = mutableMapOf<String, Job>()
     private val checks = mutableMapOf<NetworkProbe, Job>()
     private var refresh: Job? = null
     private val json = Json { ignoreUnknownKeys = true }
@@ -39,12 +40,49 @@ class NetworkLlmSettingsViewModel(
             checks.remove(NetworkProbe.LOCAL)?.cancel()
             refresh?.cancel()
             _uiState.update { it.copy(localLlmAddress = address, localApiKey = key,
-                localLlmStatus = "", modelRefreshFailed = false, probes = it.probes - NetworkProbe.LOCAL) }
+                localLlmStatus = "", discoveredModels = emptyList(), modelRefreshFailed = false, probes = it.probes - NetworkProbe.LOCAL) }
         }.launchIn(viewModelScope)
-        settingsRepository.geminiApiKey.onEach { v -> _uiState.update { it.copy(geminiApiKey = v) } }.launchIn(viewModelScope)
-        settingsRepository.openaiApiKey.onEach { v -> _uiState.update { it.copy(openaiApiKey = v) } }.launchIn(viewModelScope)
-        settingsRepository.customProviderUrl.onEach { v -> _uiState.update { it.copy(customProviderUrl = v) } }.launchIn(viewModelScope)
-        settingsRepository.customProviderApiKey.onEach { v -> _uiState.update { it.copy(customProviderApiKey = v) } }.launchIn(viewModelScope)
+        settingsRepository.selectedProviderId.onEach { id -> _uiState.update { it.copy(provider = id) } }.launchIn(viewModelScope)
+        settingsRepository.selectedModel.onEach { name -> _uiState.update { it.copy(selected = name) } }.launchIn(viewModelScope)
+        settingsRepository.providerDefaults.onEach { values -> _uiState.update { it.copy(defaults = values) } }.launchIn(viewModelScope)
+        fun bind(id: String, values: Flow<String>, change: AdvancedLlmSettingsUiState.(String) -> AdvancedLlmSettingsUiState) {
+            values.distinctUntilChanged().onEach { value ->
+                cloudJobs.remove(id)?.cancel()
+                _uiState.update { it.change(value).copy(checks = it.checks - id, options = it.options - id) }
+            }.launchIn(viewModelScope)
+        }
+        bind("gemini", settingsRepository.geminiApiKey) { copy(geminiApiKey = it) }
+        bind("openai", settingsRepository.openaiApiKey) { copy(openaiApiKey = it) }
+        bind("custom", settingsRepository.customProviderUrl) { copy(customProviderUrl = it) }
+        bind("custom", settingsRepository.customProviderApiKey) { copy(customProviderApiKey = it) }
+    }
+
+    fun chooseModel(id: String, model: String) {
+        viewModelScope.launch { settingsRepository.saveProviderDefault(id, model) }
+    }
+
+    fun checkProvider(id: String) {
+        if (id == "local") return checkLocalLlmConnection()
+        val snapshot = uiState.value
+        if (cloudJobs[id]?.isActive == true) return
+        _uiState.update { it.copy(checks = it.checks + (id to ProbeState.Checking)) }
+        cloudJobs[id] = viewModelScope.launch {
+            val start = TimeSource.Monotonic.markNow()
+            val result = try {
+                withTimeoutOrNull(10000L) {
+                    diagnostics.checkModels(id, snapshot.customProviderUrl, snapshot.keyFor(id))
+                } ?: ConnectionCheckResult.Failure(FailureKind.TIMEOUT, null)
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { ConnectionCheckResult.Failure(FailureKind.OTHER, null) }
+            ensureActive()
+            val ms = start.elapsedNow().inWholeMilliseconds
+            val status = when (result) {
+                is ConnectionCheckResult.Response -> ProbeState.Http(result.status.substringBefore(' ').toIntOrNull() ?: 0, ms)
+                is ConnectionCheckResult.Failure -> ProbeState.Failed(result.kind, ms)
+            }
+            val models = (result as? ConnectionCheckResult.Response)?.models.orEmpty()
+            _uiState.update { it.copy(checks = it.checks + (id to status), options = it.options + (id to models)) }
+        }
     }
 
     fun onLocalLlmAddressChange(address: String) {
@@ -101,9 +139,21 @@ class NetworkLlmSettingsViewModel(
             if (local) {
                 val success = state is ProbeState.Http && state.success
                 _uiState.update { it.copy(localLlmStatus = (result as? ConnectionCheckResult.Response)?.status.orEmpty()) }
-                if (success) fetchAvailableModels()
+                if (success) {
+                    val ids = (result as? ConnectionCheckResult.Response)?.models
+                    if (ids == null) fetchAvailableModels() else publishLanModels(ids)
+                }
             }
         }
+    }
+
+    private suspend fun publishLanModels(ids: List<String>) {
+        val existing = settingsRepository.modelConfigsJson.first()?.let { raw ->
+            runCatching { json.decodeFromString<List<ModelConfig>>(raw) }.getOrNull()
+        }.orEmpty().filter { it.providerId == "local" }
+        val known = existing.filter { it.id in ids }.sortedBy { it.order }
+        val added = ids.distinct().filter { id -> known.none { it.id == id } }
+        saveModelConfigs(known + added.mapIndexed { i, id -> ModelConfig(id, "local", order = known.size + i) })
     }
 
     fun fetchAvailableModels() {
@@ -111,15 +161,10 @@ class NetworkLlmSettingsViewModel(
         refresh = viewModelScope.launch {
             _uiState.update { it.copy(isFetchingModels = true, modelRefreshFailed = false) }
             try {
-                val providerId = settingsRepository.selectedProviderId.first()
-                val rawModels = llmService.getAvailableModels()
+                val rawModels = llmService.getLanModels()
                 ensureActive()
-                val current = uiState.value.discoveredModels
-                val updated = rawModels.mapIndexed { index, id ->
-                    current.find { it.id == id && it.providerId == providerId }
-                        ?: ModelConfig(id = id, providerId = providerId, order = index)
-                }
-                saveModelConfigs(updated)
+                if (rawModels.isEmpty()) _uiState.update { it.copy(modelRefreshFailed = true) }
+                else publishLanModels(rawModels)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -132,7 +177,7 @@ class NetworkLlmSettingsViewModel(
 
     fun toggleModelEnabled(modelId: String) {
         viewModelScope.launch {
-            val providerId = settingsRepository.selectedProviderId.first()
+            val providerId = "local"
             val updated = _uiState.value.discoveredModels.map {
                 if (it.id == modelId && it.providerId == providerId) it.copy(isEnabled = !it.isEnabled) else it
             }
@@ -154,7 +199,10 @@ class NetworkLlmSettingsViewModel(
     }
 
     private suspend fun saveModelConfigs(configs: List<ModelConfig>) {
-        val jsonString = json.encodeToString(configs)
+        val otherProviders = settingsRepository.modelConfigsJson.first()?.let { raw ->
+            runCatching { json.decodeFromString<List<ModelConfig>>(raw) }.getOrNull()
+        }.orEmpty().filterNot { it.providerId == "local" }
+        val jsonString = json.encodeToString(otherProviders + configs)
         settingsRepository.saveModelConfigsJson(jsonString)
         _uiState.update { it.copy(discoveredModels = configs) }
     }

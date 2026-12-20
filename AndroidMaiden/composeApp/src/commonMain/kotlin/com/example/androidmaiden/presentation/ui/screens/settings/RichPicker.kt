@@ -19,6 +19,8 @@ import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.presentation.ui.theme.core.AppSpacing
 
+internal val LocalPickerInteraction = staticCompositionLocalOf<() -> Unit> { {} }
+
 /** Keep the indicator and check outside the wrapping label. The whole row is one radio option. */
 @Composable
 internal fun <T> RichPicker(
@@ -33,6 +35,7 @@ internal fun <T> RichPicker(
     indicator: @Composable (T) -> Unit = {}
 ) {
     var expanded by remember(enabled) { mutableStateOf(false) }
+    val interact = LocalPickerInteraction.current
     val current = options.firstOrNull { it.first == selected }
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth()) {
@@ -40,7 +43,7 @@ internal fun <T> RichPicker(
             Modifier.fillMaxWidth().heightIn(min = 48.dp)
                 .clickable(enabled = enabled, onClickLabel = stringResource(
                     if (expanded) "settings_collapse" else "settings_expand"
-                )) { expanded = !expanded }
+                )) { interact(); expanded = !expanded }
                 .padding(horizontal = AppSpacing.large, vertical = AppSpacing.medium),
             horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium),
             verticalAlignment = Alignment.CenterVertically
@@ -64,6 +67,7 @@ internal fun <T> RichPicker(
                             Modifier.fillMaxWidth().heightIn(min = 48.dp)
                                 .selectable(active, role = Role.RadioButton) {
                                     expanded = false
+                                    interact()
                                     if (!active) onSelect(value)
                                 }
                                 .padding(horizontal = AppSpacing.medium, vertical = AppSpacing.small),

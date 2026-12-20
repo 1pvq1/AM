@@ -2,6 +2,32 @@
 
 package com.example.androidmaiden.presentation.ui.screens.fileSystem
 
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.organize.OrganizeToolbar
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.organize.StoragePicker
+import com.example.androidmaiden.presentation.ui.screens.settings.DownloadAgeSetting
+import androidx.compose.foundation.layout.Row
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.AppsHeader
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.allowMetadataCheck
+import com.example.androidmaiden.presentation.ui.features.fileSys.preview.AudioPreviewCard
+import com.example.androidmaiden.presentation.ui.screens.settings.appearance.DisplaySwitch
+import com.example.androidmaiden.presentation.ui.components.SkillsNavigationBar
+import com.example.androidmaiden.presentation.ui.components.skillLinks
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.AppFilePanel
+import com.example.androidmaiden.presentation.ui.components.LocalNavigation
+import com.example.androidmaiden.presentation.ui.components.NavigationViewModel
+import com.example.androidmaiden.domain.model.DeveloperDisplaySettings
+import com.example.androidmaiden.domain.model.FilePrivacySettings
+import com.example.androidmaiden.presentation.privacy.PrivacyProvider
+import com.example.androidmaiden.presentation.ui.screens.settings.appearance.ChatDeveloperSettingsGroup
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.cells.ImagesCell
+import com.example.androidmaiden.presentation.ui.features.fileSys.ViewMode
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.example.androidmaiden.presentation.ui.screens.interaction.components.AttachmentTray
+import com.example.androidmaiden.domain.service.PreparedAttachment
+import com.example.androidmaiden.data.local.AttachmentMember
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -53,6 +79,14 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalComposeUiApi::class)
 class FileManagementRenderingTest {
     @Test
+    fun onlyProtectedDeveloperSessionsCanResolveMaskedIconMetadata() {
+        assertEquals(false, allowMetadataCheck(false, false))
+        assertEquals(false, allowMetadataCheck(false, true))
+        assertEquals(false, allowMetadataCheck(true, false))
+        assertEquals(true, allowMetadataCheck(true, true))
+    }
+
+    @Test
     fun scalesByteValuesAtEveryDecimalBoundary() {
         assertEquals("B", fileSizeUnit(17).label)
         assertEquals("B", fileSizeUnit(999).label)
@@ -66,7 +100,40 @@ class FileManagementRenderingTest {
     fun rendersSharedFileSurfacesAtCompactAndWideWidths() {
         val report = Path.of("build", "reports", "file-management")
         Files.createDirectories(report)
+        val appTree = AppTree(listOf(
+            AppBranch("org.example.gallery", AppDescriptor("Example Gallery", "Photography"), listOf(
+                AppFile("/storage/emulated/0/Android/media/org.example.gallery/Long image name.jpg", 1345, "Android media folder"),
+                AppFile("/storage/emulated/0/Download/Export.jpg", 123456, "MediaStore contributor")
+            )),
+            AppBranch("org.sample.music", AppDescriptor("Music", "Audio"), listOf(
+                AppFile("/storage/emulated/0/Music/sample.wav", 32000, "MediaStore contributor")
+            ))
+        ), false)
         val screens: List<Pair<String, @Composable (Boolean) -> Unit>> = listOf(
+            "developer" to {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    ChatDeveloperSettingsGroup(DeveloperDisplaySettings(developer = true, privacy = FilePrivacySettings(true)))
+                }
+            },
+            "privacy-controls" to {
+                Column(Modifier.verticalScroll(rememberScrollState(Int.MAX_VALUE))) {
+                    ChatDeveloperSettingsGroup(DeveloperDisplaySettings(privacy = FilePrivacySettings(true)))
+                }
+            },
+            "protected" to {
+                PrivacyProvider(DeveloperDisplaySettings(privacy = FilePrivacySettings(true))) {
+                    Column {
+                        val folder = "/storage/emulated/0/Private"
+                        val file = FileItem("$folder/secret.jpg", "secret.jpg", false, 1, 42, folder)
+                        OrganizedFileRow(file, listOf(Tag(1, "personal", "#ffffff")), true,
+                            false, false, {}, {}, {})
+                        ImagesCell(file, ViewMode.GRID, Modifier.width(140.dp))
+                        AttachmentTray(listOf(PreparedAttachment(AttachmentMember(1, 1, "draft",
+                            "private.pdf", "application/pdf", 440, "fixture"), null, "private.pdf")),
+                            true, true, {}, {}, { _, _ -> }, {}, null, {})
+                    }
+                }
+            },
             "dashboard" to { wide ->
                 FilesContent(if (wide) 2 else 1,
                     listOf(FileFeature("Organize", "Browse indexed folders", Icons.Default.Folder, Screen.FileOrganize)),
@@ -98,18 +165,52 @@ class FileManagementRenderingTest {
             },
             "app-files" to {
                 CompositionLocalProvider(LocalStageFile provides {}) {
-                    AppFilesTree(AppTree(listOf(
-                        AppBranch("org.example.gallery", AppDescriptor("Example Gallery", "Photography"), listOf(
-                            AppFile("/storage/emulated/0/Android/media/org.example.gallery/Long image name.jpg", 1345, "Android media folder"),
-                            AppFile("/storage/emulated/0/Download/Export.jpg", 123456, "MediaStore contributor")
-                        )),
-                        AppBranch("org.sample.music", AppDescriptor("Music", "Audio"), listOf(
-                            AppFile("/storage/emulated/0/Music/sample.wav", 32000, "MediaStore contributor")
-                        ))
-                    ), false), "org.example.gallery")
+                    AppFilesTree(appTree, "org.example.gallery")
+                }
+            },
+            "apps-drawer" to {
+                val branch = appTree.branches.first()
+                CompositionLocalProvider(LocalStageFile provides {}, LocalNavigation provides androidx.compose.runtime.remember { NavigationViewModel() }) {
+                    AppFilePanel(branch.app.name, branch.files, false) {}
+                }
+            },
+            "app-controls" to {
+                PrivacyProvider(DeveloperDisplaySettings(developer = true)) {
+                    Column {
+                        AudioBar(AudioState("Example voice recording.wav", Playback.Playing, 32000, 78000), {}, {}, {})
+                        SkillsNavigationBar(Screen.Skills, {}, false, skillLinks.filter { it.category in setOf("Apps", "Audio") })
+                        SkillsNavigationBar(Screen.Home, {}, false, emptyList())
+                    }
+                }
+            },
+            "apps-grid" to {
+                Column {
+                    AppsHeader(true, false, {}, {}, {})
+                    AppFilesTree(appTree, grid = true)
+                }
+            },
+            "audio-preview" to {
+                AudioPreviewCard(AudioState("Example voice recording.wav", Playback.Playing, 32000, 78000), {}, {}, {})
+            },
+            "mini-player-setting" to { Column { DisplaySwitch("settings_mini_player", false) {} } },
+            "apps-protected" to {
+                PrivacyProvider(DeveloperDisplaySettings(privacy = FilePrivacySettings(true))) {
+                    AppFilesTree(appTree, grid = true)
                 }
             },
             "clean" to { FileCleanPreview() },
+            "clean-detail" to { com.example.androidmaiden.presentation.ui.screens.fileSystem.clean.CleanSample(true) },
+            "organize-controls" to {
+                val volumes = listOf(StorageLocationInfo("Internal storage", "/primary"),
+                    StorageLocationInfo("External SD card", "/sd", true))
+                Column {
+                    StoragePicker(volumes, volumes.first(), false, true, {}, {})
+                    OrganizeToolbar("/storage/emulated/0", true, null, {}, false, {}, false, {}, false, {}, "Internal storage")
+                    OrganizeToolbar("/primary/Long example folder", true, {}, {}, false, {}, false, {}, false, {})
+                    OrganizeToolbar("/primary/Download", false, null, {}, true, {}, true, {}, false, {})
+                    DownloadAgeSetting(180) {}
+                }
+            },
             "rules" to {
                 OrganizationRuleRow(FileOrganizationRule("rule", "Archive large work files",
                     "/storage/emulated/0/Example Folder/Long source path", "Documents", 10_000_000, 30, 1),
@@ -132,6 +233,7 @@ class FileManagementRenderingTest {
             "immersive-display" to { ImmersiveDisplaySetting(ImmersiveDisplay(true) {}) }
         )
         for ((width, scale, direction) in listOf(
+            Triple(320, 1f, LayoutDirection.Ltr),
             Triple(360, 1f, LayoutDirection.Ltr),
             Triple(360, 1.3f, LayoutDirection.Rtl),
             Triple(900, 1f, LayoutDirection.Ltr)

@@ -6,7 +6,8 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import com.example.androidmaiden.presentation.ui.theme.core.AppSpacing
+import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.domain.model.*
 import org.jetbrains.compose.ui.tooling.preview.*
 
@@ -21,26 +22,24 @@ internal fun PromptPresetLibrary(
 ) {
     var draft by remember { mutableStateOf<PresetDraft?>(null) }
     var pendingDelete by remember { mutableStateOf<PromptPreset?>(null) }
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Prompt presets", style = MaterialTheme.typography.titleMedium)
-            presets.forEach { preset ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
-                        Text(preset.name, style = MaterialTheme.typography.bodyLarge)
-                        Text(preset.type.label(), style = MaterialTheme.typography.bodySmall)
-                    }
-                    IconButton(onClick = {
-                        draft = PresetDraft(preset.id, preset.name, preset.text, preset.type)
-                    }) { Icon(Icons.Default.Edit, "Edit ${preset.name}") }
-                    IconButton(onClick = { pendingDelete = preset }) {
-                        Icon(Icons.Default.Delete, "Delete ${preset.name}")
-                    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
+        Text(stringResource("llm_prompt_presets"), style = MaterialTheme.typography.titleMedium)
+        presets.forEach { preset ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
+                Column(Modifier.weight(1f).padding(vertical = AppSpacing.medium / 2)) {
+                    Text(preset.name, style = MaterialTheme.typography.bodyLarge)
+                    Text(preset.type.label(), style = MaterialTheme.typography.bodySmall)
+                }
+                IconButton(onClick = {
+                    draft = PresetDraft(preset.id, preset.name, preset.text, preset.type)
+                }) { Icon(Icons.Default.Edit, "Edit ${preset.name}") }
+                IconButton(onClick = { pendingDelete = preset }) {
+                    Icon(Icons.Default.Delete, "Delete ${preset.name}")
                 }
             }
-            OutlinedButton(onClick = { draft = PresetDraft(null, "", "", PromptPresetType.COMPOSER) }) {
-                Text("Add preset")
-            }
+        }
+        OutlinedButton(onClick = { draft = PresetDraft(null, "", "", PromptPresetType.COMPOSER) }) {
+            Text("Add preset")
         }
     }
     draft?.let { current ->
@@ -74,8 +73,8 @@ private fun PresetEditor(
         onDismissRequest = onDismiss,
         title = { Text(if (draft.id == null) "Add prompt preset" else "Edit prompt preset") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
                     PromptPresetType.entries.forEach { type ->
                         FilterChip(
                             selected = draft.type == type, onClick = { onChange(draft.copy(type = type)) },

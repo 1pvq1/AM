@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.cells
 
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.formatWorkspaceSize
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -13,10 +14,8 @@ import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
 import com.example.androidmaiden.core.util.*
 import com.example.androidmaiden.domain.model.ApkSubcategory
 import com.example.androidmaiden.domain.model.FileItem
@@ -59,25 +58,15 @@ fun APKCell(
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                     modifier = Modifier.size(46.dp)
                 ) {
-                    AsyncImage(
-                        model = file.path,
-                        contentDescription = file.name,
-                        placeholder = defaultPainter,
-                        error = defaultPainter,
-                        fallback = defaultPainter,
-                        modifier = Modifier
+                    FileThumbnail(file, defaultPainter, Modifier
                             .fillMaxSize()
-                            .clip(MaterialTheme.shapes.medium),
-                        contentScale = ContentScale.Fit
-                    )
+                            .clip(MaterialTheme.shapes.medium), ContentScale.Fit)
                 }
 
                 Text(
-                    text = file.name,
+                    text = LocalPrivacy.current.name(file.path, file.name, file.isDirectory),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -87,8 +76,6 @@ fun APKCell(
                     text = "$badgeText • ${formatWorkspaceSize(file.size)}",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                     color = MaterialTheme.colorScheme.outline,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -98,17 +85,13 @@ fun APKCell(
         ListItem(
             headlineContent = {
                 Text(
-                    text = file.name,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    text = LocalPrivacy.current.name(file.path, file.name, file.isDirectory),
                     fontWeight = FontWeight.Medium
                 )
             },
             supportingContent = {
                 Text(
                     text = "${subcategory.displayName} • ${formatWorkspaceSize(file.size)} • ${formatDateTime(file.lastModified)}",
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
                 )
             },
             leadingContent = {
@@ -117,17 +100,9 @@ fun APKCell(
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                     modifier = Modifier.size(42.dp)
                 ) {
-                    AsyncImage(
-                        model = file.path,
-                        contentDescription = file.name,
-                        placeholder = defaultPainter,
-                        error = defaultPainter,
-                        fallback = defaultPainter,
-                        modifier = Modifier
+                    FileThumbnail(file, defaultPainter, Modifier
                             .fillMaxSize()
-                            .clip(MaterialTheme.shapes.small),
-                        contentScale = ContentScale.Fit
-                    )
+                            .clip(MaterialTheme.shapes.small), ContentScale.Fit)
                 }
             },
             modifier = modifier

@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.analyze
 
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -52,7 +53,7 @@ internal fun AnalysisFolderSheet(
             item {
                 Text("Folder summary", style = MaterialTheme.typography.titleLarge)
                 if (onSuggestions != null) TextButton(onClick = onSuggestions) { Text("Suggestions") }
-                Text(path, style = MaterialTheme.typography.bodyMedium)
+                Text(LocalPrivacy.current.path(path), style = MaterialTheme.typography.bodyMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (choice in FolderQuery.entries) {
                         FilterChip(selected = choice == query, onClick = { query = if (query == choice) null else choice },
@@ -64,7 +65,7 @@ internal fun AnalysisFolderSheet(
                     }
                 }
             }
-            if (error != null) item { Text(requireNotNull(error), color = MaterialTheme.colorScheme.error) }
+            if (error != null) item { Text(LocalPrivacy.current.detail(requireNotNull(error)), color = MaterialTheme.colorScheme.error) }
             else if (query != null) {
                 val current = results
                 when {
@@ -72,11 +73,11 @@ internal fun AnalysisFolderSheet(
                     current.isEmpty() -> item { Text("No matching indexed files") }
                     else -> items(current, key = { it.entry.path }) { result ->
                         ListItem(
-                            headlineContent = { Text(result.entry.name) },
+                            headlineContent = { Text(LocalPrivacy.current.name(result.entry.path, result.entry.name)) },
                             supportingContent = {
                                 Column {
                                     Text(formatWorkspaceSize(result.entry.size), style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"))
-                                    result.keeper?.let { Text("Keep ${it.substringAfterLast('/')}") }
+                                    result.keeper?.let { Text("Keep ${LocalPrivacy.current.name(it)}") }
                                 }
                             },
                             trailingContent = {
@@ -97,7 +98,7 @@ internal fun AnalysisFolderSheet(
                     items(value.largest, key = { it.entry.path }) { largest ->
                         val entry = largest.entry
                         ListItem(
-                            headlineContent = { Text(entry.name) },
+                            headlineContent = { Text(LocalPrivacy.current.name(entry.path, entry.name, entry.isDirectory)) },
                             supportingContent = { Text(formatWorkspaceSize(largest.bytes),
                                 style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")) },
                             trailingContent = {
@@ -142,7 +143,7 @@ internal fun FolderSummaryOverview(value: FolderDiagnosticSummary) {
             }
             value.latestModified?.let { Text("Latest indexed modification ${formatDateTime(it)}", style = numbers) }
             value.app?.let {
-                Text("${it.label ?: it.packageName} · ${it.source}")
+                Text("${LocalPrivacy.current.app(it.packageName, it.label ?: it.packageName)} · ${it.source}")
             }
             for ((type, bytes) in value.typeBytes) {
                 val percent = if (value.bytes == 0L) 0.0 else bytes.toDouble() * 100 / value.bytes

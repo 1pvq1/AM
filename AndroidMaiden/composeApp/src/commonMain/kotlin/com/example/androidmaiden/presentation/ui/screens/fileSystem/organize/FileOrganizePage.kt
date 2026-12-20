@@ -1,10 +1,18 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.organize
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import kotlinx.coroutines.CancellationException
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.example.androidmaiden.data.repository.SuggestionScope
+import com.example.androidmaiden.presentation.ui.theme.core.AppSpacing
+import com.example.androidmaiden.domain.service.FileAccess
 import com.example.androidmaiden.domain.service.DirectoryIssue
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -64,12 +72,13 @@ fun FileOrganizePage(onBack: () -> Unit) {
     val stagedPaths = remember(staged) { staged.mapTo(hashSetOf()) { it.path } }
     val folder = settings?.get("organize_folder") ?: repository.getScannedPath()
     val filter = remember(settings?.get("organize_query")) { TagQuery.decode(settings?.get("organize_query")) }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var allStorage by rememberSaveable { mutableStateOf(false) }
     var search by rememberSaveable { mutableStateOf("") }
     val settledSearch by remember { snapshotFlow { search.trim() }.debounce(240) }.collectAsState(initial = "")
     var selecting by rememberSaveable { mutableStateOf(false) }
     var showFilters by rememberSaveable { mutableStateOf(false) }
-    var showPath by rememberSaveable { mutableStateOf(false) }
-    var showVolumes by remember { mutableStateOf(false) }
+    var showPath by remember { mutableStateOf<String?>(null) }
     var overflow by remember { mutableStateOf(false) }
     var expandedTags by remember { mutableStateOf<List<Tag>?>(null) }
     var showTags by rememberSaveable { mutableStateOf(false) }
@@ -78,99 +87,150 @@ fun FileOrganizePage(onBack: () -> Unit) {
     var confirmDelete by remember { mutableStateOf<Tag?>(null) }
     var readOnly by remember(folder) { mutableStateOf(false) }
     var volumes by remember { mutableStateOf<List<StorageLocationInfo>>(emptyList()) }
-    val global = filter.active || settledSearch.length >= 2
+    val directory by key(folder) { repository.observeDirectoryStatus(folder).collectAsState(initial = null) }
+    val scans by workspace.volumes.collectAsState(initial = emptyList())
+    val volume = volumes.firstOrNull { folder == it.path || folder.startsWith(it.path + "/") }
+    val root = volume?.path ?: directory?.volume ?: scans.map { it.path }
+        .filter { folder == it || folder.startsWith("$it/") }.maxByOrNull { it.length } ?: folder
+    val query = if (searching && search.trim().length >= 2) settledSearch else ""
+    val global = filter.active || query.length >= 2
+    val everywhere = allStorage && global
+    LaunchedEffect(searching, filter.active) { if (!searching && !filter.active) allStorage = false }
+    val scopeRoot = if (global && !everywhere) root else null
     val pageSize = 100
-    var limit by key(folder, global, settledSearch, filter) { rememberSaveable { mutableIntStateOf(pageSize) } }
-    val indexed by key(folder, global, settledSearch, filter) {
-        remember(limit) {
-            repository.organizePage(folder.takeUnless { global }, settledSearch.takeIf { global }.orEmpty(),
-                filter.includes, filter.excludes, filter.untagged, limit + 1)
+    val queryKey = listOf(folder, global, query, filter, scopeRoot)
+    var limit by rememberSaveable(queryKey) { mutableIntStateOf(pageSize) }
+    val indexed by key(queryKey, limit) {
+        remember {
+            repository.organizePage(folder.takeUnless { global }, query, filter.includes, filter.excludes,
+                filter.untagged, limit + 1, scopeRoot)
         }.collectAsState(initial = emptyList())
     }
-    val directory by key(folder) { repository.observeDirectoryStatus(folder).collectAsState(initial = null) }
-    val listState = key(folder, global, settledSearch, filter) { rememberLazyListState() }
-    val volume = volumes.firstOrNull { folder == it.path || folder.startsWith(it.path + "/") }
+    val listState = key(queryKey) { rememberLazyListState() }
+    var readAccess by remember(folder) { mutableStateOf<FileAccess?>(null) }
+    var refreshing by remember { mutableStateOf(false) }
+    fun closeSearch() {
+        searching = false
+        search = ""
+        if (!filter.active) allStorage = false
+    }
+    FileBackHandler(searching) { closeSearch() }
 
     suspend fun updateStorage() {
-        volumes = workspace.volumesNow()
-        readOnly = workspace.capability(folder).issue == DirectoryIssue.ReadOnlyMount
+        try {
+            volumes = workspace.volumesNow()
+            val capability = workspace.capability(folder)
+            readOnly = capability.issue == DirectoryIssue.ReadOnlyMount
+            readAccess = capability.read
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            readAccess = FileAccess.Error
+        }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { scope.launch { updateStorage() } }
     LaunchedEffect(folder, settings != null) {
         if (settings != null) {
             updateStorage()
-            workspace.refreshDirectory(folder, force = false)
+            if (readAccess == FileAccess.Ready) try {
+                workspace.refreshDirectory(folder, force = false)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                readAccess = FileAccess.Error
+            }
         }
     }
     fun openFolder(path: String) { scope.launch { workspace.saveSetting("organize_folder", path) } }
 
     Scaffold(topBar = {
         TopAppBar(
-            title = { Text(stringResource("organize")) },
-            navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+            title = {
+                if (searching) FileSearchField(search, stringResource("fm_search_files")) { search = it }
+                else Text(stringResource("organize"))
+            },
+            navigationIcon = {
+                IconButton({ if (searching) closeSearch() else onBack() }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, if (searching) "Close search" else "Back")
+                }
+            },
             actions = {
-                Box {
-                    IconButton(onClick = { overflow = true }) { Icon(Icons.Default.MoreVert, "Organize actions") }
-                    DropdownMenu(overflow, onDismissRequest = { overflow = false }) {
-                        openRules?.let { open ->
-                            DropdownMenuItem(text = { Text("Rules") }, onClick = {
-                                overflow = false
-                                open(SuggestionScope(folder), true)
-                            })
+                StoragePicker(volumes, volume, allStorage, searching || filter.active, onAll = { allStorage = true }) {
+                    allStorage = false
+                    if (it.path != volume?.path) openFolder(it.path)
+                }
+                if (!searching) {
+                    IconButton({ searching = true }) { Icon(Icons.Default.Search, "Search indexed files") }
+                    Box {
+                        IconButton(onClick = { overflow = true }) { Icon(Icons.Default.MoreVert, "Organize actions") }
+                        DropdownMenu(overflow, onDismissRequest = { overflow = false }) {
+                            openRules?.let { open ->
+                                DropdownMenuItem(text = { Text("Rules") }, onClick = {
+                                    overflow = false
+                                    open(SuggestionScope(folder), true)
+                                })
+                            }
+                            DropdownMenuItem(enabled = !LocalPrivacy.current.active, text = { Text("Manage tags") }, onClick = { overflow = false; showTags = true })
                         }
-                        DropdownMenuItem(text = { Text("Manage tags") }, onClick = { overflow = false; showTags = true })
                     }
                 }
             }
         )
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            FileContentStatus(fileContentState(directory?.state, indexed.size, settings == null, directory?.verifiedEntries),
-                directory?.state, directory?.lastSuccessfulAt,
-                onRefresh = { scope.launch { updateStorage(); workspace.refreshDirectory(folder) } }, requestAccess = access, attemptAt = directory?.lastAttemptAt,
-                scope = folder, reason = directory?.reason)
+            val scan = scans.find { it.path == root }
+            val status = when {
+                readAccess == FileAccess.Error -> "Error"
+                !everywhere && readAccess != null && readAccess != FileAccess.Ready -> readAccess?.name
+                everywhere -> if (scans.any { it.state != "Ready" }) "Partial" else "Cached"
+                global -> scan?.state ?: "Cached"
+                else -> directory?.state
+            }
+            FileContentStatus(
+                if (refreshing) FileContentState.Scanning else if (status == "Cached") FileContentState.Cached
+                else fileContentState(status, indexed.size, settings == null, if (global) null else directory?.verifiedEntries),
+                status, when {
+                    everywhere -> null
+                    global -> scan?.lastSuccessfulAt
+                    else -> directory?.lastSuccessfulAt
+                },
+                onRefresh = {
+                    scope.launch {
+                        refreshing = true
+                        try {
+                            updateStorage()
+                            when {
+                                everywhere -> workspace.refreshVolumes()
+                                global && readAccess == FileAccess.Ready -> workspace.refreshSubtree(root)
+                                readAccess == FileAccess.Ready -> workspace.refreshDirectory(folder)
+                            }
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            readAccess = FileAccess.Error
+                        } finally {
+                            refreshing = false
+                        }
+                    }
+                }, requestAccess = access,
+                attemptAt = if (everywhere) null else if (global) scan?.finishedAt else directory?.lastAttemptAt,
+                scope = if (everywhere) null else scopeRoot ?: folder, reason = if (global) null else directory?.reason)
             LazyColumn(Modifier.fillMaxSize(), state = listState,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
+                contentPadding = PaddingValues(horizontal = AppSpacing.medium, vertical = 6.dp)) {
                 item {
-                    Box {
-                        OutlinedButton(onClick = { showVolumes = true }, enabled = volumes.isNotEmpty()) {
-                            Icon(Icons.Default.Storage, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(volume?.name ?: "Storage volumes", Modifier.weight(1f, fill = false))
-                            Icon(Icons.Default.ArrowDropDown, null)
-                        }
-                        DropdownMenu(showVolumes, onDismissRequest = { showVolumes = false }) {
-                            for (location in volumes) {
-                                DropdownMenuItem(text = { Text(location.name) }, onClick = {
-                                    showVolumes = false
-                                    openFolder(location.path)
-                                })
-                            }
-                        }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (volume != null && folder != volume.path) {
-                            IconButton(onClick = { openFolder(folder.substringBeforeLast('/')) }) {
-                                Icon(Icons.Default.ArrowUpward, "Parent folder")
-                            }
-                        }
-                        TextButton(onClick = { showPath = true }, Modifier.weight(1f, fill = false)) {
-                            Icon(Icons.Default.FolderOpen, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(folder.substringAfterLast('/').ifBlank { folder })
-                        }
-                    }
-                    OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(),
-                        label = { Text("Search indexed files") }, singleLine = true,
-                        leadingIcon = { Icon(Icons.Default.Search, null) })
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = filter.active, onClick = { showFilters = true },
-                            label = { Text("Tag filters") })
-                        FilterChip(selected = selecting, onClick = { selecting = !selecting },
-                            label = { Text(if (selecting) "Done selecting" else "Select") })
-                    }
+                    OrganizeToolbar(
+                        folder = folder, showFolder = !global && !searching,
+                        rootLabel = volume?.takeIf { it.path == folder }?.let {
+                            LocalPrivacy.current.volume(it.path, it.name)
+                        },
+                        parent = if (folder != root) ({ openFolder(folder.substringBeforeLast('/')) }) else null,
+                        showPath = { showPath = folder },
+                        allStorage = allStorage, toggleScope = { allStorage = !allStorage },
+                        filtered = filter.active, showFilters = { showFilters = true },
+                        selecting = selecting, toggleSelect = { selecting = !selecting }
+                    )
                     if (readOnly) Text("Read-only storage", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (global) Text("Matching indexed files", Modifier.padding(vertical = 8.dp))
+                    if (global && indexed.isEmpty() && readAccess == FileAccess.Ready && !refreshing) Text("No matching indexed files", style = MaterialTheme.typography.bodySmall)
                 }
                 items(indexed.take(limit), key = { it.file.path }) { row ->
                     val file = row.file
@@ -184,7 +244,12 @@ fun FileOrganizePage(onBack: () -> Unit) {
                         showPath = global,
                         selecting = selecting,
                         staged = already,
-                        onOpen = { openFolder(file.path) },
+                        onOpen = {
+                            if (file.isDirectory) {
+                                closeSearch()
+                                openFolder(file.path)
+                            } else showPath = file.parentPath
+                        },
                         onStage = toggleStage,
                         onTags = { expandedTags = row.tags }
                     )
@@ -197,14 +262,17 @@ fun FileOrganizePage(onBack: () -> Unit) {
         }
     }
 
-    if (showPath) {
-        AlertDialog(onDismissRequest = { showPath = false }, title = { Text("Folder path") },
-            text = { SelectionContainer { Text(folder) } },
-            confirmButton = { TextButton(onClick = { showPath = false }) { Text("Done") } })
+    showPath?.let { path ->
+        AlertDialog(onDismissRequest = { showPath = null }, title = { Text("Folder path") },
+            text = {
+                if (LocalPrivacy.current.active) Text(LocalPrivacy.current.path(path))
+                else SelectionContainer { Text(path) }
+            },
+            confirmButton = { TextButton(onClick = { showPath = null }) { Text("Done") } })
     }
     expandedTags?.let { labels ->
         AlertDialog(onDismissRequest = { expandedTags = null }, title = { Text("File tags") },
-            text = { LazyColumn(Modifier.heightIn(max = 280.dp)) { items(labels) { Text(it.name, Modifier.padding(vertical = 6.dp)) } } },
+            text = { LazyColumn(Modifier.heightIn(max = 280.dp)) { items(labels) { Text(LocalPrivacy.current.tag(it.id, it.name), Modifier.padding(vertical = 6.dp)) } } },
             confirmButton = { TextButton(onClick = { expandedTags = null }) { Text("Done") } })
     }
     if (showFilters) {
@@ -213,14 +281,14 @@ fun FileOrganizePage(onBack: () -> Unit) {
             showFilters = false
         }
     }
-    if (showTags) {
+    if (!LocalPrivacy.current.active && showTags) {
         AlertDialog(
             onDismissRequest = { showTags = false },
             title = { Text("Manage tags") },
             text = {
                 LazyColumn(Modifier.heightIn(max = 340.dp)) {
                     items(tags, key = { it.id }) { tag ->
-                        Text(tag.name, style = MaterialTheme.typography.titleSmall)
+                        Text(LocalPrivacy.current.tag(tag.id, tag.name), style = MaterialTheme.typography.titleSmall)
                         FlowRow {
                             TextButton(onClick = { editTag = tag; editing = true }) { Text("Edit") }
                             TextButton(onClick = { confirmDelete = tag }) { Text("Delete") }
@@ -232,7 +300,7 @@ fun FileOrganizePage(onBack: () -> Unit) {
             dismissButton = { TextButton(onClick = { showTags = false }) { Text("Done") } }
         )
     }
-    if (editing) CreateTagDialog(editTag, onDismiss = { editing = false }) { name, color ->
+    if (!LocalPrivacy.current.active && editing) CreateTagDialog(editTag, onDismiss = { editing = false }) { name, color ->
         val tag = editTag
         scope.launch {
             if (tag == null) repository.addTag(name.trim(), color)
@@ -240,7 +308,7 @@ fun FileOrganizePage(onBack: () -> Unit) {
         }
         editing = false
     }
-    confirmDelete?.let { tag ->
+    if (!LocalPrivacy.current.active) confirmDelete?.let { tag ->
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
             title = { Text("Delete ${tag.name}?") },
@@ -269,7 +337,7 @@ private fun TagFilterDialog(tags: List<Tag>, filter: TagQuery, onDismiss: () -> 
                     }, label = { Text("Untagged") })
                 }
                 items(tags, key = { it.id }) { tag ->
-                    Text(tag.name, style = MaterialTheme.typography.titleSmall)
+                    Text(LocalPrivacy.current.tag(tag.id, tag.name), style = MaterialTheme.typography.titleSmall)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChip(selected = tag.id in current.includes, onClick = {
                             val includes = if (tag.id in current.includes) current.includes - tag.id else current.includes + tag.id
@@ -311,27 +379,29 @@ internal fun OrganizedFileRow(
         else -> Icons.Default.Description
     }
     ListItem(
-        headlineContent = { Text(file.name) },
+        headlineContent = { Text(LocalPrivacy.current.name(file.path, file.name, file.isDirectory)) },
         leadingContent = {
             Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceContainerHighest) {
-                Icon(icon, null, Modifier.padding(8.dp).size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                Icon(icon, null, Modifier.padding(AppSpacing.small).size(20.dp), tint = MaterialTheme.colorScheme.primary)
             }
         },
         supportingContent = {
             Column {
-                Text(if (file.isDirectory) "Folder" else if (showPath) file.parentPath else formatWorkspaceSize(file.size),
+                val size = if (file.isDirectory) "Folder" else formatWorkspaceSize(file.size)
+                val parent = if (showPath) LocalPrivacy.current.path(file.parentPath).substringAfterLast('/').trim() else ""
+                Text(if (parent.isBlank()) size else "$parent · $size",
                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"))
                 if (tags.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 4.dp)) {
+                    verticalArrangement = Arrangement.spacedBy(AppSpacing.tiny), modifier = Modifier.padding(top = AppSpacing.tiny)) {
                     for (tag in tags.take(2)) {
                         Surface(shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.secondaryContainer) {
-                            Text(tag.name, Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            Text(LocalPrivacy.current.tag(tag.id, tag.name), Modifier.padding(horizontal = AppSpacing.small, vertical = 3.dp),
                                 style = MaterialTheme.typography.labelSmall)
                         }
                     }
                     if (tags.size > 2) {
                         Surface(onClick = onTags, shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                            Text("\u2066+${formatFileNumber(tags.size - 2)}\u2069", Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            Text("\u2066+${formatFileNumber(tags.size - 2)}\u2069", Modifier.padding(horizontal = AppSpacing.small, vertical = 5.dp),
                                 style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"))
                         }
                     }
@@ -348,7 +418,80 @@ internal fun OrganizedFileRow(
         modifier = when {
             file.isDirectory -> Modifier.clickable(onClick = onOpen)
             selecting && onStage != null -> Modifier.clickable(onClick = onStage)
+            showPath -> Modifier.clickable(onClickLabel = "Show folder path", onClick = onOpen)
             else -> Modifier
         }
     )
+}
+
+@Composable
+internal fun StoragePicker(
+    volumes: List<StorageLocationInfo>,
+    selected: StorageLocationInfo?,
+    all: Boolean,
+    canSearchAll: Boolean,
+    onAll: () -> Unit,
+    onSelect: (StorageLocationInfo) -> Unit
+) {
+    var open by remember { mutableStateOf(false) }
+    val privacy = LocalPrivacy.current
+    val label = if (all) stringResource("fm_all_storage") else selected?.let { privacy.volume(it.path, it.name) } ?: "Storage unavailable"
+    fun icon(location: StorageLocationInfo?) = when {
+        location == null -> Icons.Default.Storage
+        location.isExternalRemovable -> Icons.Default.SdCard
+        else -> Icons.Default.PhoneAndroid
+    }
+    Box {
+        IconButton({ open = true }) {
+            Icon(if (all) Icons.Default.Devices else icon(selected), "Choose storage · $label")
+        }
+        DropdownMenu(open, { open = false }) {
+            if (canSearchAll) DropdownMenuItem({ Text(stringResource("fm_all_storage")) },
+                { open = false; onAll() }, leadingIcon = { Icon(Icons.Default.Devices, null) })
+            if (volumes.isEmpty()) Text("Storage unavailable", Modifier.padding(AppSpacing.medium))
+            for (volume in volumes) DropdownMenuItem({ Text(privacy.volume(volume.path, volume.name)) },
+                { open = false; onSelect(volume) }, leadingIcon = { Icon(icon(volume), null) })
+        }
+    }
+}
+
+@Composable
+internal fun OrganizeToolbar(
+    folder: String,
+    showFolder: Boolean,
+    parent: (() -> Unit)?,
+    showPath: () -> Unit,
+    allStorage: Boolean,
+    toggleScope: () -> Unit,
+    filtered: Boolean,
+    showFilters: () -> Unit,
+    selecting: Boolean,
+    toggleSelect: () -> Unit,
+    rootLabel: String? = null
+) {
+    val path = LocalPrivacy.current.path(folder)
+    val folderLabel = rootLabel ?: path.substringAfterLast('/').trim().ifBlank { "Storage" }
+    val selectLabel = stringResource(if (selecting) "fm_done" else "fm_select")
+    val tagsLabel = stringResource("fm_tag_filters")
+    val scopeLabel = stringResource("fm_all_storage")
+    val measure = rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelMedium
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val textWidth = listOf(folderLabel, tagsLabel, selectLabel).sumOf { measure.measure(it, style).size.width }
+        val padding = if (parent != null) 190.dp else 136.dp
+        val fits = textWidth + with(LocalDensity.current) { padding.roundToPx() } <= constraints.maxWidth
+        Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.tiny)) {
+            if (showFolder) {
+                if (parent != null) IconButton(parent) { Icon(Icons.Default.ArrowUpward, "Parent folder") }
+                if (fits) AssistChip(showPath, label = { Text(folderLabel, style = style) },
+                    leadingIcon = { Icon(Icons.Default.FolderOpen, null, Modifier.size(18.dp)) })
+                else IconButton(showPath) { Icon(Icons.Default.FolderOpen, "Folder path · $path") }
+            } else {
+                FilterChip(allStorage, toggleScope, label = { Text(scopeLabel, style = style) })
+            }
+            FilterChip(filtered, showFilters, label = { Text(tagsLabel, style = style) })
+            FilterChip(selecting, toggleSelect, label = { Text(selectLabel, style = style) })
+        }
+    }
 }

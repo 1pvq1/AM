@@ -1,6 +1,8 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.components
 
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import androidx.compose.animation.core.*
+import com.example.androidmaiden.presentation.ui.screens.pages.CompactHeader
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -37,46 +39,38 @@ fun MainTopBar(
     onToggleView: () -> Unit,
     onSearchOpen: () -> Unit
 ) {
-    TopAppBar(
-        title = { Text("Classify Files") },
-        navigationIcon = {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-            }
-        },
-        actions = {
-            IconButton(onClick = onSearchOpen) {
-                Icon(Icons.Default.Search, contentDescription = "Search")
-            }
-            
-            val rotation by animateFloatAsState(
-                targetValue = if (isSyncing) 360f else 0f,
-                animationSpec = if (isSyncing) {
-                    infiniteRepeatable(
-                        animation = tween(1000, easing = LinearEasing),
-                        repeatMode = RepeatMode.Restart
-                    )
-                } else {
-                    tween(0)
-                }
-            )
-
-            IconButton(onClick = onSync, enabled = !isSyncing) {
-                Icon(
-                    imageVector = Icons.Default.Refresh,
-                    contentDescription = "Re-scan",
-                    modifier = Modifier.rotate(rotation)
-                )
-            }
-
-            IconButton(onClick = onToggleView) {
-                Icon(
-                    imageVector = if (viewMode == ViewMode.LIST) Icons.Default.GridView else Icons.Default.List,
-                    contentDescription = "Switch View"
-                )
-            }
+    CompactHeader("Classify", Icons.Default.Category, onBack) {
+        IconButton(onClick = onSearchOpen) {
+            Icon(Icons.Default.Search, contentDescription = "Search")
         }
-    )
+
+        val rotation by animateFloatAsState(
+            targetValue = if (isSyncing) 360f else 0f,
+            animationSpec = if (isSyncing) {
+                infiniteRepeatable(
+                    animation = tween(1000, easing = LinearEasing),
+                    repeatMode = RepeatMode.Restart
+                )
+            } else {
+                tween(0)
+            }
+        )
+
+        IconButton(onClick = onSync, enabled = !isSyncing) {
+            Icon(
+                imageVector = Icons.Default.Refresh,
+                contentDescription = "Re-scan",
+                modifier = Modifier.rotate(rotation)
+            )
+        }
+
+        IconButton(onClick = onToggleView) {
+            Icon(
+                imageVector = if (viewMode == ViewMode.LIST) Icons.Default.GridView else Icons.Default.List,
+                contentDescription = "Switch View"
+            )
+        }
+    }
 }
 
 /**
@@ -97,6 +91,7 @@ fun SearchTopBar(
         title = {
             TextField(
                 value = query,
+                visualTransformation = LocalPrivacy.current.queryTransformation,
                 onValueChange = onQueryChange,
                 placeholder = { Text("Search files...") },
                 modifier = Modifier.fillMaxWidth(),

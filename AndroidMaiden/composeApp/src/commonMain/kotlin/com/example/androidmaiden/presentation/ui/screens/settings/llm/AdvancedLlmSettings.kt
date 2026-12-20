@@ -37,6 +37,7 @@ fun AdvancedLlmSettingsPage(
 
     AdvancedLlmSettingsContent(
         uiState = uiState,
+        check = viewModel::checkProvider, choose = viewModel::chooseModel,
         onNavigateBack = onNavigateBack,
         onOpenHardware = onOpenHardware,
         onLocalLlmAddressChange = viewModel::onLocalLlmAddressChange,

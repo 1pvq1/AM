@@ -1,6 +1,7 @@
 package com.example.androidmaiden.presentation.ui.screens.hardware
 
 import androidx.compose.foundation.*
+import com.example.androidmaiden.domain.models.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -146,6 +147,9 @@ fun HardwareContent(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
+                        uiState.routing?.let {
+                            Text(listOfNotNull("On-device", it.stateLabel, it.tier?.name, it.model, it.notice).joinToString(" · "))
+                        }
                         CpuWaveform(
                             history = uiState.cpuUsageHistory,
                             modifier = Modifier.fillMaxWidth()
@@ -183,6 +187,9 @@ fun HardwareContent(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
+                    uiState.routing?.let {
+                        Text(listOfNotNull("On-device", it.stateLabel, it.tier?.name, it.model, it.notice).joinToString(" · "))
+                    }
                     CpuWaveform(
                         history = uiState.cpuUsageHistory,
                         modifier = Modifier.fillMaxWidth()
@@ -213,12 +220,13 @@ fun HardwareContent(
     }
 }
 
+/** Shows a Fast warm-up on compact hardware screens. */
 @Preview
 @Composable
 fun HardwareContentPreview() {
     AppTheme {
         HardwareContent(
-            uiState = HardwareUiState(),
+            uiState = HardwareUiState(routing = ModelSnapshot(Residency.Warming, "Gemma", DispatchMode.Fast)),
             onBack = {},
             onStartStress = {},
             onStopStress = {}

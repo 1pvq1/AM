@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.features.fileSys
 
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -65,7 +66,7 @@ fun FileItem(
     ListItem(
         headlineContent = {
             Text(
-                text = node.name,
+                text = LocalPrivacy.current.name(node.path ?: node.name, node.name, node.isFolder),
                 style = MaterialTheme.typography.bodyLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -75,7 +76,7 @@ fun FileItem(
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 // Render architectural description according to descriptionMode
                 if (descriptionMode != FileItemDescriptionMode.HIDDEN &&
-                    node.description.isNotBlank() &&
+                    !LocalPrivacy.current.active && node.description.isNotBlank() &&
                     !node.description.startsWith("Path:")
                 ) {
                     val maxLines = if (descriptionMode == FileItemDescriptionMode.CONCISE) 1 else Int.MAX_VALUE
@@ -127,7 +128,7 @@ fun FileItem(
         leadingContent = {
             Icon(
                 imageVector = baseIcon,
-                contentDescription = node.name,
+                contentDescription = LocalPrivacy.current.name(node.path ?: node.name, node.name, node.isFolder),
                 tint = iconTint,
                 modifier = Modifier.size(iconSize)
             )

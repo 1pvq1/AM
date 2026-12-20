@@ -10,7 +10,7 @@ plugins {
     alias(libs.plugins.composeHotReload)
 }
 
-val releaseName = "0.3.0-alpha05"
+val releaseName = "0.3.0"
 val previewBuild = '-' in releaseName
 
 kotlin {
@@ -119,7 +119,9 @@ android {
         applicationId = "com.example.androidmaiden"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 5
+        versionCode = 6
+        // The LiteRT-LM AAR contains JNI binaries for these two Android ABIs.
+        ndk { abiFilters += setOf("arm64-v8a", "x86_64") }
         versionName = releaseName
     }
     packaging {

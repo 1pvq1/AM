@@ -200,7 +200,7 @@ class DesktopInferenceEngineTest {
         Unit
     }
 
-    private class FakeRuntime(
+    internal class FakeRuntime(
         private val chunks: suspend FlowCollector<String>.(String) -> Unit = { emit("reply") },
         private val onTurnClose: () -> Unit = {},
         private val onConversation: (LocalRequestProfile) -> Unit = {},

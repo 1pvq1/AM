@@ -20,7 +20,8 @@ class FileRepository(
     private val fileDao: FileMetadataDao,
     private val scanner: FileSystemScanner,
     private val fileProvider: FileProvider,
-    private val repositoryScope: CoroutineScope
+    private val repositoryScope: CoroutineScope,
+    private val privacy: SettingsRepository? = null
 ) {
     /**
      * Flow of all file metadata stored in the database.
@@ -96,6 +97,16 @@ class FileRepository(
         volume?.trimEnd('/')?.plus("/") ?: "", volume?.trimEnd('/')?.plus("0"), recentSince
     ).distinctUntilChanged()
 
+    suspend fun appSources(paths: List<String>): Map<String, AppSource> =
+        paths.chunked(300).flatMap { fileDao.appSources(it) }.distinctBy { it.path }.associateBy { it.path }
+
+    fun groups(query: ClassifyQuery) = fileDao.classifyGroups(query.groups()).distinctUntilChanged()
+
+    suspend fun position(query: ClassifyQuery, key: String) = fileDao.classifyPosition(query.position(key))
+
+    fun window(query: ClassifyQuery, offset: Int) = fileDao.classifyWindow(query.window(offset, 300))
+        .map { rows -> rows.map { it.toDomain() } }.distinctUntilChanged().flowOn(Dispatchers.Default)
+
     fun classifyPage(volume: String?, category: String?, subcategory: String?, recentSince: Long,
         search: String, sort: String, limit: Int): Flow<List<FileItem>> =
         fileDao.observeClassifyPage(volume?.trimEnd('/')?.plus("/") ?: "", volume?.trimEnd('/')?.plus("0"),
@@ -104,8 +115,8 @@ class FileRepository(
             category == "LargeFiles", search, sort, limit)
             .distinctUntilChanged().map { rows -> rows.map { it.toDomain() } }.flowOn(Dispatchers.Default)
 
-    fun organizePage(folder: String?, search: String, include: Set<Long>, exclude: Set<Long>, untagged: Boolean, limit: Int) =
-        fileDao.observeOrganizePage(folder, search, include, exclude, include.size, untagged, limit)
+    fun organizePage(folder: String?, search: String, include: Set<Long>, exclude: Set<Long>, untagged: Boolean, limit: Int, root: String? = null) =
+        fileDao.observeOrganizePage(folder, search, include, exclude, include.size, untagged, limit, root?.trimEnd('/'))
             .distinctUntilChanged().map { rows -> rows.map { it.toDomain() } }.flowOn(Dispatchers.Default)
 
     /**
@@ -135,6 +146,7 @@ class FileRepository(
      * Deletes a file physically and removes its record from the database.
      */
     suspend fun deleteFile(path: String): Boolean {
+        if (privacy?.filesProtected() == true) return false
         val success = scanner.deleteFile(path)
         if (success) {
             fileDao.deleteByPath(path)
@@ -146,6 +158,7 @@ class FileRepository(
      * Renames a file physically and updates its record in the database.
      */
     suspend fun renameFile(oldPath: String, newName: String): Boolean {
+        if (privacy?.filesProtected() == true) return false
         val success = scanner.renameFile(oldPath, newName)
         if (success) {
             // Path is the primary key, so we delete old and let sync handle the new one,
@@ -204,6 +217,7 @@ class FileRepository(
      * Adds a new tag with the given name and color.
      */
     suspend fun addTag(name: String, colorHex: String) {
+        if (privacy?.filesProtected() == true) return
         fileDao.insertTag(com.example.androidmaiden.data.local.Tag(name = name, colorHex = colorHex))
     }
 
@@ -211,6 +225,7 @@ class FileRepository(
      * Updates an existing tag.
      */
     suspend fun updateTag(tag: Tag) {
+        if (privacy?.filesProtected() == true) return
         fileDao.insertTag(com.example.androidmaiden.data.local.Tag.fromDomain(tag))
     }
 
@@ -218,6 +233,7 @@ class FileRepository(
      * Removes a tag.
      */
     suspend fun removeTag(tag: Tag) {
+        if (privacy?.filesProtected() == true) return
         fileDao.deleteTag(com.example.androidmaiden.data.local.Tag.fromDomain(tag))
     }
 
@@ -239,6 +255,7 @@ class FileRepository(
      * Associates a tag with a file.
      */
     suspend fun addTagToFile(path: String, tagId: Long) {
+        if (privacy?.filesProtected() == true) return
         fileDao.insertFileTagXRef(FileTagXRef(path, tagId))
     }
 
@@ -246,6 +263,7 @@ class FileRepository(
      * Removes the association between a tag and a file.
      */
     suspend fun removeTagFromFile(path: String, tagId: Long) {
+        if (privacy?.filesProtected() == true) return
         fileDao.deleteFileTagXRef(FileTagXRef(path, tagId))
     }
 }

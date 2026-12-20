@@ -1,84 +1,55 @@
 package com.example.androidmaiden.presentation.ui.screens.settings.llm.sections
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.Extension
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import com.example.androidmaiden.presentation.ui.views.ExpandableLlmProviderItem
-import com.example.androidmaiden.presentation.ui.views.OnlineProviderFields
-import com.example.androidmaiden.presentation.ui.views.SettingsSectionHeader
+import com.example.androidmaiden.presentation.ui.screens.settings.llm.*
+import com.example.androidmaiden.presentation.ui.screens.settings.llm.components.ModelSelectionSetting
+import com.example.androidmaiden.presentation.ui.views.*
+import com.example.androidmaiden.presentation.ui.theme.core.AppSpacing
 
-/**
- * Section for online model configuration (Gemini, OpenAI, Custom).
- */
 @Composable
-fun OnlineModelsSection(
-    geminiApiKey: String,
-    onGeminiKeyChange: (String) -> Unit,
-    openaiApiKey: String,
-    onOpenAiKeyChange: (String) -> Unit,
-    customProviderUrl: String,
-    onCustomUrlChange: (String) -> Unit,
-    customProviderApiKey: String,
-    onCustomKeyChange: (String) -> Unit
+internal fun OnlineModelsSection(
+    state: AdvancedLlmSettingsUiState,
+    gemini: (String) -> Unit,
+    openai: (String) -> Unit,
+    customUrl: (String) -> Unit,
+    customKey: (String) -> Unit,
+    check: (String) -> Unit,
+    choose: (String, String) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        SettingsSectionHeader(title = "Online Models")
-
-        ExpandableLlmProviderItem(
-            name = "Google Gemini",
-            icon = Icons.Default.Cloud,
-            description = "Official Gemini API integration."
-        ) {
-            OnlineProviderFields(
-                apiKey = geminiApiKey,
-                onKeyChange = onGeminiKeyChange,
-                apiKeyLabel = "Gemini API Key",
-                placeholder = "Enter your API key from AI Studio"
-            )
-        }
-
-        ExpandableLlmProviderItem(
-            name = "OpenAI",
-            icon = Icons.Default.AutoAwesome,
-            description = "Connect to GPT-4, GPT-3.5, etc."
-        ) {
-            OnlineProviderFields(
-                apiKey = openaiApiKey,
-                onKeyChange = onOpenAiKeyChange,
-                apiKeyLabel = "OpenAI API Key",
-                placeholder = "sk-..."
-            )
-        }
-        
-        ExpandableLlmProviderItem(
-            name = "Custom Provider",
-            icon = Icons.Default.Extension,
-            description = "OpenAI-compatible custom endpoint."
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = customProviderUrl,
-                    onValueChange = onCustomUrlChange,
-                    label = { Text("Base URL") },
-                    placeholder = { Text("https://api.provider.com/v1") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true
-                )
-                OnlineProviderFields(
-                    apiKey = customProviderApiKey,
-                    onKeyChange = onCustomKeyChange,
-                    apiKeyLabel = "API Key",
-                    placeholder = "Optional"
-                )
+    Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.medium)) {
+        for (id in listOf("gemini", "openai", "custom")) key(id) {
+            val name = when (id) {
+                "gemini" -> "Google Gemini"
+                "openai" -> "OpenAI"
+                else -> "Custom Provider"
+            }
+            ExpandableLlmProviderItem(name, when (id) {
+                "gemini" -> Icons.Default.Cloud
+                "openai" -> Icons.Default.AutoAwesome
+                else -> Icons.Default.Extension
+            }, state.defaults[id] ?: when (id) {
+                "gemini" -> "Google AI Studio"
+                "openai" -> "OpenAI API"
+                else -> "OpenAI-compatible HTTPS endpoint"
+            }, state.status(id), state.checks[id].unsuccessful) {
+                FieldGrid { field ->
+                    Box(field) {
+                        OnlineProviderFields(state.keyFor(id), when (id) {
+                            "gemini" -> gemini
+                            "openai" -> openai
+                            else -> customKey
+                        }, "API key", if (id == "custom") "Optional" else "Provider key")
+                    }
+                    if (id == "custom") OutlinedTextField(state.customProviderUrl, customUrl, field,
+                        label = { Text("Base URL") }, singleLine = true)
+                    ModelSelectionSetting(state, id, choose, field)
+                    CheckAction(state, id) { check(id) }
+                }
             }
         }
     }

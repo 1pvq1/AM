@@ -12,15 +12,15 @@ import kotlin.test.*
 
 class FileWorkspaceMigrationTest {
     @Test
-    fun upgradesExportedSchemasThroughV14AndKeepsUserAssociationsWhenIndexRowsArePruned() = runBlocking {
-        for (version in listOf(8, 9, 10, 11, 12, 13)) {
+    fun upgradesExportedSchemasThroughV18AndKeepsUserAssociationsWhenIndexRowsArePruned() = runBlocking {
+        for ((version, hasKeeperColumns) in (8..17).map { it to false } + (17 to true)) {
             val folder = createTempDirectory("file-workspace-migration").toFile()
             val file = folder.resolve("test.db")
             try {
-                createFixture(file, version)
+                createFixture(file, version, hasKeeperColumns)
                 val database = Room.databaseBuilder<AppDatabase>(file.path, factory = ::AppDatabase_Impl)
                     .setDriver(BundledSQLiteDriver())
-                    .addMigrations(chatMigration8To9, fileWorkspaceMigration9To10, fileDiagnosticsMigration10To11, fileOrganizationMigration11To12, com.example.androidmaiden.data.local.chatMigration12To13, com.example.androidmaiden.data.local.chatMigration13To14)
+                    .addMigrations(chatMigration8To9, fileWorkspaceMigration9To10, fileDiagnosticsMigration10To11, fileOrganizationMigration11To12, com.example.androidmaiden.data.local.chatMigration12To13, com.example.androidmaiden.data.local.chatMigration13To14, com.example.androidmaiden.data.local.fileAppMigration14To15, com.example.androidmaiden.data.local.modelMigration15To16, com.example.androidmaiden.data.local.cleanMigration16To17, com.example.androidmaiden.data.local.cleanMigration17To18)
                     .build()
                 try {
                     if (version >= 12) {
@@ -29,6 +29,12 @@ class FileWorkspaceMigrationTest {
                         assertTrue(old.legacy!!.contentEquals(byteArrayOf(1, 2)))
                     }
                     val dao = database.fileMetadataDao()
+                    if (version == 17) {
+                        assertEquals("saved", dao.cleanReview()?.generation)
+                        val row = dao.previousFindings().single()
+                        assertEquals(!hasKeeperColumns, row.cached)
+                        assertEquals(if (hasKeeperColumns) "verified" else null, row.keeperStamp)
+                    } else assertNull(dao.cleanReview())
                     val document = assertNotNull(dao.metadata("/root/document.txt"))
                     assertEquals("document.txt", document.name)
                     assertEquals("Documents", document.category)
@@ -79,7 +85,7 @@ class FileWorkspaceMigrationTest {
         }
     }
 
-    private fun createFixture(file: File, version: Int) {
+    private fun createFixture(file: File, version: Int, hasKeeperColumns: Boolean) {
         val schema = File("schemas/com.example.androidmaiden.data.local.AppDatabase/$version.json")
         val exported = Json.parseToJsonElement(schema.readText()).jsonObject.getValue("database").jsonObject
         val connection = BundledSQLiteDriver().open(file.path)
@@ -100,8 +106,8 @@ class FileWorkspaceMigrationTest {
             if (version >= 12) {
                 connection.execSQL("UPDATE file_metadata SET category='Documents',subcategory='doc_code'")
                 connection.execSQL("INSERT INTO ChatAttachment VALUES (42,'legacy-chat','one.png','image/png',X'0102')")
-                if (version == 13) connection.execSQL("INSERT INTO AttachmentMember VALUES (42,0,'legacy-42','one.png','image/png',2,'PICKER',X'0102')")
-                connection.execSQL("INSERT INTO ChatDraft VALUES ('legacy-chat','image',5,5,'old',42)")
+                if (version >= 13) connection.execSQL("INSERT INTO AttachmentMember VALUES (42,0,'legacy-42','one.png','image/png',2,'PICKER',X'0102')")
+                connection.execSQL("INSERT INTO ChatDraft (sessionId,text,selectionStart,selectionEnd,revision,attachmentId) VALUES ('legacy-chat','image',5,5,'old',42)")
             }
             if (version >= 10) {
                 connection.execSQL("INSERT INTO file_scan_directories (path,volume,state,lastSuccessfulAt) VALUES ('/root','/root','Ready',17)")
@@ -111,6 +117,17 @@ class FileWorkspaceMigrationTest {
             if (version >= 11) {
                 connection.execSQL("INSERT INTO cleanup_rules VALUES ('existing-rule','App','com.example.app',NULL)")
                 connection.execSQL("INSERT INTO file_scan_runs VALUES ('ongoing','/root',1,20,NULL,'Running')")
+            }
+            if (version == 17) {
+                connection.execSQL("INSERT INTO CleanReview VALUES ('all','saved',42,'Ready',0,180,1,'{}')")
+                connection.execSQL("""INSERT INTO CleanRow
+                    (path,generation,volume,reason,name,bytes,modified,directory,tagged,ownedCache,managed,cached)
+                    VALUES ('/root/a','saved','primary','Duplicate','a',1,42,0,0,0,0,0)""")
+                if (hasKeeperColumns) {
+                    connection.execSQL("ALTER TABLE CleanRow ADD COLUMN keeperStamp TEXT")
+                    connection.execSQL("ALTER TABLE CleanRow ADD COLUMN keeperVolume TEXT")
+                    connection.execSQL("UPDATE CleanRow SET keeperStamp='verified', keeperVolume='primary'")
+                }
             }
             connection.execSQL("PRAGMA user_version = $version")
         } finally {

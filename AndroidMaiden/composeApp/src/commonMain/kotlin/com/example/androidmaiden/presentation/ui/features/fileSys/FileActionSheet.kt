@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.features.fileSys
 
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.formatWorkspaceSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -36,8 +37,8 @@ fun FileActionSheetContent(
             .padding(bottom = 32.dp)
     ) {
         ListItem(
-            headlineContent = { Text(node.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            supportingContent = { Text(node.path ?: "N/A", style = MaterialTheme.typography.bodySmall) },
+            headlineContent = { Text(LocalPrivacy.current.name(node.path ?: node.name, node.name, node.isFolder), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            supportingContent = { Text(node.path?.let { LocalPrivacy.current.path(it, node.isFolder) } ?: "N/A", style = MaterialTheme.typography.bodySmall) },
             leadingContent = {
                 Icon(
                     imageVector = if (node.isFolder) folderIcon(node.folderType) else fileIcon(node.name),
@@ -56,12 +57,12 @@ fun FileActionSheetContent(
             )
         }
 
-        ListItem(
+        if (!LocalPrivacy.current.active) ListItem(
             headlineContent = { Text("Rename") },
             leadingContent = { Icon(Icons.Default.Edit, contentDescription = "Rename") },
             modifier = Modifier.clickable { onRenameClick() }
         )
-        ListItem(
+        if (!LocalPrivacy.current.active) ListItem(
             headlineContent = { Text("Delete", color = MaterialTheme.colorScheme.error) },
             leadingContent = { Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error) },
             modifier = Modifier.clickable { onDeleteClick() }
@@ -70,7 +71,7 @@ fun FileActionSheetContent(
         HorizontalDivider()
 
         // Architectural Description Section
-        if (node.description.isNotBlank() && !node.description.startsWith("Path:")) {
+        if (!LocalPrivacy.current.active && node.description.isNotBlank() && !node.description.startsWith("Path:")) {
             Card(
                 modifier = Modifier
                     .fillMaxWidth()

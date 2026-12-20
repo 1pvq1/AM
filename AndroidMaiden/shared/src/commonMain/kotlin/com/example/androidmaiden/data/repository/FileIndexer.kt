@@ -52,13 +52,15 @@ class FileIndexer(
             dao.markVolumeUnavailable(it.path)
             dao.saveVolume(it.copy(state = FileAccess.Unavailable.name, finishedAt = clock.nowMillis()))
         }
-        for (volume in volumes) {
-            val prior = dao.scanVolume(volume.path)
-            val outcome = recordScan(volume.path, recursive = true) { scanTree(volume.path, volume.path) }
-            val finished = clock.nowMillis()
-            dao.saveVolume(FileScanVolume(volume.path, outcome.name, finished,
-                if (outcome == FileAccess.Ready) finished else prior?.lastSuccessfulAt))
-        }
+        for (volume in volumes) scanVolume(volume.path)
+    }
+
+    private suspend fun scanVolume(root: String) {
+        val prior = dao.scanVolume(root)
+        val outcome = recordScan(root, recursive = true) { scanTree(root, root) }
+        val finished = clock.nowMillis()
+        dao.saveVolume(FileScanVolume(root, outcome.name, finished,
+            if (outcome == FileAccess.Ready) finished else prior?.lastSuccessfulAt))
     }
 
     suspend fun refreshDirectory(path: String, force: Boolean = true) = coalesce("listing:$path") {
@@ -72,7 +74,9 @@ class FileIndexer(
 
     suspend fun refreshSubtree(path: String) = coalesce("tree:$path") {
         recoverUnderLock()
-        recordScan(path, recursive = true) { scanTree(path, volumeFor(path)) }
+        val root = volumeFor(path)
+        if (root == path && storage.volumes().any { it.path == root }) scanVolume(root)
+        else recordScan(path, recursive = true) { scanTree(path, root) }
     }
 
     suspend fun checkAccess() = coalesce("access") {

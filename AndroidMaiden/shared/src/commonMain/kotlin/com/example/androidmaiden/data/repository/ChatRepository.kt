@@ -56,9 +56,13 @@ class ChatRepository(private val dao: ChatDao, private val clock: TimeProvider, 
             draft.audioIntent, retainedDraft
         )
 
-    suspend fun contextBefore(prompt: ChatMessageEntity): List<ChatMessageEntity> {
-        val parent = prompt.parentMessageId ?: return emptyList()
-        return dao.readPath(prompt.sessionId, parent, Int.MAX_VALUE, stopAtBoundary = true)
+    /** Reads the prompt ancestry excluding the prompt itself. */
+    suspend fun contextBefore(prompt: ChatMessageEntity) = contextThrough(prompt.sessionId, prompt.parentMessageId)
+
+    /** Reads the same branch before a draft is committed, including its current leaf. */
+    suspend fun contextThrough(sessionId: String, parent: Long?): List<ChatMessageEntity> {
+        if (parent == null) return emptyList()
+        return dao.readPath(sessionId, parent, Int.MAX_VALUE, stopAtBoundary = true)
             .takeWhile { it.sender != Sender.CONTEXT_BOUNDARY.name }
             .filter { it.message.isNotBlank() || it.attachmentId != null }
             .asReversed()

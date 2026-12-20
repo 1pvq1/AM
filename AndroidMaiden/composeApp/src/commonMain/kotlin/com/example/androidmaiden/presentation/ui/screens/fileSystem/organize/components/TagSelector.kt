@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.organize.components
 
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -44,12 +45,13 @@ fun TagSelectorRow(
             )
         }
         items(tags, key = { it.id }) { tag ->
+            val protected = LocalPrivacy.current.active
             InputChip(
                 selected = selectedTag == tag,
                 onClick = { 
-                    if (isEditMode) onTagEdit(tag) else onTagSelect(tag) 
+                    if (isEditMode && !protected) onTagEdit(tag) else onTagSelect(tag)
                 },
-                label = { Text(tag.name) },
+                label = { Text(LocalPrivacy.current.tag(tag.id, tag.name)) },
                 leadingIcon = {
                     Box(
                         modifier = Modifier
@@ -59,7 +61,7 @@ fun TagSelectorRow(
                     )
                 },
                 trailingIcon = {
-                    if (isEditMode) {
+                    if (isEditMode && !protected) {
                         IconButton(onClick = { onTagDelete(tag) }, modifier = Modifier.size(18.dp)) {
                             Icon(Icons.Default.Close, null)
                         }

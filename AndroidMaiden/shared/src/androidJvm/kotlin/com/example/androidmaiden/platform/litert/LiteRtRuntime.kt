@@ -4,9 +4,8 @@ import com.example.androidmaiden.domain.model.*
 import com.example.androidmaiden.domain.service.ChatContentPart
 import com.example.androidmaiden.domain.service.ChatAttachmentKind
 import com.google.ai.edge.litertlm.*
-import java.nio.file.*
+import java.io.*
 import java.security.*
-import kotlin.io.path.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.*
 import kotlinx.coroutines.flow.*
@@ -43,14 +42,14 @@ internal interface LiteRtTurn : AutoCloseable {
 
 /** Opens native engines and isolates the LiteRT-LM-specific API from lifecycle policy. */
 @OptIn(ExperimentalApi::class)
-internal class LiteRtRuntimeFactory(private val cacheRoot: Path) {
+internal class LiteRtRuntimeFactory(private val cacheRoot: File) {
     /** Creates the selected engine with the requested executors and an application-owned cache. */
     fun open(configuration: LiteRtConfiguration): LiteRtRuntime {
         val baseKey = "${configuration.fingerprint}:${configuration.backend}:${configuration.speculativeDecoding}"
         val cacheKey = if (configuration.contextTokens == 4096 && configuration.cpuThreads == null) baseKey
             else "$baseKey:${configuration.contextTokens}:${configuration.cpuThreads}"
         val key = if (configuration.media.isEmpty()) cacheKey else cacheKey + configuration.media.sortedBy { it.name }
-        val cache = cacheRoot.resolve("0.16.1").resolve(key.sha256()).createDirectories()
+        val cache = cacheRoot.resolve("0.16.1").resolve(key.sha256()).apply { mkdirs() }
         val backend = when (configuration.backend) {
             LocalBackend.CPU -> Backend.CPU(threadCount = configuration.cpuThreads)
             LocalBackend.GPU -> Backend.GPU()

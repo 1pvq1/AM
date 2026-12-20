@@ -204,7 +204,7 @@ class ChatPersistenceTest {
     }
 
     private fun open(file: File) = Room.databaseBuilder<AppDatabase>(file.path, factory = ::AppDatabase_Impl)
-        .setDriver(BundledSQLiteDriver()).addMigrations(chatMigration8To9, fileWorkspaceMigration9To10, fileDiagnosticsMigration10To11, fileOrganizationMigration11To12, com.example.androidmaiden.data.local.chatMigration12To13, com.example.androidmaiden.data.local.chatMigration13To14).build()
+        .setDriver(BundledSQLiteDriver()).addMigrations(chatMigration8To9, fileWorkspaceMigration9To10, fileDiagnosticsMigration10To11, fileOrganizationMigration11To12, com.example.androidmaiden.data.local.chatMigration12To13, com.example.androidmaiden.data.local.chatMigration13To14, com.example.androidmaiden.data.local.fileAppMigration14To15, com.example.androidmaiden.data.local.modelMigration15To16, com.example.androidmaiden.data.local.cleanMigration16To17, com.example.androidmaiden.data.local.cleanMigration17To18).build()
 
     private suspend fun withDatabase(migrate: Boolean = false, block: suspend (ChatDao) -> Unit) {
         val dir = createTempDirectory("chat-persistence").toFile()

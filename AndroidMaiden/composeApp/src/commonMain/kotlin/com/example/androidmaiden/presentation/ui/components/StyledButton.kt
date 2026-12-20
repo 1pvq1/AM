@@ -94,7 +94,7 @@ internal fun AdaptiveActionButton(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TooltipAction(tooltip: String, content: @Composable () -> Unit) {
+internal fun TooltipAction(tooltip: String, content: @Composable () -> Unit) {
     TooltipBox(
         positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
         tooltip = { PlainTooltip { Text(tooltip) } },

@@ -1,5 +1,12 @@
 package com.example.androidmaiden.presentation.ui.screens.settings
 
+import com.example.androidmaiden.presentation.privacy.LocalDeveloperDisplay
+import com.example.androidmaiden.presentation.ui.screens.settings.llm.source
+import com.example.androidmaiden.presentation.ui.screens.settings.llm.currentModel
+import com.example.androidmaiden.presentation.ui.screens.settings.llm.keyFor
+import com.example.androidmaiden.presentation.ui.screens.settings.llm.readiness
+import com.example.androidmaiden.presentation.ui.screens.settings.llm.device
+import com.example.androidmaiden.presentation.ui.screens.settings.llm.LocalModelViewModel
 import com.example.androidmaiden.domain.model.ChatViewMode
 import com.example.androidmaiden.domain.service.TodoReminderDelivery
 import com.example.androidmaiden.presentation.ui.screens.settings.general.LocalAppLanguageSelection
@@ -38,6 +45,7 @@ enum class SettingsSection(val titleResId: String, val icon: ImageVector) {
     CHAT("settings_chat_personalization_title", Icons.Default.Forum),
     NETWORK("settings_network_title", Icons.Default.NetworkCheck),
     LLM("settings_llm_title", Icons.Default.SmartToy),
+    FILES("file_management", Icons.Default.Folder),
     NOTIFICATIONS("settings_notifications_title", Icons.Default.Notifications),
     DEVELOPER("settings_developer_title", Icons.Default.BugReport),
     ABOUT("settings_about_title", Icons.Default.Info)
@@ -77,17 +85,16 @@ fun SettingsScreen(
     val themeType by settingsViewModel.themeType.collectAsState()
     val useDynamicColor by settingsViewModel.useDynamicColor.collectAsState()
     val buttonDisplayStyle by settingsViewModel.buttonDisplayStyle.collectAsState()
-    val apiKey by settingsViewModel.apiKey.collectAsState()
-    val localLlmAddress by settingsViewModel.localLlmAddress.collectAsState()
-    val useMatureMarkdown by settingsViewModel.useMatureMarkdown.collectAsState()
+    val days by settingsViewModel.downloadDays.collectAsState()
     val chatDisplay by settingsViewModel.chatDisplaySettings.collectAsState()
-    val chatDeveloperMode by settingsViewModel.chatDeveloperMode.collectAsState()
+    val display = LocalDeveloperDisplay.current
 
     val networkUiState by advancedLlmViewModel.uiState.collectAsState()
     
     var selectedSection by rememberSaveable { mutableStateOf<SettingsSection?>(null) }
     val delivery by settingsViewModel.reminderDelivery.collectAsStateWithLifecycle()
-    val model by settingsViewModel.selectedModel.collectAsStateWithLifecycle()
+    val local = if (networkUiState.device) koinViewModel<LocalModelViewModel>().uiState.collectAsState().value else null
+    val model = if (local != null) local.activeModel?.name else networkUiState.currentModel
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { settingsViewModel.refreshReminderDelivery() }
     
     val windowSizeClass = LocalWindowSizeClass.current
@@ -104,13 +111,19 @@ fun SettingsScreen(
         onDynamicColorChange = settingsViewModel::setUseDynamicColor,
         buttonDisplayStyle = buttonDisplayStyle,
         onButtonDisplayStyleChange = settingsViewModel::setButtonDisplayStyle,
-        apiKey = apiKey,
-        onApiKeyChange = settingsViewModel::setApiKey,
-        localLlmAddress = localLlmAddress,
-        onLocalLlmAddressChange = settingsViewModel::setLocalLlmAddress,
-        useMatureMarkdown = useMatureMarkdown,
-        onMatureMarkdownToggle = settingsViewModel::setUseMatureMarkdown,
-        networkUiState = networkUiState,
+        apiKey = networkUiState.keyFor(networkUiState.provider),
+        onApiKeyChange = when (networkUiState.provider) {
+            "local" -> advancedLlmViewModel::onLocalApiKeyChange
+            "openai" -> advancedLlmViewModel::onOpenAiApiKeyChange
+            "custom" -> advancedLlmViewModel::onCustomProviderApiKeyChange
+            "gemini" -> advancedLlmViewModel::onGeminiApiKeyChange
+            else -> settingsViewModel::setApiKey
+        },
+        localLlmAddress = networkUiState.localLlmAddress,
+        onLocalLlmAddressChange = advancedLlmViewModel::onLocalLlmAddressChange,
+        networkUiState = networkUiState.copy(selected = model, deviceState = local?.readiness ?: networkUiState.deviceState),
+        checkProvider = advancedLlmViewModel::checkProvider,
+        chooseModel = advancedLlmViewModel::chooseModel,
         onOnlineCheckUrlChange = advancedLlmViewModel::onOnlineCheckUrlChange,
         checkOnlineConnection = advancedLlmViewModel::checkOnlineConnection,
         checkPreset = advancedLlmViewModel::checkPreset,
@@ -137,13 +150,18 @@ fun SettingsScreen(
                 SettingsSection.CHAT -> stringResource(if (chatDisplay.viewMode == ChatViewMode.REGULAR) "chat_regular_view" else "chat_virtual_view")
                 SettingsSection.NETWORK -> stringResource(if (networkUiState.isCheckingOnline || networkUiState.isCheckingLocalLlm)
                     "settings_busy" else "settings_network_check_connectivity_button")
-                SettingsSection.LLM -> model?.takeIf { it.isNotBlank() } ?: stringResource("settings_llm_default_model")
+                SettingsSection.LLM -> listOfNotNull(networkUiState.source, model?.takeIf { it.isNotBlank() }).joinToString(" · ")
+                SettingsSection.FILES -> stringResource("settings_download_age_summary", days)
                 SettingsSection.NOTIFICATIONS -> stringResource(when (delivery) {
                     TodoReminderDelivery.AVAILABLE -> "settings_on"
                     TodoReminderDelivery.BLOCKED -> "settings_off"
                     TodoReminderDelivery.UNSUPPORTED -> "settings_unavailable"
                 })
-                SettingsSection.DEVELOPER -> stringResource(if (chatDeveloperMode) "settings_on" else "settings_off")
+                SettingsSection.DEVELOPER -> stringResource(when {
+                    display.privacy.enabled -> "dev_protected"
+                    display.developer -> "settings_on"
+                    else -> "settings_off"
+                })
                 SettingsSection.ABOUT -> stringResource("settings_about_app_version")
             }
         },
@@ -164,12 +182,14 @@ fun SettingsScreen(
                 onRichMarkdownChange = settingsViewModel::setUseMatureMarkdown
             )
         },
+        fileSettings = { DownloadAgeSetting(days, settingsViewModel::setDownloadDays) },
         notificationContent = {
             NotificationsSettingsGroup(delivery, settingsViewModel::manageReminders)
         },
         developerContent = {
             ChatDeveloperSettingsGroup(
-                enabled = chatDeveloperMode,
+                display = display,
+                onChange = settingsViewModel::setDisplayOption,
                 onEnabledChange = settingsViewModel::setChatDeveloperMode
             )
         }
@@ -180,7 +200,7 @@ fun SettingsScreen(
 @Composable
 fun SettingsScreenPreview() {
     SettingsContent(
-        widthCategory = WindowSizeCategory.Expanded,
+        widthCategory = WindowSizeCategory.Compact,
         selectedSection = SettingsSection.APPEARANCE,
         onSectionSelect = { },
         themeMode = ThemeMode.SYSTEM,
@@ -195,8 +215,6 @@ fun SettingsScreenPreview() {
         onApiKeyChange = { },
         localLlmAddress = "http://localhost:1234/v1",
         onLocalLlmAddressChange = { },
-        useMatureMarkdown = true,
-        onMatureMarkdownToggle = { },
         networkUiState = AdvancedLlmSettingsUiState(),
         onOnlineCheckUrlChange = { },
         checkOnlineConnection = { },

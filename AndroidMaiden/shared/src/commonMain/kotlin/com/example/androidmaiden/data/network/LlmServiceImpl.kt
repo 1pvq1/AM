@@ -182,6 +182,10 @@ class LlmServiceImpl(
         }
     }
 
+    override suspend fun getLanModels() = getOpenAiModels(
+        hostResolver.resolve(settingsRepository.localLlmAddress.first()), settingsRepository.localApiKey.first()
+    )
+
     override suspend fun getAvailableModels(): List<String> {
         val providerId = settingsRepository.selectedProviderId.first()
         val address = settingsRepository.localLlmAddress.first()

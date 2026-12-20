@@ -1,6 +1,7 @@
 @file:OptIn(kotlin.time.ExperimentalTime::class)
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.organize
 
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -108,7 +109,7 @@ fun FileOrganizeContent(
             if (selectedTag != null) {
                 // Files for selected tag (extracted component)
                 TaggedFilesView(
-                    tagName = selectedTag.name,
+                    tagName = LocalPrivacy.current.tag(selectedTag.id, selectedTag.name),
                     files = taggedFiles,
                     onRemoveTag = { file -> onRemoveTagFromFile(file, selectedTag) }
                 )
@@ -193,6 +194,7 @@ fun FileOrganizeTopBar(
             title = {
                 TextField(
                     value = searchQuery,
+                    visualTransformation = LocalPrivacy.current.queryTransformation,
                     onValueChange = onSearchQueryChange,
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = { Text("Search files...") },

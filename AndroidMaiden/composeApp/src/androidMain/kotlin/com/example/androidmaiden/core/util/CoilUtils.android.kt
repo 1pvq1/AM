@@ -223,18 +223,9 @@ private fun extractApkIconBitmap(context: Context, apkPath: String): Bitmap? {
         appInfo.sourceDir = apkPath
         appInfo.publicSourceDir = apkPath
 
-        val drawable: Drawable? = try {
-            val res = pm.getResourcesForApplication(appInfo)
-            if (appInfo.icon != 0) {
-                res.getDrawable(appInfo.icon, context.theme)
-            } else {
-                appInfo.loadIcon(pm)
-            }
-        } catch (t: Throwable) {
-            appInfo.loadIcon(pm)
-        }
-
-        drawable?.let { drawableToBitmap(it) }
+        if (appInfo.icon == 0) return null
+        val resources = pm.getResourcesForApplication(appInfo)
+        drawableToBitmap(resources.getDrawable(appInfo.icon, null))
     } catch (t: Throwable) {
         null
     }

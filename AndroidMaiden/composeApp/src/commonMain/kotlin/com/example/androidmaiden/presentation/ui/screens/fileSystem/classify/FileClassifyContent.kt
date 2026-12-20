@@ -1,5 +1,6 @@
-package com.example.androidmaiden.presentation.ui.screens.fileSystem.classify
+    package com.example.androidmaiden.presentation.ui.screens.fileSystem.classify
 
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -235,7 +236,11 @@ fun FileClassifyContent(
     }
 
     // Global Preview Overlay (for search results)
-    previewFile?.let { file ->
+    if (LocalPrivacy.current.active && previewFile != null) {
+        AlertDialog(onDismissRequest = { previewFile = null },
+            text = { com.example.androidmaiden.presentation.privacy.ProtectionHint() },
+            confirmButton = { TextButton(onClick = { previewFile = null }) { Text("OK") } })
+    } else previewFile?.let { file ->
         FilePreviewOverlay(
             file = file,
             onDismiss = { previewFile = null }

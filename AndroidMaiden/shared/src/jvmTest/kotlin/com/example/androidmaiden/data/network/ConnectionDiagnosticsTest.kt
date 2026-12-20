@@ -21,6 +21,37 @@ class ConnectionDiagnosticsTest {
     }
 
     @Test
+    fun providerDirectoriesKeepKeysOnTheirOwnOrigin() = runTest {
+        val engine = MockEngine { request ->
+            when (request.url.host) {
+                "generativelanguage.googleapis.com" -> {
+                    assertEquals("example", request.headers["x-goog-api-key"])
+                    assertNull(request.headers[HttpHeaders.Authorization])
+                    respond("""{"models":[{"name":"models/test-model"}]}""")
+                }
+                "api.openai.com" -> {
+                    assertEquals("Bearer example", request.headers[HttpHeaders.Authorization])
+                    respond("""{"data":[{"id":"test-model"}]}""")
+                }
+                "example.test" -> respond("", HttpStatusCode.Found,
+                    io.ktor.http.headersOf(HttpHeaders.Location, "https://redirect.test/models"))
+                else -> error("Unexpected redirect")
+            }
+        }
+        HttpClient(engine).use { client ->
+            val diagnostics = NetworkManager(client, unchangedHost)
+            for (id in listOf("gemini", "openai")) {
+                val response = diagnostics.checkModels(id, "https://example.test", "example")
+                assertEquals(listOf("test-model"), (response as ConnectionCheckResult.Response).models)
+            }
+            val redirect = diagnostics.checkModels("custom", "https://example.test", "example")
+            assertEquals("302", (redirect as ConnectionCheckResult.Response).status.take(3))
+            val invalid = diagnostics.checkModels("custom", "http://example.test", "example")
+            assertEquals(FailureKind.INVALID_URL, (invalid as ConnectionCheckResult.Failure).kind)
+        }
+    }
+
+    @Test
     fun localCheckResolvesHostAndAuthenticatesModelsRequest() = runTest {
         val engine = MockEngine { request ->
             assertEquals("http://10.0.2.2:1234/v1/models", request.url.toString())

@@ -37,13 +37,15 @@ class FileOrganizationRepository(
     private val dao: FileMetadataDao,
     private val storage: FileStorage,
     private val workspace: FileWorkspaceRepository,
-    private val clock: TimeProvider
+    private val clock: TimeProvider,
+    private val privacy: SettingsRepository? = null
 ) {
     private val edits = Mutex()
     val rules = dao.organizationRules()
     val draft = dao.observeSuggestionDraft()
 
     suspend fun saveRule(rule: FileOrganizationRule) = edits.withLock {
+        check(privacy?.filesProtected() != true) { "File protection active" }
         require(rule.name.isNotBlank()) { "Enter a rule name" }
         require(rule.category == null || rule.category in FileTypeUtils.categories)
         require(rule.minimumBytes == null || rule.minimumBytes >= 0)
@@ -54,7 +56,10 @@ class FileOrganizationRepository(
             revision = (previous?.revision ?: 0) + 1))
     }
 
-    suspend fun deleteRule(id: String) = edits.withLock { dao.removeOrganizationRule(id) }
+    suspend fun deleteRule(id: String) = edits.withLock {
+        check(privacy?.filesProtected() != true) { "File protection active" }
+        dao.removeOrganizationRule(id)
+    }
 
     suspend fun start(ruleId: String, scope: SuggestionScope) = edits.withLock {
         val rule = checkNotNull(dao.organizationRule(ruleId)) { "Rule is unavailable" }

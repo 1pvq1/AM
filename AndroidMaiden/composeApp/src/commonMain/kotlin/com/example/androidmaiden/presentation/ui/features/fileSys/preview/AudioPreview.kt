@@ -1,5 +1,9 @@
 package com.example.androidmaiden.presentation.ui.features.fileSys.preview
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.*
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,18 +23,35 @@ import com.example.androidmaiden.domain.model.FileItem
  */
 @Composable
 fun AudioPreview(file: FileItem) {
-    var isPlaying by remember { mutableStateOf(false) }
-    var progress by remember { mutableFloatStateOf(0f) }
+    if (LocalPrivacy.current.active) return
+    val actions = LocalFileActions.current
+    if (actions == null) {
+        Surface { Text("Audio playback unavailable", Modifier.padding(16.dp)) }
+        return
+    }
+    val current by actions.state.collectAsState()
+    DisposableEffect(actions, file.path) {
+        actions.prepareAudio(file)
+        onDispose {
+            if (!actions.miniPlayerEnabled.value) actions.dismiss()
+        }
+    }
+    val state = current.takeIf { it.path == file.path } ?: AudioState(file.name, Playback.Loading)
+    AudioPreviewCard(state, actions::toggle, actions::seek, retry = { actions.prepareAudio(file) })
+}
 
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        val path = file.path
-        AudioPlayer(
-            url = path,
-            playWhenReady = isPlaying
-        )
-
+@Composable
+internal fun AudioPreviewCard(
+    state: AudioState,
+    toggle: () -> Unit,
+    seek: (Long) -> Unit,
+    retry: () -> Unit
+) {
+    val playing = state.phase == Playback.Playing
+    Box(Modifier.fillMaxSize().safeDrawingPadding().padding(top = 72.dp)
+        .verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
         Card(
-            modifier = Modifier.padding(32.dp).fillMaxWidth(),
+            modifier = Modifier.padding(16.dp).widthIn(max = 480.dp).fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f)),
             shape = RoundedCornerShape(24.dp)
         ) {
@@ -49,28 +70,35 @@ fun AudioPreview(file: FileItem) {
                 }
 
                 Spacer(Modifier.height(24.dp))
-                Text(file.name, style = MaterialTheme.typography.titleLarge, maxLines = 2, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(state.name, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("Local Audio File", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.outline)
 
                 Spacer(Modifier.height(16.dp))
-                Slider(
-                    value = progress,
-                    onValueChange = { progress = it }
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = { /* TODO: Previous */ }) { Icon(Icons.Default.SkipPrevious, null, modifier = Modifier.size(32.dp)) }
-                    FilledIconButton(
-                        onClick = { isPlaying = !isPlaying },
-                        modifier = Modifier.size(64.dp)
-                    ) {
-                        Icon(if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow, null, modifier = Modifier.size(32.dp))
+                when (state.phase) {
+                    Playback.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Playback.Failed -> {
+                        Text("Unable to play file")
+                        TextButton(retry) { Text("Retry") }
                     }
-                    IconButton(onClick = { /* TODO: Next */ }) { Icon(Icons.Default.SkipNext, null, modifier = Modifier.size(32.dp)) }
+                    else -> {
+                        if (state.duration > 0) AudioProgress(state, seek)
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton({ seek((state.position - 10_000).coerceAtLeast(0)) }, enabled = state.duration > 0) {
+                                Icon(Icons.Default.Replay10, "Back 10 seconds")
+                            }
+                            FilledIconButton(toggle, Modifier.size(64.dp)) {
+                                Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                    if (playing) "Pause" else "Play", Modifier.size(32.dp))
+                            }
+                            IconButton({ seek((state.position + 10_000).coerceAtMost(state.duration)) }, enabled = state.duration > 0) {
+                                Icon(Icons.Default.Forward10, "Forward 10 seconds")
+                            }
+                        }
+                    }
                 }
             }
         }

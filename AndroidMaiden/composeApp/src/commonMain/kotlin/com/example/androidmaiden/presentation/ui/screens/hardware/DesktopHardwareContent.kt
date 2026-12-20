@@ -1,6 +1,7 @@
 package com.example.androidmaiden.presentation.ui.screens.hardware
 
 import androidx.compose.foundation.*
+import com.example.androidmaiden.domain.models.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.*
 import androidx.compose.material.icons.automirrored.filled.*
@@ -112,6 +113,7 @@ private fun ModelResourceCard(state: DesktopHardwareState, onModelSettings: () -
         val status = state.runtime
         ResourceRow("Active model", status.modelName ?: "None loaded")
         ResourceRow("Runtime", status.summary())
+        state.routing?.let { ResourceRow("Routing", listOfNotNull(it.stateLabel, it.tier?.name).joinToString(" · ")) }
         status.notice?.let { Text(it) }
         state.operations.values.sortedBy { it.activity.ordinal }.forEach { operation ->
             HorizontalDivider()
@@ -163,6 +165,7 @@ private fun ResourceRow(label: String, value: String) {
 }
 
 private val exampleHardwareState = DesktopHardwareState(
+    routing = ModelSnapshot(Residency.Ready, "Gemma 4 E4B", DispatchMode.Quality),
     sample = DesktopResources(10, 0.14, 0.08, 16L shl 30, 2L shl 30, 4L shl 30, 256L shl 20, 3L shl 30,
         DesktopBattery(85, "AC attached")),
     runtime = LocalInferenceStatus(LocalInferenceActivity.GENERATING, LocalBackend.GPU, modelName = "Gemma 4 E4B"),
@@ -184,7 +187,7 @@ private fun DesktopSystemPreview() {
 /** Previews app readings and a model phase. */
 @Preview
 @Composable
-private fun DesktopAppPreview() {
+internal fun DesktopAppPreview() {
     MaterialTheme { DesktopHardwareContent(exampleHardwareState, HardwareDisplay.APP, {}, {}, {}) }
 }
 

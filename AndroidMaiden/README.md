@@ -89,10 +89,10 @@ If you face any issues, please report them on [YouTrack](https://youtrack.jetbra
 
 On Apple Silicon macOS, run `./scripts/deploy-macos.sh` from this directory with an arm64 JDK 21.
 The script verifies the runtime, purpose strings and helpers before updating a symlink.
-Releases use `~/Applications/AndroidMaiden.app` and `~/.androidmaiden`. The v0.3.0 alpha uses
+Releases use `~/Applications/AndroidMaiden.app` and `~/.androidmaiden`. The v0.3.0 prereleases use
 `~/Applications/AndroidMaiden Preview.app` and `~/.androidmaiden-preview`. Both can discover
 the same Gallery model. The preview starts with its own settings and chats. Previous bundles
-remain in `.artifacts/macos-arm64`. Quit any older preview before launching Alpha 5. It migrates the preview profile to Room v14, which earlier builds cannot open.
+remain in `.artifacts/macos-arm64`. Back up the destination profile before updating. Room v18 cannot be opened with older builds.
 
 Media preparation requires local FFmpeg and ffprobe in a Homebrew or system bin directory.
 Alternatively set `MAIDEN_FFMPEG` to the absolute executable path with ffprobe alongside.

@@ -21,7 +21,7 @@ class AndroidModelScanner(
     private val context: Context
 ) : ModelScanner {
 
-    private val supportedExtensions = setOf("task", "bin", "tflite", "gguf", "onnx", "litert")
+    private val supportedExtensions = setOf("litertlm")
 
     override suspend fun scanForModels(): List<LocalAiModel> = withContext(Dispatchers.IO) {
         val discoveredModels = mutableListOf<LocalAiModel>()
@@ -89,6 +89,7 @@ class AndroidModelScanner(
     private fun traverseDocumentTree(docFile: DocumentFile, results: MutableList<LocalAiModel>, sourceTag: String) {
         try {
             if (docFile.isDirectory) {
+                if (docFile.name == ".androidmaiden-models" || docFile.name?.startsWith("AndroidMaiden-") == true) return
                 docFile.listFiles().forEach { child ->
                     traverseDocumentTree(child, results, sourceTag)
                 }
@@ -115,6 +116,7 @@ class AndroidModelScanner(
         }
     }
 
+    /** Materializes an approved document under an immutable content identity. */
     override suspend fun parseModelFromUri(uriString: String, sourceTag: String): Result<LocalAiModel> = withContext(Dispatchers.IO) {
         try {
             val uri = Uri.parse(uriString)
@@ -129,8 +131,8 @@ class AndroidModelScanner(
                 // Ignore if URI does not support persistable permissions
             }
 
-            if (uri.scheme == "file") {
-                val file = File(uri.path ?: uriString)
+            if (uri.scheme == "file" || uriString.startsWith("/")) {
+                val file = if (uriString.startsWith("/")) File(uriString) else File(uri.path ?: uriString)
                 if (file.exists()) {
                     return@withContext Result.success(createModelFromFile(file, sourceTag))
                 }
@@ -150,40 +152,51 @@ class AndroidModelScanner(
             }
 
             val extension = displayName.substringAfterLast('.', "task").lowercase()
-            val format = mapExtensionToFormat(extension)
-
+            require(extension == "litertlm") { "Choose a .litertlm file." }
             // Cache or bridge stream to local cache file for native C++ engine access
-            val cachedFile = File(context.cacheDir, "cached_$displayName")
-            if (!cachedFile.exists() || cachedFile.length() == 0L) {
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    cachedFile.outputStream().use { output ->
-                        input.copyTo(output)
+            val key = java.security.MessageDigest.getInstance("SHA-256").digest(uriString.encodeToByteArray()).toHexString()
+            val folder = context.filesDir.resolve("imports").resolve(key).apply { mkdirs() }
+            val hash = java.security.MessageDigest.getInstance("SHA-256")
+            val stage = File.createTempFile("model", ".part", folder)
+            try {
+                checkNotNull(context.contentResolver.openInputStream(uri)).use { input ->
+                    stage.outputStream().use { output ->
+                        val buffer = ByteArray(262144)
+                        while (true) {
+                            ensureActive()
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            hash.update(buffer, 0, n)
+                            output.write(buffer, 0, n)
+                        }
+                        output.fd.sync()
                     }
                 }
+                check(sizeBytes <= 0 || sizeBytes == stage.length())
+                check(stage.inputStream().use { input ->
+                    val bytes = ByteArray(8)
+                    input.read(bytes) == 8 && bytes.decodeToString() == "LITERTLM"
+                }) { "Invalid LiteRT-LM header." }
+                val target = folder.resolve(hash.digest().toHexString()).apply { mkdirs() }.resolve(File(displayName).name)
+                if (!target.exists()) check(stage.renameTo(target))
+                else check(target.length() == stage.length()) { "Runtime copy changed. Remove it and import again." }
+                Result.success(createModelFromFile(target, sourceTag))
+            } finally {
+                stage.delete()
             }
-
-            val model = LocalAiModel(
-                id = uriString.hashCode().toString(),
-                name = displayName,
-                path = cachedFile.absolutePath,
-                uriString = uriString,
-                format = format,
-                sizeBytes = if (sizeBytes > 0) sizeBytes else cachedFile.length(),
-                sourceTag = sourceTag,
-                isAvailable = cachedFile.exists()
-            )
-
-            Result.success(model)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
 
+    /** Uses a stable local path for durable imports. */
     private fun createModelFromFile(file: File, sourceTag: String): LocalAiModel {
         val extension = file.extension.lowercase()
         return LocalAiModel(
-            id = file.absolutePath.hashCode().toString(),
-            name = file.name,
+            id = file.absolutePath,
+            name = file.nameWithoutExtension,
             path = file.absolutePath,
             uriString = file.absolutePath,
             format = mapExtensionToFormat(extension),
@@ -193,6 +206,7 @@ class AndroidModelScanner(
         )
     }
 
+    /** Maps the bundle extension to its native runtime format. */
     private fun mapExtensionToFormat(extension: String): ModelFileFormat {
         return when (extension) {
             "task" -> ModelFileFormat.TASK
@@ -200,6 +214,7 @@ class AndroidModelScanner(
             "tflite" -> ModelFileFormat.TFLITE
             "gguf" -> ModelFileFormat.GGUF
             "onnx" -> ModelFileFormat.ONNX
+            "litertlm" -> ModelFileFormat.LITERT_LM
             "litert" -> ModelFileFormat.LITERT
             else -> ModelFileFormat.UNKNOWN
         }

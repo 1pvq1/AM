@@ -3,6 +3,7 @@ package com.example.androidmaiden.presentation.ui.screens.settings.llm
 import androidx.lifecycle.*
 import com.example.androidmaiden.data.repository.*
 import com.example.androidmaiden.domain.model.*
+import com.example.androidmaiden.domain.models.*
 import com.example.androidmaiden.domain.repository.*
 import com.example.androidmaiden.domain.hardware.repository.*
 import com.example.androidmaiden.domain.hardware.model.*
@@ -53,7 +54,8 @@ class LocalModelViewModel(
     private val controls: LocalInferenceControls? = null,
     private val picker: LocalModelFilePicker? = null,
     private val profiles: LocalModelProfiles,
-    monitor: DesktopResourceMonitor? = null
+    monitor: DesktopResourceMonitor? = null,
+    val router: TierRouter? = null
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(
         LocalModelUiState(
@@ -82,15 +84,15 @@ class LocalModelViewModel(
 
     /** Observes catalog updates without overwriting in-progress operations. */
     private fun observeRepositoryState() {
-        val repo = localModelRepository ?: return
-        viewModelScope.launch {
+        val repo = localModelRepository
+        if (repo != null) viewModelScope.launch {
             combine(
                 repo.availableModels, repo.grantedFolderUris, repo.discoveryIssue
             ) { models, folders, issue ->
                 _uiState.update { it.copy(availableModels = models, grantedFolders = folders, discoveryIssue = issue) }
             }.collect()
         }
-        combine(repo.activeModel, profiles.configuration, profiles.defaults) { model, config, default ->
+        combine(repo?.activeModel ?: flowOf(null), profiles.configuration, profiles.defaults) { model, config, default ->
             _uiState.update {
                 it.copy(activeModel = model, profile = config.profiles[model?.id] ?: default, presets = config.presets,
                     runtimeError = if (model?.id == it.activeModel?.id) it.runtimeError else null)
@@ -118,7 +120,11 @@ class LocalModelViewModel(
     }
 
     /** Selects the model by identifier. */
-    fun selectModel(modelId: String) = scan { setActiveModel(modelId) }
+    fun selectModel(modelId: String) {
+        val model = uiState.value.availableModels.find { it.id == modelId }
+        if (router != null && model != null && model.path.startsWith("content:")) router.library.importSource(model.path)
+        else scan { setActiveModel(modelId) }
+    }
 
     /** Saves the edited profile for the same model that owns the draft. */
     fun saveProfile(modelId: String, profile: LocalModelProfile) {
@@ -148,6 +154,16 @@ class LocalModelViewModel(
         val model = state.activeModel ?: return
         if (!state.canRun || state.selectedLoaded) return
         runtimeCommand(RuntimeCommand.LOAD) { initialize(model).getOrThrow() }
+    }
+
+    fun loadInstalled(model: LocalAiModel) {
+        val state = uiState.value
+        if (state.isScanning || state.availableModels.none { it.id == model.id && it.isAvailable }) return
+        runtimeCommand(RuntimeCommand.LOAD) {
+            // The engine authorizes the explicit file on its IO dispatcher before loading.
+            initialize(model).getOrThrow()
+            localModelRepository?.setActiveModel(model.id)
+        }
     }
 
     fun unloadModel() {

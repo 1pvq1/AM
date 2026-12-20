@@ -18,7 +18,7 @@ class InstalledGemmaTest {
         val instruction = MutableStateFlow<String?>(null)
         val engine = DesktopInferenceEngine(
             profileFor = { LocalRequestProfile(options.value, instruction.value) },
-            openRuntime = LiteRtRuntimeFactory(cache)::open
+            openRuntime = LiteRtRuntimeFactory(cache.toFile())::open
         )
         try {
             val firstPrompt = "My secret word is pineapple. Reply with only OK."

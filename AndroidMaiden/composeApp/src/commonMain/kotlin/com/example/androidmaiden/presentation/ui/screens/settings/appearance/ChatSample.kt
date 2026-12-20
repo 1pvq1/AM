@@ -1,12 +1,16 @@
 package com.example.androidmaiden.presentation.ui.screens.settings.appearance
 
 import androidx.compose.foundation.BorderStroke
+import com.example.androidmaiden.domain.service.WaveformFrame
+import com.example.androidmaiden.presentation.ui.screens.interaction.components.AudioVisualizer
+import com.example.androidmaiden.presentation.ui.screens.interaction.components.VoiceWaveformStyle
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -24,13 +28,16 @@ import com.example.androidmaiden.presentation.ui.screens.interaction.surfaceColo
 import com.example.androidmaiden.presentation.ui.theme.core.*
 import kotlinx.coroutines.CancellationException
 
-private enum class Playback { IDLE, PLAYING, FAILED }
+internal enum class Playback { IDLE, PLAYING, FAILED }
 
 /** Localized examples only. No chat session, message IDs or draft state are involved. */
 @Composable
 internal fun ChatSample(
     settings: ChatDisplaySettings,
     engineId: String,
+    voiceStyle: String? = null,
+    sharedPlayback: MutableState<Playback>? = null,
+    onConversation: (() -> Unit)? = null,
     playSample: (suspend (String, String) -> Unit)?
 ) {
     val colors = MaterialTheme.colorScheme
@@ -40,7 +47,8 @@ internal fun ChatSample(
     val reply = stringResource("settings_sample_reply")
     val spoken = "$heading $reply"
     val speechAvailable = playSample != null
-    var playback by remember(engineId, spoken, speechAvailable) { mutableStateOf(Playback.IDLE) }
+    val fallback = remember(engineId, spoken, speechAvailable) { mutableStateOf(Playback.IDLE) }
+    var playback by (sharedPlayback ?: fallback)
     if (playback == Playback.PLAYING && playSample != null) {
         LaunchedEffect(engineId, spoken) {
             try {
@@ -63,6 +71,11 @@ internal fun ChatSample(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource("settings_preview"), Modifier.weight(1f),
                     style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+                if (voiceStyle != null && onConversation != null) {
+                    IconButton(onConversation) {
+                        Icon(Icons.Default.Forum, stringResource("chat_preview_conversation"))
+                    }
+                }
                 if (speechAvailable) {
                     val playing = playback == Playback.PLAYING
                     IconButton(onClick = { playback = if (playing) Playback.IDLE else Playback.PLAYING }) {
@@ -74,10 +87,26 @@ internal fun ChatSample(
             if (playback == Playback.FAILED) {
                 Text(stringResource("settings_sample_failed"), color = colors.error, style = MaterialTheme.typography.bodySmall)
             }
+            if (voiceStyle != null || playback == Playback.PLAYING) {
+                val frames = remember { mutableStateOf(WaveformFrame(0.4f)) }
+                if (voiceStyle != "off") {
+                    LaunchedEffect(playback, voiceStyle) {
+                        val start = withFrameMillis { it }
+                        do {
+                            val elapsed = withFrameMillis { it } - start
+                            frames.value = WaveformFrame(if (playback == Playback.PLAYING) 0.85f else 0.35f, elapsedMillis = elapsed)
+                        } while (playback == Playback.PLAYING || elapsed < 900)
+                    }
+                    AudioVisualizer(frames, if (voiceStyle == "wave") VoiceWaveformStyle.RIBBON else VoiceWaveformStyle.BARS,
+                        false, Modifier.fillMaxWidth().height(AppSpacing.section * 2))
+                }
+                Text(spoken, style = MaterialTheme.typography.bodyMedium)
+                return@Column
+            }
             if (virtual) {
                 Surface(Modifier.align(Alignment.CenterHorizontally), shape = CircleShape,
                     color = colors.primaryContainer, contentColor = colors.onPrimaryContainer) {
-                    Icon(Icons.Default.SmartToy, null, Modifier.padding(AppSpacing.small).size(36.dp))
+                    Icon(Icons.Default.SmartToy, null, Modifier.padding(AppSpacing.small).size(AppSpacing.section + AppSpacing.medium))
                 }
             } else {
                 Surface(Modifier.align(Alignment.End), shape = MaterialTheme.shapes.large,

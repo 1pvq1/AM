@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.cells
 
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.formatWorkspaceSize
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -14,11 +15,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.compose.AsyncImage
 import com.example.androidmaiden.core.util.*
 import com.example.androidmaiden.domain.model.FileItem
 import com.example.androidmaiden.presentation.ui.features.fileSys.ViewMode
@@ -34,29 +33,22 @@ import com.example.androidmaiden.presentation.ui.features.fileSys.ViewMode
 fun ImagesCell(
     file: FileItem,
     viewMode: ViewMode,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    thumbnail: Boolean = false
 ) {
-    val subcategory = remember(file) { FileTypeUtils.getImageSubcategory(file) }
+    val source = if (thumbnail) "" else " • " + remember(file) { FileTypeUtils.getImageSubcategory(file) }.displayName
     val defaultPainter = rememberVectorPainter(Icons.Default.Image)
 
     if (viewMode == ViewMode.GRID) {
         Card(shape = MaterialTheme.shapes.small, modifier = modifier) {
             Box {
-                AsyncImage(
-                    model = file.path,
-                    contentDescription = file.name,
-                    placeholder = defaultPainter,
-                    error = defaultPainter,
-                    fallback = defaultPainter,
-                    modifier = Modifier.aspectRatio(1f).fillMaxWidth(),
-                    contentScale = ContentScale.Crop
-                )
+                FileThumbnail(file, defaultPainter, Modifier.aspectRatio(1f).fillMaxWidth())
                 Surface(
                     color = Color.Black.copy(alpha = 0.5f),
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 ) {
                     Text(
-                        text = file.name,
+                        text = LocalPrivacy.current.name(file.path, file.name, file.isDirectory),
                         color = Color.White,
                         fontSize = 10.sp,
                         maxLines = 1,
@@ -68,21 +60,14 @@ fun ImagesCell(
         }
     } else {
         ListItem(
-            headlineContent = { Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            headlineContent = { Text(LocalPrivacy.current.name(file.path, file.name, file.isDirectory), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             supportingContent = { 
                 val resolution = if (file.width != null && file.height != null) " • ${file.width}x${file.height}" else ""
-                Text("${formatWorkspaceSize(file.size)} • ${formatDateTime(file.lastModified)}$resolution • ${subcategory.displayName}")
+                Text("${formatWorkspaceSize(file.size)} • ${formatDateTime(file.lastModified)}$resolution$source",
+                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"))
             },
             leadingContent = {
-                AsyncImage(
-                    model = file.path,
-                    contentDescription = file.name,
-                    placeholder = defaultPainter,
-                    error = defaultPainter,
-                    fallback = defaultPainter,
-                    modifier = Modifier.size(40.dp).clip(MaterialTheme.shapes.extraSmall),
-                    contentScale = ContentScale.Crop
-                )
+                FileThumbnail(file, defaultPainter, Modifier.size(40.dp).clip(MaterialTheme.shapes.extraSmall))
             },
             modifier = modifier
         )
@@ -108,15 +93,7 @@ fun VideosCell(
     if (viewMode == ViewMode.GRID) {
         Card(modifier = modifier.fillMaxWidth()) {
             Box {
-                AsyncImage(
-                    model = file.path,
-                    contentDescription = file.name,
-                    placeholder = defaultPainter,
-                    error = defaultPainter,
-                    fallback = defaultPainter,
-                    modifier = Modifier.aspectRatio(16/9f).fillMaxWidth(),
-                    contentScale = ContentScale.Crop
-                )
+                FileThumbnail(file, defaultPainter, Modifier.aspectRatio(16/9f).fillMaxWidth())
                 Icon(
                     imageVector = Icons.Default.PlayCircle,
                     contentDescription = null,
@@ -148,11 +125,11 @@ fun VideosCell(
                     style = MaterialTheme.typography.labelSmall
                 )
             }
-            Text(file.name, modifier = Modifier.padding(4.dp), maxLines = 1, style = MaterialTheme.typography.labelSmall)
+            Text(LocalPrivacy.current.name(file.path, file.name, file.isDirectory), modifier = Modifier.padding(4.dp), maxLines = 1, style = MaterialTheme.typography.labelSmall)
         }
     } else {
         ListItem(
-            headlineContent = { Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            headlineContent = { Text(LocalPrivacy.current.name(file.path, file.name, file.isDirectory), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             supportingContent = { 
                 val durationText = file.duration?.let { " • ${formatDuration(it)}" } ?: ""
                 val resolution = if (file.width != null && file.height != null) " • ${file.width}x${file.height}" else ""
@@ -160,15 +137,7 @@ fun VideosCell(
             },
             leadingContent = {
                 Box {
-                    AsyncImage(
-                        model = file.path,
-                        contentDescription = file.name,
-                        placeholder = defaultPainter,
-                        error = defaultPainter,
-                        fallback = defaultPainter,
-                        modifier = Modifier.size(40.dp).clip(MaterialTheme.shapes.extraSmall),
-                        contentScale = ContentScale.Crop
-                    )
+                    FileThumbnail(file, defaultPainter, Modifier.size(40.dp).clip(MaterialTheme.shapes.extraSmall))
                     Icon(
                         imageVector = Icons.Default.PlayCircle,
                         contentDescription = null,

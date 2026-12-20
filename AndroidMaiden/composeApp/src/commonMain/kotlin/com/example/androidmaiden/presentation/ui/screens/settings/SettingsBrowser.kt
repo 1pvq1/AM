@@ -18,6 +18,10 @@ import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalDensity
+import com.example.androidmaiden.presentation.ui.components.CategoryLabel
+import com.example.androidmaiden.presentation.ui.components.CategoryTile
+import com.example.androidmaiden.presentation.ui.components.categoryColumns
+import com.example.androidmaiden.presentation.ui.components.categoryTileHeight
 import com.example.androidmaiden.presentation.ui.components.LocalSettingsHeaderProvided
 import com.example.androidmaiden.presentation.ui.theme.core.AppSpacing
 import com.example.androidmaiden.presentation.ui.theme.core.withTabularFigures
@@ -49,12 +53,12 @@ internal data class SettingsEntry(
 internal fun searchWords(query: String) = query.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
 
 internal fun settingsColumns(width: Float, scale: Float, category: WindowSizeCategory): Int {
-    val available = width / scale.coerceAtLeast(1f)
-    return when (category) {
-        WindowSizeCategory.Compact -> if (available >= 312) 2 else 1
-        WindowSizeCategory.Medium -> (available / 216).toInt().coerceIn(1, 3)
-        WindowSizeCategory.Expanded -> (available / 216).toInt().coerceIn(1, 4)
+    val limit = when (category) {
+        WindowSizeCategory.Compact -> 2
+        WindowSizeCategory.Medium -> 3
+        WindowSizeCategory.Expanded -> 4
     }
+    return categoryColumns(width, scale, limit)
 }
 
 @Composable
@@ -149,7 +153,12 @@ internal fun SettingsBrowser(
             if (detail) {
                 SettingsPanes(entries, active, navigation, detailScroll, { reveal = null; onSelect(it) }, sectionContent)
             } else BoxWithConstraints(Modifier.widthIn(max = contentWidth).fillMaxSize().padding(horizontal = AppSpacing.large)) {
+                val chatHeight = maxHeight - AppSpacing.section * 2
                 val columns = if (grid) settingsColumns(maxWidth.value, LocalDensity.current.fontScale, widthCategory) else 1
+                val tiles = if (grid) entries.associate { entry ->
+                    entry.section to CategoryLabel(entry.title, summary(entry.section))
+                } else emptyMap()
+                val tileHeight = if (grid) categoryTileHeight(maxWidth, columns, tiles.values) else 0.dp
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(columns),
                     state = if (words.isEmpty()) browseState else searchState,
@@ -201,11 +210,23 @@ internal fun SettingsBrowser(
                             }
                         } else {
                             val expanded = selected == entry.section
-                            SectionCard(entry, summary(entry.section), grid && !expanded, expanded, {
+                            val toggle: () -> Unit = {
                                 reveal = null
                                 close()
                                 onSelect(if (expanded) null else entry.section)
-                            }) { sectionContent(entry.section) }
+                            }
+                            if (grid && !expanded) {
+                                CategoryTile(tiles.getValue(entry.section), entry.section.icon, tileHeight,
+                                    stringResource("settings_expand"), toggle)
+                            } else {
+                                SectionCard(entry, if (expanded) "" else summary(entry.section), expanded, toggle) {
+                                    if (entry.section == SettingsSection.CHAT) {
+                                        Box(Modifier.heightIn(max = chatHeight.coerceAtLeast(AppSpacing.section))) {
+                                            sectionContent(entry.section)
+                                        }
+                                    } else sectionContent(entry.section)
+                                }
+                            }
                         }
                     }
                 }
@@ -218,7 +239,6 @@ internal fun SettingsBrowser(
 private fun SectionCard(
     entry: SettingsEntry,
     summary: String,
-    tile: Boolean,
     expanded: Boolean,
     toggle: () -> Unit,
     content: @Composable () -> Unit
@@ -228,27 +248,20 @@ private fun SectionCard(
         Column(Modifier.animateContentSize()) {
             val label = stringResource(if (expanded) "settings_collapse" else "settings_expand")
             Column(
-                Modifier.fillMaxWidth().heightIn(min = if (tile) 124.dp else 48.dp)
+                Modifier.fillMaxWidth().heightIn(min = 48.dp)
                     .clickable(onClickLabel = label, onClick = toggle)
                     .padding(horizontal = AppSpacing.large, vertical = AppSpacing.medium),
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.small)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AppSpacing.medium)) {
                     Icon(entry.section.icon, null, tint = colors.primary)
-                    if (tile) Spacer(Modifier.weight(1f))
-                    else Column(Modifier.weight(1f)) {
+                    Column(Modifier.weight(1f)) {
                         Text(entry.title, style = MaterialTheme.typography.titleMedium)
                         if (!expanded && summary.isNotBlank()) {
                             Text(summary, style = MaterialTheme.typography.bodyMedium.withTabularFigures(), color = colors.onSurfaceVariant)
                         }
                     }
                     Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, label)
-                }
-                if (tile) {
-                    Column {
-                        Text(entry.title, style = MaterialTheme.typography.titleMedium)
-                        Text(summary, style = MaterialTheme.typography.bodyMedium.withTabularFigures(), color = colors.onSurfaceVariant)
-                    }
                 }
             }
             if (expanded) {
@@ -318,7 +331,9 @@ private fun SettingsPanes(
             }
         }
         key(active) {
-            Column(Modifier.weight(2.3f).fillMaxHeight().verticalScroll(detailScroll).padding(bottom = AppSpacing.large)) {
+            Column(Modifier.weight(2.3f).fillMaxHeight()
+                .then(if (active == SettingsSection.CHAT) Modifier else Modifier.verticalScroll(detailScroll))
+                .padding(bottom = AppSpacing.large)) {
                 Text(stringResource(active.titleResId), Modifier.padding(vertical = AppSpacing.medium),
                     style = MaterialTheme.typography.titleLarge)
                 Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {

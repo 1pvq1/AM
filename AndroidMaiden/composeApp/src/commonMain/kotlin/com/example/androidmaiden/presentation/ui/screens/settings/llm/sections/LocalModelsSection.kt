@@ -1,100 +1,27 @@
 package com.example.androidmaiden.presentation.ui.screens.settings.llm.sections
 
-import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Computer
-import androidx.compose.material3.MaterialTheme
-import com.example.androidmaiden.presentation.ui.screens.settings.llm.ProbeState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import com.example.androidmaiden.presentation.ui.screens.settings.llm.LocalModelUiState
-import com.example.androidmaiden.presentation.ui.screens.settings.llm.components.LocalModelPickerSection
+import com.example.androidmaiden.presentation.ui.screens.settings.llm.*
+import com.example.androidmaiden.presentation.ui.screens.settings.llm.components.ModelSelectionSetting
 import com.example.androidmaiden.presentation.ui.screens.settings.llm.components.LocalProviderFields
 import com.example.androidmaiden.presentation.ui.views.ExpandableLlmProviderItem
-import com.example.androidmaiden.presentation.ui.views.SettingsSectionHeader
-import org.jetbrains.compose.ui.tooling.preview.Preview
 
-/**
- * Section for local model configuration, supporting local device on-device models and LAN servers.
- */
 @Composable
-fun LocalModelsSection(
-    localLlmAddress: String,
-    localApiKey: String,
-    probe: ProbeState,
-    refreshing: Boolean,
-    refreshFailed: Boolean,
-    onLocalLlmAddressChange: (String) -> Unit,
-    onLocalApiKeyChange: (String) -> Unit,
-    onConnect: () -> Unit,
-    onManageModels: () -> Unit,
-    localModelUiState: LocalModelUiState = LocalModelUiState(),
-    onScanLocalModels: () -> Unit = {},
-    onSelectLocalModel: (String) -> Unit = {},
-    onImportLocalModel: () -> Unit = {},
-    onAddFolderClick: () -> Unit = {}
+internal fun LanService(
+    state: AdvancedLlmSettingsUiState,
+    address: (String) -> Unit,
+    key: (String) -> Unit,
+    connect: () -> Unit,
+    manage: () -> Unit,
+    choose: (String, String) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        SettingsSectionHeader(title = "Local Models")
-
-        if (localModelUiState.canDiscoverModels) {
-            LocalModelPickerSection(
-                uiState = localModelUiState,
-                onScanClick = onScanLocalModels,
-                onSelectModel = onSelectLocalModel,
-                onImportClick = onImportLocalModel,
-                onAddFolderClick = onAddFolderClick
-            )
-        }
-
-        // --- LAN Subsection ---
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = "LAN",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.secondary
-            )
-            
-            ExpandableLlmProviderItem(
-                name = "LM Studio",
-                icon = Icons.Default.Computer,
-                description = "Connect to LM Studio running on your PC."
-            ) {
-                LocalProviderFields(
-                    address = localLlmAddress,
-                    apiKey = localApiKey,
-                    probe = probe,
-                    refreshing = refreshing,
-                    refreshFailed = refreshFailed,
-                    onAddressChange = onLocalLlmAddressChange,
-                    onApiKeyChange = onLocalApiKeyChange,
-                    onConnect = onConnect,
-                    onManageModels = onManageModels
-                )
-            }
-        }
+    val endpoint = state.localLlmAddress.substringBefore('?').substringBefore('#').substringAfterLast('@')
+    ExpandableLlmProviderItem("LAN · LM Studio", Icons.Default.Computer,
+        endpoint.ifBlank { "Local service address" }, state.status("local"), state.probe(NetworkProbe.LOCAL).unsuccessful) {
+        LocalProviderFields(state.localLlmAddress, state.localApiKey, state.probe(NetworkProbe.LOCAL),
+            state.isFetchingModels, state.modelRefreshFailed, address, key, connect, manage)
+        ModelSelectionSetting(state, "local", choose)
     }
-}
-
-/**
- * Preview for LocalModelsSection.
- */
-@Preview
-@Composable
-fun LocalModelsSectionPreview() {
-    LocalModelsSection(
-        localLlmAddress = "http://192.168.1.100:1234",
-        localApiKey = "",
-        probe = ProbeState.Http(200, 42),
-        refreshing = false,
-        refreshFailed = false,
-        onLocalLlmAddressChange = {},
-        onLocalApiKeyChange = {},
-        onConnect = {},
-        onManageModels = {}
-    )
 }

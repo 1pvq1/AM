@@ -57,6 +57,8 @@ enum class HiddenFilterMode(val label: String, val description: String) {
     ONLY_HIDDEN("Hidden Only", "Display system hidden files and folders separately")
 }
 
+enum class FileHeaderPosition { START, CENTER, END }
+
 /**
  * Composite configuration state holding UI control appearance choices.
  *
@@ -75,5 +77,6 @@ data class ControlAppearanceConfig(
     val fileItemDescriptionMode: FileItemDescriptionMode = FileItemDescriptionMode.CONCISE,
     val fileItemIconStyle: FileItemIconStyle = FileItemIconStyle.DEFAULT,
     val fileItemShowDetails: Boolean = true,
-    val hiddenFilterMode: HiddenFilterMode = HiddenFilterMode.SHOW_ALL
+    val hiddenFilterMode: HiddenFilterMode = HiddenFilterMode.SHOW_ALL,
+    val fileHeaderPosition: FileHeaderPosition = FileHeaderPosition.START
 )

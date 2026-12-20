@@ -4,20 +4,23 @@ Welcome to the development journey of **AndroidMaiden**! This roadmap outlines o
 
 ---
 
-## Local intelligence and voice
+## v0.3.0 — Multimodal Composer
 
-The [release matrix](../qa/LocalVoiceMultimodal.md) tracks evidence and remaining checks.
+The Android release brings ordered attachments, editable audio instructions, streamed segment progress and persistent reply versions to chat. The local model library adds verified downloads, model selection and recoverable replacements. See the [release checks](../qa/LocalVoiceMultimodal.md), [model library](../qa/ModelLibrary.md) and [model updates](../qa/ModelUpdates.md).
 
-| Milestone | Status | Next acceptance check |
-| --- | --- | --- |
-| v0.2.0 RC1 | Packaged on macOS | Verify live dictation and permission recovery |
-| v0.2.0 | Release candidate | Complete voice checks and document device coverage |
-| v0.3.0 Alpha 1 | Ordered draft and message attachments | Exercise termination during large imports |
-| Alpha 2 | Shared tray, desktop drops and native pickers | Check Finder drag and paste, mobile document access and accessibility |
-| Alpha 3 | Local image and follow-up verified | Evaluate distinct images, OCR and translation with labeled fixtures |
-| Alpha 4 | Audio questions, transcription and translation | Compare vocals and window boundaries with reference annotations |
-| Beta | Mixed Gemma input and versioned history | Test long conversations, model switches and provider limits |
-| v0.3.0 | Pending | Complete performance, accessibility and release checks |
+The APK supports arm64-v8a and x86_64. Local inference depends on a compatible model and sufficient memory. Hardware-specific behavior still requires physical device validation.
+
+## v0.4.0 — Reliability and everyday use
+
+These are proposed objectives for planning only. Implementation has not started.
+
+| Objective | Acceptance target |
+| --- | --- |
+| Mobile reliability | Exercise imports, microphone permission recovery, speech handoff, memory pressure and model switching on representative devices. Publish a capability matrix with measured limits. |
+| Long conversations | Profile scrolling, Markdown parsing, first output and memory with 1,000 messages. Improve the largest measured bottleneck and verify that edits and context changes invalidate reused state. |
+| Audio and accessibility | Compare recognition and translation with time-aligned references. Check keyboard navigation, screen readers, reduced motion, RTL and large text across both chat layouts. |
+| Model and file recovery | Exercise interrupted transfers, revoked folder permissions and storage exhaustion. Demonstrate rollback with two real model revisions and preserve working files and assignments. |
+| Safe upgrades | Plan backup and restore checks for chats, attachments and settings. Define an upgrade path for existing APK signers before considering any signing change. |
 
 ## Foundation
 

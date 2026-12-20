@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.features.fileSys.preview
 
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -13,6 +14,7 @@ import com.example.androidmaiden.domain.model.FileItem
  */
 @Composable
 fun VideoPreview(file: FileItem) {
+    if (LocalPrivacy.current.active) return
     Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center

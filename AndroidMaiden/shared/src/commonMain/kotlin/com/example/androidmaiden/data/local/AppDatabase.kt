@@ -15,6 +15,9 @@ expect object AppDatabaseConstructor : RoomDatabaseConstructor<AppDatabase> {
  */
 @Database(
     entities = [
+        ModelRecord::class, AppSummary::class,
+        AppAssociation::class,
+        AppScan::class,
         FileMetadata::class, 
         Tag::class, 
         FileTagXRef::class, 
@@ -30,6 +33,8 @@ expect object AppDatabaseConstructor : RoomDatabaseConstructor<AppDatabase> {
         FileSuggestionSelection::class,
         FileDirtyDirectory::class,
         FileScanRun::class,
+        CleanReview::class,
+        CleanRow::class,
         CleanupRule::class,
         CleanupFingerprint::class,
         RecycleEntry::class,
@@ -43,11 +48,13 @@ expect object AppDatabaseConstructor : RoomDatabaseConstructor<AppDatabase> {
         TodoEntity::class,
         TodoReminderChange::class,
     ],
-    version = 14,
+    version = 18,
     exportSchema = true,
 )
 @ConstructedBy(AppDatabaseConstructor::class)
 abstract class AppDatabase : RoomDatabase() {
+    /** Returns the persistent model queue. */
+    abstract fun modelDao(): ModelDao
     /**
      * Provides access to the file metadata DAO.
      */

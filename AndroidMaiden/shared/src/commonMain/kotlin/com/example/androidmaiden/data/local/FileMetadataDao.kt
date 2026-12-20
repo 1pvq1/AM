@@ -4,7 +4,7 @@ import androidx.room.*
 import kotlinx.coroutines.flow.Flow
 
 // Classify existing indexes immediately, including files discovered before this view existed.
-private const val DISPLAY_TYPE = """
+internal const val DISPLAY_TYPE = """
     CASE WHEN category = 'Images' AND instr(lower(path), '/.thumbnails/') > 0
          THEN 'Thumbnails' ELSE category END
 """
@@ -14,6 +14,82 @@ private const val DISPLAY_TYPE = """
  */
 @Dao
 interface FileMetadataDao {
+    @Query("SELECT * FROM CleanReview WHERE scope = 'all'")
+    suspend fun cleanReview(): CleanReview?
+
+    @Query("SELECT * FROM CleanRow")
+    suspend fun previousFindings(): List<CleanRow>
+
+    @Query("SELECT reason, COUNT(*) AS count, SUM(bytes) AS bytes FROM CleanRow WHERE generation = :generation GROUP BY reason ORDER BY bytes DESC, reason")
+    suspend fun cleanTotals(generation: String): List<CleanTotal>
+
+    @Query("""SELECT * FROM CleanRow WHERE generation = :generation
+        AND (:exact IS NULL OR path = :exact) AND (:reason IS NULL OR reason = :reason)
+        AND (:query = '' OR instr(lower(path), lower(:query)) > 0 OR instr(lower(label), lower(:query)) > 0
+            OR instr(lower(packageId), lower(:query)) > 0)
+        ORDER BY bytes DESC, path LIMIT :limit OFFSET :offset""")
+    suspend fun cleanPage(generation: String, reason: String?, query: String, exact: String?, limit: Int, offset: Int): List<CleanRow>
+
+    @Query("DELETE FROM CleanRow")
+    suspend fun clearCleanRows()
+
+    @Insert suspend fun insertCleanRows(rows: List<CleanRow>)
+    @Upsert suspend fun saveCleanReview(review: CleanReview)
+
+    /** Readers see one complete generation even if publication is interrupted. */
+    @Transaction
+    suspend fun publishCleanReview(review: CleanReview, rows: List<CleanRow>) {
+        clearCleanRows()
+        insertCleanRows(rows)
+        saveCleanReview(review)
+    }
+
+    @Query("SELECT * FROM file_app_scan_state WHERE volume = :volume")
+    suspend fun appScan(volume: String): AppScan?
+
+    @Query("SELECT * FROM file_app_summary WHERE volume = :volume ORDER BY category, displayName COLLATE NOCASE, packageName")
+    suspend fun appSummaries(volume: String): List<AppSummary>
+
+    @Query("""SELECT a.path, f.size, a.evidence FROM file_app_association a
+        JOIN file_metadata f ON f.path = a.path
+        WHERE a.volume = :volume AND a.packageName = :pkg AND f.isTrash = 0 AND f.isDirectory = 0
+        ORDER BY a.path""")
+    fun appMembers(volume: String, pkg: String): Flow<List<com.example.androidmaiden.data.repository.AppFile>>
+
+    @Query("""SELECT a.path, a.packageName, s.displayName, a.evidence FROM file_app_association a
+        JOIN file_app_summary s ON s.packageName = a.packageName AND a.volume = s.volume
+        WHERE a.path IN (:paths) ORDER BY s.scannedAt DESC, a.packageName""")
+    suspend fun appSources(paths: List<String>): List<AppSource>
+
+    @Query("DELETE FROM file_app_summary WHERE volume = :volume")
+    suspend fun clearSummaries(volume: String)
+
+    @Query("DELETE FROM file_app_association WHERE volume = :volume")
+    suspend fun clearAssociations(volume: String)
+
+    @Insert suspend fun insertSummaries(rows: List<AppSummary>)
+    @Insert suspend fun insertAssociations(rows: List<AppAssociation>)
+    @Upsert suspend fun saveAppScan(scan: AppScan)
+
+    @Transaction
+    suspend fun replaceApps(scan: AppScan, summaries: List<AppSummary>, links: List<AppAssociation>) {
+        clearAssociations(scan.volume)
+        clearSummaries(scan.volume)
+        insertSummaries(summaries)
+        insertAssociations(links)
+        saveAppScan(scan)
+    }
+
+    @RawQuery(observedEntities = [FileMetadata::class, FileTagXRef::class])
+    fun classifyGroups(query: RoomRawQuery): Flow<List<FileBucket>>
+
+    @RawQuery(observedEntities = [FileMetadata::class, FileTagXRef::class])
+    fun classifyWindow(query: RoomRawQuery): Flow<List<FileMetadata>>
+
+    @RawQuery
+    suspend fun classifyPosition(query: RoomRawQuery): Int?
+
+
     /**
      * Returns a flow of file metadata for children of the given parent path.
      */
@@ -484,7 +560,8 @@ interface FileMetadataDao {
     @Query("""
         SELECT * FROM file_metadata
         WHERE isTrash = 0 AND (:folder IS NULL OR parentPath = :folder)
-            AND (:search = '' OR name LIKE '%' || :search || '%')
+            AND (:root IS NULL OR substr(path, 1, length(:root) + 1) = :root || '/')
+            AND (:search = '' OR instr(lower(name), lower(:search)) > 0)
             AND (:untagged = 0 OR NOT EXISTS (
                 SELECT 1 FROM file_tag_xref x WHERE x.path = file_metadata.path
             ))
@@ -498,7 +575,7 @@ interface FileMetadataDao {
     """)
     fun observeOrganizePage(
         folder: String?, search: String, include: Set<Long>, exclude: Set<Long>,
-        includedCount: Int, untagged: Boolean, limit: Int
+        includedCount: Int, untagged: Boolean, limit: Int, root: String? = null
     ): Flow<List<FileWithTags>>
 
     @Query("SELECT * FROM file_organization_rules ORDER BY name, id")

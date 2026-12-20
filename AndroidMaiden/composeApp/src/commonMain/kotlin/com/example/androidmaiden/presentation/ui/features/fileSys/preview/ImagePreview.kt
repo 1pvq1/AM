@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.features.fileSys.preview
 
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
@@ -19,6 +20,7 @@ import kotlin.math.*
  */
 @Composable
 fun ImagePreview(file: FileItem, manualRotation: Float, onToggleUi: () -> Unit) {
+    if (LocalPrivacy.current.active) return
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     var gestureRotation by remember { mutableFloatStateOf(0f) }

@@ -16,18 +16,19 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.androidmaiden.presentation.ui.theme.core.AppSpacing
 import com.example.androidmaiden.platform.stringResource
 
 /**
  * Composable for entering the API key.
  */
 @Composable
-fun ApiKeySetting(apiKey: String, onApiKeyChange: (String) -> Unit) {
+fun ApiKeySetting(apiKey: String, onApiKeyChange: (String) -> Unit, optional: Boolean = false) {
     val focusManager = LocalFocusManager.current
     OutlinedTextField(
         value = apiKey,
         onValueChange = onApiKeyChange,
-        label = { Text(stringResource(id = "settings_llm_api_key")) },
+        label = { Text(stringResource(if (optional) "llm_optional_key" else "settings_llm_api_key")) },
         placeholder = { Text(stringResource(id = "settings_llm_api_key_placeholder")) },
         leadingIcon = {
             Icon(
@@ -48,6 +49,6 @@ fun ApiKeySetting(apiKey: String, onApiKeyChange: (String) -> Unit) {
         visualTransformation = PasswordVisualTransformation(),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .padding(horizontal = AppSpacing.large, vertical = AppSpacing.small)
     )
 }

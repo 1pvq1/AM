@@ -7,8 +7,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 
-internal const val VOICE_PCM_RATE = 16_000
-
 /** Decode the first audio stream to 16 kHz mono PCM. No media is copied or transmitted. */
 internal suspend fun readPcmFile(file: File, onFrame: suspend (WaveformFrame, Int) -> Unit) {
     val spectrum = SpeechSpectrum()
@@ -24,7 +22,7 @@ internal suspend fun readPcmFile(file: File, onFrame: suspend (WaveformFrame, In
         }
         samples.fill(0, fromIndex = read)
         count += read
-        onFrame(spectrum.analyze(samples, count * 1_000 / VOICE_PCM_RATE), clipped)
+        onFrame(spectrum.analyze(samples, (count * 1_000 + VOICE_PCM_RATE - 1) / VOICE_PCM_RATE), clipped)
     }
 }
 

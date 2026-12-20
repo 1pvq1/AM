@@ -1,5 +1,7 @@
 package com.example.androidmaiden.presentation.ui.screens.interaction.components
 
+import com.example.androidmaiden.presentation.privacy.LocalDeveloperDisplay
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
@@ -31,13 +33,14 @@ internal fun segmentTime(millis: Long): String {
 
 @Composable
 internal fun TurnIndicator(turn: ChatTurnProgress, limited: Boolean = limitVoiceMotion()) {
+    val display = LocalDeveloperDisplay.current
     val audio = turn.audio
     val colors = MaterialTheme.colorScheme
     if (turn.phase == TurnPhase.STREAMING || turn.phase == TurnPhase.COMPLETED) return
     val label = when (turn.phase) {
         TurnPhase.DISPATCHING -> stringResource("turn_dispatch")
         TurnPhase.PREPARING -> stringResource("turn_prepare")
-        TurnPhase.LOADING -> stringResource("turn_load", turn.model ?: stringResource("audio_model"))
+        TurnPhase.LOADING -> stringResource("turn_load", turn.model?.takeIf { display.model && !LocalPrivacy.current.active } ?: stringResource("audio_model"))
         TurnPhase.SEGMENTS -> stringResource(when (audio?.intent) {
             AudioIntent.TRANSLATE -> "turn_translate"
             AudioIntent.TRANSCRIBE -> "turn_transcribe"
@@ -56,7 +59,7 @@ internal fun TurnIndicator(turn: ChatTurnProgress, limited: Boolean = limitVoice
                     style = MaterialTheme.typography.titleSmall)
                 if (audio?.total != null) Text("${audio.segments.size} / ${audio.total}",
                     style = MaterialTheme.typography.labelMedium.withTabularFigures())
-                Elapsed(turn)
+                if (display.developer && display.timing) Elapsed(turn)
             }
             if (audio != null && turn.phase != TurnPhase.ASSEMBLING) AudioSegmentProgress(audio, limited)
         }

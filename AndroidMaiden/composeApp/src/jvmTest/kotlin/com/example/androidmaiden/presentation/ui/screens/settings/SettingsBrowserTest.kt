@@ -42,7 +42,7 @@ class SettingsBrowserTest {
     @Test
     fun togglingViewPreservesOpenSectionAndAllowsCollapse() {
         var active by mutableStateOf<SettingsSection?>(null)
-        val scene = ImageComposeScene(360, 700, density = Density(1f)) {
+        val scene = ImageComposeScene(320, 700, density = Density(1f, 1.2f)) {
             AppTheme(themeMode = ThemeMode.LIGHT) {
                 SettingsBrowser(Compact, active, { active = it }) { PreviewAppearanceSettingsGroup() }
             }
@@ -56,12 +56,13 @@ class SettingsBrowserTest {
         }
         try {
             repeat(2) { scene.render().close() }
-            click(320f, 32f)
+            click(280f, 32f)
             click(240f, 90f)
             assertEquals(SettingsSection.LANGUAGE, active)
-            click(320f, 32f)
+            click(280f, 32f)
             assertEquals(SettingsSection.LANGUAGE, active)
-            click(120f, 145f)
+            // Switching layouts scrolls the open section directly below the toolbar.
+            click(120f, 90f)
             assertNull(active)
         } finally {
             scene.close()
@@ -236,6 +237,9 @@ class SettingsBrowserTest {
 
     @Test
     fun columnsAdaptToAvailableWidthAndFontSize() {
+        assertEquals(2, settingsColumns(264f, 1.1f, Compact))
+        assertEquals(2, settingsColumns(288f, 1.2f, Compact))
+        assertEquals(2, settingsColumns(328f, 1.3f, Compact))
         assertEquals(2, settingsColumns(328f, 1f, Compact))
         assertEquals(1, settingsColumns(328f, 1.4f, Compact))
         assertEquals(2, settingsColumns(540f, 1f, Compact))
@@ -268,6 +272,7 @@ class SettingsBrowserTest {
                                     SettingsSection.CHAT -> "Regular"
                                     SettingsSection.NETWORK -> "Check Connectivity"
                                     SettingsSection.LLM -> "Default Model"
+                                    SettingsSection.FILES -> "180 days"
                                     SettingsSection.NOTIFICATIONS -> "Unavailable"
                                     SettingsSection.DEVELOPER -> "Off"
                                     SettingsSection.ABOUT -> "App Version"
@@ -309,6 +314,8 @@ class SettingsBrowserTest {
         capture("detail-rtl", 840, TodoReminderDelivery.BLOCKED, rtl = true)
         capture("controls", 360, TodoReminderDelivery.UNSUPPORTED, controls = true)
         capture("list", 360, TodoReminderDelivery.UNSUPPORTED, section = null)
+        capture("narrow-grid", 320, TodoReminderDelivery.UNSUPPORTED, section = null, layout = SettingsLayout.GRID)
+        capture("rtl-grid", 360, TodoReminderDelivery.UNSUPPORTED, rtl = true, section = null, layout = SettingsLayout.GRID, theme = ThemeMode.DARK)
         capture("grid", 360, TodoReminderDelivery.UNSUPPORTED, section = null, layout = SettingsLayout.GRID)
         capture("desktop", 1060, TodoReminderDelivery.UNSUPPORTED, section = null, layout = SettingsLayout.GRID)
         capture("phone", 340, TodoReminderDelivery.UNSUPPORTED, section = SettingsSection.APPEARANCE)

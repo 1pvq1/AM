@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem
 
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
@@ -34,7 +35,8 @@ fun FileContentStatus(
     requestAccess: (() -> Unit)? = null,
     attemptAt: Long? = null,
     scope: String? = null,
-    reason: String? = null
+    reason: String? = null,
+    timeLabel: String = "Last verified"
 ) {
     var details by remember { mutableStateOf(false) }
     val label = when (state) {
@@ -61,7 +63,7 @@ fun FileContentStatus(
                 label = { Text(label) }
             )
             if (verifiedAt != null) {
-                Text("Last verified ${formatDateTime(verifiedAt)}",
+                Text("$timeLabel ${formatDateTime(verifiedAt)}",
                     Modifier.weight(1f).padding(start = 8.dp),
                     style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"))
             } else Spacer(Modifier.weight(1f))
@@ -80,7 +82,7 @@ fun FileContentStatus(
             ) {
                 Text("Status details", style = MaterialTheme.typography.titleLarge)
                 Text(label)
-                scope?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                scope?.let { Text(LocalPrivacy.current.path(it), style = MaterialTheme.typography.bodyMedium) }
                 Text(when (reason ?: status) {
                     "ProtectedPath" -> "Android protects private system paths and other apps’ Android/data and Android/obb folders."
                     "ReadOnlyMount" -> "This volume is mounted read-only. Files can be browsed."
@@ -92,7 +94,7 @@ fun FileContentStatus(
                     "IoFailure", "Error" -> "The file listing could not be read."
                     else -> "The index shows the files available from the latest readable listing."
                 })
-                verifiedAt?.let { Text("Last verified ${formatDateTime(it)}",
+                verifiedAt?.let { Text("$timeLabel ${formatDateTime(it)}",
                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")) }
                 attemptAt?.let { Text("Last attempt ${formatDateTime(it)}",
                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")) }

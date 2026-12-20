@@ -3,7 +3,10 @@ package com.example.androidmaiden.platform
 import com.example.androidmaiden.data.local.AttachmentMember
 import com.example.androidmaiden.domain.model.ChatImage
 import com.example.androidmaiden.domain.service.*
-import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
@@ -11,10 +14,45 @@ import android.media.ExifInterface
 import java.io.ByteArrayOutputStream
 
 internal class MobileAttachmentProcessor : AttachmentProcessor {
-    override fun windows(path: String) = emptyFlow<AudioWindow>()
+    override fun windows(path: String) = flow {
+        val windows = PcmWindows { emit(it) }
+        decodeAndroidPcm(path) { windows.append(it, it.size) }
+        windows.finish()
+    }.flowOn(Dispatchers.IO).buffer(0)
+
+    private suspend fun audio(item: AttachmentMember, path: String): PreparedAttachment {
+        val spectrum = SpeechSpectrum()
+        val samples = ShortArray(spectrum.sampleCount)
+        var count = 0L
+        var level = 0f
+        val bands = FloatArray(16)
+        fun analyze() {
+            val frame = spectrum.analyze(samples, count * 1000 / VOICE_PCM_RATE)
+            level = maxOf(level, frame.level)
+            for (i in bands.indices) bands[i] = maxOf(bands[i], frame.bands[i])
+        }
+        decodeAndroidPcm(path) { bytes ->
+            val data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+            while (data.hasRemaining()) {
+                samples[(count % samples.size).toInt()] = data.short
+                count++
+                if (count % samples.size == 0L) analyze()
+            }
+        }
+        require(count > 0) { "The recording contains no audio." }
+        if (count % samples.size != 0L) {
+            samples.fill(0, (count % samples.size).toInt())
+            analyze()
+        }
+        val duration = (count * 1000 + VOICE_PCM_RATE - 1) / VOICE_PCM_RATE
+        val seconds = (duration + 500) / 1000
+        val part = if (duration <= 20_000) ChatContentPart.Audio(windows(path).first().wave) else null
+        return PreparedAttachment(item, part, "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}",
+            WaveformFrame(level, bands.toList(), duration))
+    }
+
     override suspend fun prepare(item: AttachmentMember, path: String): PreparedAttachment {
-        if (item.kind != ChatAttachmentKind.IMAGE) return PreparedAttachment(item, null, item.name,
-            problem = "Audio processing requires desktop Gemma.")
+        if (item.kind == ChatAttachmentKind.AUDIO) return audio(item, path)
         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, options)
         val w = options.outWidth

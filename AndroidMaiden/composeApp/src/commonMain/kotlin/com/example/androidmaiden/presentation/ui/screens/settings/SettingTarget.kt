@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.settings
 
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.LocalFileActions
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.foundation.focusable
@@ -29,16 +30,18 @@ internal enum class SettingTarget(val section: SettingsSection, val label: Strin
     DYNAMIC_COLOR(APPEARANCE, "settings_appearance_dynamic_color", "settings_appearance_dynamic_color_desc"),
     BUTTONS(APPEARANCE, "settings_appearance_button_style", "settings_appearance_button_style_both",
         "settings_appearance_button_style_icon_only", "settings_appearance_button_style_text_only"),
+    MINI_PLAYER(APPEARANCE, "settings_mini_player", "settings_mini_player_summary"),
     IMMERSIVE(APPEARANCE, "settings_immersive_display", "settings_immersive_display_summary"),
     APP_ICON(APPEARANCE, "settings_app_icon"),
-    CONTROLS(APPEARANCE, "settings_controls", "settings_controls_summary"),
+    CONTROLS(APPEARANCE, "settings_controls", "settings_controls_summary", "settings_file_header_position"),
     APP_LANGUAGE(LANGUAGE, "settings_language_title", *Language.entries.map { it.stringResId }.toTypedArray()),
     CHAT_VIEW(CHAT, "chat_view_setting", "chat_display_settings", "chat_regular_view", "chat_virtual_view"),
     READING(CHAT, "chat_reading_style", "chat_bubbles", "chat_anchored_paragraphs"),
     BACKGROUND(CHAT, "settings_chat_personalization_background", "chat_background_muted",
         "chat_background_companion", "chat_background_accent"),
     MARKDOWN(CHAT, "chat_rich_markdown", "chat_rich_markdown_description"),
-    DICTATION(CHAT, "voice_engine", "voice_language", "voice_visualizer"),
+    MARKDOWN_SAMPLE(CHAT, "chat_preview_markdown"),
+    DICTATION(CHAT, "voice_engine", "voice_language", "voice_translate_to", "voice_visualizer"),
     SPEECH(CHAT, "chat_speech_engine", "chat_speech_system"),
     TEST_ALL(NETWORK, "probe_all", "probe_services"),
     GOOGLE(NETWORK, "probe_google"),
@@ -51,18 +54,34 @@ internal enum class SettingTarget(val section: SettingsSection, val label: Strin
     MODEL(LLM, "settings_llm_default_model", "settings_llm_model_version"),
     API_KEY(LLM, "settings_llm_api_key"),
     ADDRESS(LLM, "settings_advanced_llm_local_address_label"),
+    PRESETS(LLM, "llm_prompt_presets"),
     ADVANCED(LLM, "settings_advanced_title", "settings_advanced_llm_title"),
+    DOWNLOAD_AGE(FILES, "settings_download_age", "settings_download_help"),
     REMINDERS(NOTIFICATIONS, "settings_reminders", "settings_notifications_description"),
     DIAGNOSTICS(DEVELOPER, "chat_developer_mode", "chat_diagnostics_title", "chat_developer_description"),
+    DEV_CONTEXT(DEVELOPER, "dev_context", "chat_diagnostics_title"),
+    DEV_TOKENS(DEVELOPER, "dev_tokens", "chat_diagnostics_title"),
+    DEV_MODEL(DEVELOPER, "dev_model", "chat_diagnostics_title"),
+    DEV_HARDWARE(DEVELOPER, "dev_hardware", "chat_diagnostics_title"),
+    DEV_TIMING(DEVELOPER, "dev_timing", "chat_diagnostics_title"),
+    DEV_ATTACHMENTS(DEVELOPER, "dev_attachments", "chat_diagnostics_title"),
+    DEV_EXPORT(DEVELOPER, "dev_export", "chat_diagnostics_title"),
+    DEV_PROTECT(DEVELOPER, "dev_protect", "dev_privacy"),
+    DEV_NAMES(DEVELOPER, "dev_names", "dev_privacy"),
+    DEV_PREVIEWS(DEVELOPER, "dev_previews", "dev_privacy"),
+    DEV_PATHS(DEVELOPER, "dev_paths", "dev_privacy"),
+    DEV_IDENTITIES(DEVELOPER, "dev_identities", "dev_privacy"),
     VERSION(ABOUT, "settings_about_app_version")
 }
 
 @Composable
 internal fun searchSettings(words: List<String>): List<SettingsEntry> {
+    val playback = LocalFileActions.current != null
     val immersive = LocalImmersiveDisplay.current != null
     val icons = LocalAppIconSelection.current != null
     return SettingTarget.entries.filter {
         when (it) {
+            SettingTarget.MINI_PLAYER -> playback
             SettingTarget.IMMERSIVE -> immersive
             SettingTarget.APP_ICON -> icons
             else -> true

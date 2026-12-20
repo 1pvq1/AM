@@ -46,7 +46,7 @@ class InstalledMediaTest {
         val model = DesktopModelScanner().parseModelFromUri(location).getOrThrow()
         val engine = DesktopInferenceEngine(
             profileFor = { LocalRequestProfile(LocalModelProfile(replyTokens = 80)) },
-            openRuntime = LiteRtRuntimeFactory(File("build/media-cache").toPath())::open
+            openRuntime = LiteRtRuntimeFactory(File("build/media-cache"))::open
         )
         suspend fun ask(prompt: String, parts: List<ChatContentPart>, history: List<ChatMessage> = emptyList()): String {
             val start = TimeSource.Monotonic.markNow()

@@ -1,5 +1,7 @@
 package com.example.androidmaiden.presentation.ui.screens.interaction.components
 
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.formatWorkspaceSize
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
@@ -56,7 +58,8 @@ internal fun AttachmentTray(
     selectedIntent: String?,
     insertText: (String) -> Unit
 ) {
-    var preview by remember { mutableStateOf<String?>(null) }
+    val privacy = LocalPrivacy.current
+    var preview by remember(privacy.active) { mutableStateOf<String?>(null) }
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().padding(ChatSpacing.small)) {
         FlowRow(
@@ -67,22 +70,22 @@ internal fun AttachmentTray(
             attachments.forEach { item ->
                 Surface(shape = MaterialTheme.shapes.medium, color = colors.surfaceContainerHigh) {
                     FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
-                        Row(Modifier.clickable { preview = item.member.key }.padding(ChatSpacing.small),
+                        Row(Modifier.clickable(enabled = !privacy.active) { preview = item.member.key }.padding(ChatSpacing.small),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(ChatSpacing.small)) {
                             val image = item.part as? ChatContentPart.Image
                             val wave = item.waveform
                             when {
                                 item.problem != null -> Icon(Icons.Default.ErrorOutline, null, tint = colors.error)
-                                image != null -> AsyncImage(image.value.bytes, null, Modifier.size(44.dp))
-                                wave != null -> AudioVisualizer(rememberUpdatedState(wave), VoiceWaveformStyle.BARS,
+                                image != null && !privacy.hideMedia -> AsyncImage(image.value.bytes, null, Modifier.size(44.dp))
+                                wave != null && !privacy.hideMedia -> AudioVisualizer(rememberUpdatedState(wave), VoiceWaveformStyle.BARS,
                                     false, Modifier.size(64.dp, 36.dp))
                                 else -> Icon(Icons.Default.Description, null, tint = colors.primary)
                             }
                             Column(Modifier.widthIn(max = 160.dp)) {
-                                Text(item.member.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                Text(privacy.name(item.member.key, item.member.name), maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.labelLarge)
-                                Text(if (item.preparing) stringResource("media_processing") else item.problem ?: item.details, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                Text(if (item.preparing) stringResource("media_processing") else if (privacy.active) formatWorkspaceSize(item.member.size) else item.problem ?: item.details, maxLines = 2, overflow = TextOverflow.Ellipsis,
                                     color = if (item.problem == null) colors.onSurfaceVariant else colors.error,
                                     style = MaterialTheme.typography.labelSmall.withTabularFigures())
                             }
@@ -103,11 +106,11 @@ internal fun AttachmentTray(
             }
         }
     }
-    attachments.firstOrNull { it.member.key == preview }?.let { item ->
+    if (!privacy.active) attachments.firstOrNull { it.member.key == preview }?.let { item ->
         Dialog(onDismissRequest = { preview = null }) {
             Surface(shape = MaterialTheme.shapes.large) {
                 Column(Modifier.padding(ChatSpacing.medium), verticalArrangement = Arrangement.spacedBy(ChatSpacing.small)) {
-                    Text(item.member.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(privacy.name(item.member.key, item.member.name), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(item.problem ?: item.details, style = MaterialTheme.typography.labelMedium)
                     val document = (item.part as? ChatContentPart.Text)?.value
                     val pages = remember(document) { document?.let(::textPages).orEmpty() }

@@ -1,5 +1,8 @@
 package com.example.androidmaiden.presentation.ui.screens.interaction.components
 
+import com.example.androidmaiden.domain.model.DeveloperDisplaySettings
+import com.example.androidmaiden.presentation.privacy.LocalDeveloperDisplay
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -51,12 +54,14 @@ import kotlin.math.roundToLong
 
 @Composable
 internal fun ChatContextButton(provider: LlmProvider?, modelId: String?, modelName: String?) {
+    val display = LocalDeveloperDisplay.current
+    if (!display.hasDetails) return
     val workspace = LocalChatWorkspace.current
     val recorded = workspace?.metrics?.collectAsState()?.value ?: ChatTurnMetrics()
     val recent = recorded.takeIf { it.providerId == provider?.id && it.modelId == modelId } ?: ChatTurnMetrics()
     val capacity = workspace?.capabilities?.collectAsState()?.value?.contextLimit
     val metrics = recent.copy(contextLimit = recent.contextLimit ?: capacity)
-    val progress = metrics.promptContextFraction
+    val progress = metrics.promptContextFraction.takeIf { display.context }
     val usageDescription = progress?.let { stringResource("chat_context_percent", "${(it * 100).roundToInt()}%") }
     val focus = LocalFocusManager.current
     var open by rememberSaveable(workspace?.currentSessionId) { mutableStateOf(false) }
@@ -70,8 +75,7 @@ internal fun ChatContextButton(provider: LlmProvider?, modelId: String?, modelNa
         iconContent = { description -> ContextGlyph(progress, description) }
     )
     if (open) {
-        val developer = workspace?.developerMode?.collectAsState()?.value == true
-        ChatContextPanel(provider, modelId, modelName, metrics, developer) { open = false }
+        ChatContextPanel(provider, modelId, modelName, metrics, display) { open = false }
     }
 }
 
@@ -101,12 +105,14 @@ private fun ChatContextPanel(
     modelId: String?,
     modelName: String?,
     metrics: ChatTurnMetrics,
-    developer: Boolean,
+    display: DeveloperDisplaySettings,
     onClose: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        val hardware by rememberChatHardware().collectAsState(ChatHardwareSample())
+        val privacy = LocalPrivacy.current
+        val hardware = if (display.hardware) rememberChatHardware().collectAsState(ChatHardwareSample()).value
+            else ChatHardwareSample()
         Surface(
             modifier = Modifier.padding(ChatSpacing.large).widthIn(max = ChatLayout.detailWidth).fillMaxWidth(),
             shape = MaterialTheme.shapes.extraLarge,
@@ -124,12 +130,12 @@ private fun ChatContextPanel(
                     Column(Modifier.weight(1f)) {
                         Text(stringResource("chat_context_title"), style = MaterialTheme.typography.titleLarge)
                         val selection = listOfNotNull(modelName, provider?.name).joinToString(" · ")
-                        if (selection.isNotEmpty()) {
-                            Text(selection, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                        if (display.model && selection.isNotEmpty()) {
+                            Text(privacy.detail(selection), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    if (developer) CopyChatSnapshot(provider?.id, modelId, metrics, hardware)
+                    if (display.developer && display.export) CopyChatSnapshot(provider?.id, modelId, metrics, hardware, display)
                     AdaptiveActionButton(
                         Icons.Default.Close, stringResource("chat_action_close"), onClick = onClose,
                         tooltip = stringResource("chat_close_context_details")
@@ -139,8 +145,8 @@ private fun ChatContextPanel(
                     Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(ChatSpacing.large),
                     verticalArrangement = Arrangement.spacedBy(ChatSpacing.medium)
                 ) {
-                    ContextWindowCard(metrics)
-                    if (developer) LocalChatWorkspace.current?.let { workspace ->
+                    if (display.context) ContextWindowCard(metrics)
+                    if (display.developer && display.attachments) LocalChatWorkspace.current?.let { workspace ->
                         val support = workspace.capabilities.collectAsState().value.inputs
                         val draft = workspace.composer.collectAsState().value
                         val files = workspace.attachments.collectAsState().value
@@ -155,26 +161,26 @@ private fun ChatContextPanel(
                             MetricLine(stringResource("media_draft"), "${files.size}/${support.maximumFiles} · ${files.sumOf { it.member.size } / 1024} KiB")
                             files.forEach { item ->
                                 val details = if (item.waveform != null) "${item.details} · 16 kHz" else item.details
-                                MetricLine(item.member.name, item.problem ?: details)
+                                MetricLine(privacy.name(item.member.key, item.member.name), privacy.detail(item.problem ?: details))
                             }
                             workspace.preparationMillis?.takeIf { files.isNotEmpty() }?.let { MetricLine(stringResource("media_preparation"), "$it ms") }
-                            workspace.attachmentProgress?.let { DetailNote(it) }
+                            workspace.attachmentProgress?.let { DetailNote(privacy.detail(it)) }
                         }
                     }
                     BoxWithConstraints(Modifier.fillMaxWidth()) {
-                        if (maxWidth >= ChatLayout.detailGridWidth) {
+                        if (display.tokens && display.hardware && maxWidth >= ChatLayout.detailGridWidth) {
                             Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(ChatSpacing.medium)) {
                                 TokenCard(metrics, Modifier.weight(1f).fillMaxHeight())
                                 DeviceCard(hardware, Modifier.weight(1f).fillMaxHeight())
                             }
                         } else {
                             Column(verticalArrangement = Arrangement.spacedBy(ChatSpacing.medium)) {
-                                TokenCard(metrics, Modifier.fillMaxWidth())
-                                DeviceCard(hardware, Modifier.fillMaxWidth())
+                                if (display.tokens) TokenCard(metrics, Modifier.fillMaxWidth())
+                                if (display.hardware) DeviceCard(hardware, Modifier.fillMaxWidth())
                             }
                         }
                     }
-                    if (developer) PerformanceCard(metrics)
+                    if (display.developer && display.timing) PerformanceCard(metrics)
                 }
             }
         }
@@ -291,7 +297,8 @@ private fun DetailNote(text: String) {
 @Suppress("DEPRECATION")
 @Composable
 private fun CopyChatSnapshot(
-    providerId: String?, modelId: String?, metrics: ChatTurnMetrics, hardware: ChatHardwareSample
+    providerId: String?, modelId: String?, metrics: ChatTurnMetrics, hardware: ChatHardwareSample,
+    display: DeveloperDisplaySettings
 ) {
     val clipboard = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
@@ -300,27 +307,46 @@ private fun CopyChatSnapshot(
         label = stringResource(if (copied) "chat_snapshot_copied" else "chat_action_copy"),
         tooltip = stringResource(if (copied) "chat_snapshot_copied" else "chat_copy_snapshot"),
         onClick = {
-            val snapshot = buildJsonObject {
-                put("provider", providerId)
-                put("model", modelId)
-                put("context_limit", metrics.contextLimit)
-                put("prompt_tokens", metrics.usage?.promptTokens)
-                put("completion_tokens", metrics.usage?.completionTokens)
-                put("cached_tokens", metrics.usage?.cachedTokens)
-                put("first_text_ms", metrics.firstTextMillis)
-                put("request_ms", metrics.elapsedMillis)
-                put("inference_seconds", metrics.usage?.inferenceSeconds?.takeIf { it.isFinite() })
-                put("tokens_per_second", metrics.usage?.tokensPerSecond?.takeIf { it.isFinite() })
-                put("history_trimmed", metrics.firstIncludedMessageId != null)
-                put("output_limit_reached", metrics.outputLimitReached)
-                put("process_rss_mib", hardware.residentMemoryMiB)
-                put("process_pss_mib", hardware.proportionalMemoryMiB)
-                put("process_cpu_percent", hardware.processCpuPercent)
-                put("battery_percent", hardware.batteryPercent)
-                put("thermal_status", hardware.thermalStatus)
-            }
+            val snapshot = diagnosticSnapshot(display, providerId, modelId, metrics, hardware)
             clipboard.setText(AnnotatedString(snapshot.toString()))
             copied = true
         }
     )
+}
+
+internal fun diagnosticSnapshot(
+    display: DeveloperDisplaySettings,
+    providerId: String?,
+    modelId: String?,
+    metrics: ChatTurnMetrics,
+    hardware: ChatHardwareSample
+) = buildJsonObject {
+    if (!display.developer || !display.export) return@buildJsonObject
+    if (display.model && !display.privacy.enabled) {
+        put("provider", providerId)
+        put("model", modelId)
+    }
+    if (display.context) {
+        put("context_limit", metrics.contextLimit)
+        put("history_trimmed", metrics.firstIncludedMessageId != null)
+    }
+    if (display.tokens) {
+        put("prompt_tokens", metrics.usage?.promptTokens)
+        put("completion_tokens", metrics.usage?.completionTokens)
+        put("cached_tokens", metrics.usage?.cachedTokens)
+        put("output_limit_reached", metrics.outputLimitReached)
+    }
+    if (display.timing) {
+        put("first_text_ms", metrics.firstTextMillis)
+        put("request_ms", metrics.elapsedMillis)
+        put("inference_seconds", metrics.usage?.inferenceSeconds?.takeIf { it.isFinite() })
+        put("tokens_per_second", metrics.usage?.tokensPerSecond?.takeIf { it.isFinite() })
+    }
+    if (display.hardware) {
+        put("process_rss_mib", hardware.residentMemoryMiB)
+        put("process_pss_mib", hardware.proportionalMemoryMiB)
+        put("process_cpu_percent", hardware.processCpuPercent)
+        put("battery_percent", hardware.batteryPercent)
+        put("thermal_status", hardware.thermalStatus)
+    }
 }

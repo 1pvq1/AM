@@ -1,6 +1,9 @@
 package com.example.androidmaiden.presentation.ui.screens.settings.appearance
 
 import androidx.compose.foundation.layout.*
+import com.example.androidmaiden.platform.stringResource
+import com.example.androidmaiden.presentation.ui.components.SectionHeader
+import com.example.androidmaiden.presentation.ui.theme.core.AppSpacing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -38,6 +41,7 @@ fun ControlAppearanceSettingsScreen(
     ControlAppearanceSettingsContent(
         config = config,
         onBack = onBack,
+        onHeaderPositionChange = viewModel::setFileHeaderPosition,
         onSeparatorChange = viewModel::setBreadcrumbSeparator,
         onMaxSegmentsChange = viewModel::setBreadcrumbMaxSegments,
         onRootLabelChange = viewModel::setBreadcrumbRootLabel,
@@ -56,6 +60,7 @@ fun ControlAppearanceSettingsScreen(
 fun ControlAppearanceSettingsContent(
     config: ControlAppearanceConfig,
     onBack: () -> Unit,
+    onHeaderPositionChange: (FileHeaderPosition) -> Unit,
     onSeparatorChange: (BreadcrumbSeparator) -> Unit,
     onMaxSegmentsChange: (BreadcrumbMaxSegments) -> Unit,
     onRootLabelChange: (BreadcrumbRootLabel) -> Unit,
@@ -82,6 +87,23 @@ fun ControlAppearanceSettingsContent(
         ) {
             // Live Interactive Preview Section
             LivePreviewCard(config = config)
+
+            Card(Modifier.fillMaxWidth()) {
+                AppearanceChoice(
+                    stringResource("settings_file_header_position"), Icons.Default.FormatAlignCenter,
+                    config.fileHeaderPosition, onHeaderPositionChange,
+                    listOf(
+                        FileHeaderPosition.START to stringResource("settings_header_start"),
+                        FileHeaderPosition.CENTER to stringResource("settings_header_center"),
+                        FileHeaderPosition.END to stringResource("settings_header_end")
+                    )
+                )
+                SectionHeader(
+                    stringResource("file_common_types"),
+                    Modifier.padding(horizontal = AppSpacing.large, vertical = AppSpacing.small),
+                    config.fileHeaderPosition
+                )
+            }
 
             // PathBreadcrumbs Customization Section
             PathBreadcrumbsConfigCard(
@@ -354,6 +376,7 @@ fun ControlAppearanceSettingsContentPreview() {
     ControlAppearanceSettingsContent(
         config = ControlAppearanceConfig(),
         onBack = {},
+        onHeaderPositionChange = {},
         onSeparatorChange = {},
         onMaxSegmentsChange = {},
         onRootLabelChange = {},

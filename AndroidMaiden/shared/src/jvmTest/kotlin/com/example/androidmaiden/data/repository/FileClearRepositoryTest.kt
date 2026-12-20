@@ -2,6 +2,13 @@
 
 package com.example.androidmaiden.data.repository
 
+import com.example.androidmaiden.core.experimental.time.TimeProvider
+import kotlin.io.path.createTempDirectory
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
+import kotlinx.coroutines.flow.MutableStateFlow
+import com.example.androidmaiden.domain.model.DisplayOption
 import androidx.room.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import com.example.androidmaiden.core.experimental.time.SystemTimeProvider
@@ -14,6 +21,146 @@ import java.security.MessageDigest
 import kotlin.test.*
 
 class FileClearRepositoryTest {
+    @Test
+    fun savedAndEmptyReviewsSurviveClosingRoomWithoutCleanup() = runBlocking {
+        val folder = createTempDirectory("clean-review").toFile()
+        fun open() = Room.databaseBuilder<AppDatabase>(folder.resolve("review.db").path, factory = ::AppDatabase_Impl)
+            .setDriver(BundledSQLiteDriver()).build()
+        val storage = FakeStorage()
+        val path = "/primary/Download/example.pdf"
+        val record = storage.write(path, "saved")
+        var database = open()
+        fun repo() = FileClearRepository(database.fileMetadataDao(), storage, SystemTimeProvider(), FileStorageCoordinator())
+        try {
+            database.fileMetadataDao().upsertFiles(listOf(FileMetadata.fromDomain(record.identity.file)))
+            val first = repo().refreshReview(false)
+            database.close()
+            database = open()
+            assertEquals(first, repo().savedReview())
+            assertEquals(listOf(CleanTotal("OlderDownload", 1, 5)), repo().totals(first))
+            val finding = repo().page(first, null, "", path, 10, 0).single()
+            assertFalse(finding.eligible)
+            val dao = database.fileMetadataDao()
+            val row = dao.previousFindings().single()
+            assertFails { dao.publishCleanReview(first.copy(generation = "bad"), listOf(row, row)) }
+            assertEquals(first, dao.cleanReview())
+            assertEquals(listOf(row), dao.previousFindings())
+            dao.deleteByPath(path)
+            val empty = repo().refreshReview(false)
+            database.close()
+            database = open()
+            assertEquals(empty, repo().savedReview())
+            assertTrue(repo().totals(empty).isEmpty())
+            assertTrue(storage.bin.isEmpty())
+        } finally {
+            database.close()
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun ageBoundariesAndUnknownInstallationRemainReviewOnly() = fixture {
+        val now = 300L * 86_400_000
+        val cutoff = now - 180L * 86_400_000
+        val clock = object : TimeProvider by SystemTimeProvider() {
+            override fun nowMillis() = now
+        }
+        val settings = SettingsRepository(object : DataStore<Preferences> {
+            override val data = MutableStateFlow(emptyPreferences())
+            override suspend fun updateData(transform: suspend (Preferences) -> Preferences) =
+                transform(data.value).also { data.value = it }
+        })
+        val clean = FileClearRepository(dao, storage, clock, FileStorageCoordinator(), settings)
+        for ((name, modified) in mapOf("recent" to cutoff + 1, "boundary" to cutoff, "older" to cutoff - 1, "unknown" to 0L)) {
+            val path = "/primary/Download/$name"
+            val entry = storage.write(path, "text")
+            val file = entry.identity.file.copy(lastModified = modified)
+            storage.files[path] = entry.copy(identity = entry.identity.copy(file = file))
+            dao.upsertFiles(listOf(FileMetadata.fromDomain(file)))
+        }
+        file("/primary/Download/zero")
+        file("/sd/Android/media/org.example/data", "remnant", app = "org.example")
+        val rows = clean.findings(false)
+        assertEquals(setOf("older", "boundary"), rows.filter { it.reason == CleanupReason.OlderDownload }.map { it.file.name }.toSet())
+        assertEquals(1, rows.count { it.reason == CleanupReason.PossibleRemnant })
+        assertEquals(1, rows.count { it.reason == CleanupReason.EmptyFile })
+        assertTrue(rows.none { it.eligible })
+        assertEquals(0, clean.stage(rows).succeeded)
+        settings.saveDownloadDays(181)
+        assertEquals(180, clean.savedReview()?.downloadDays)
+        assertTrue(clean.findings(false).none { it.reason == CleanupReason.OlderDownload })
+    }
+
+    @Test
+    fun replacingTheKeeperWithIdenticalBytesStillRequiresANewReview() = fixture {
+        file("/primary/a", "same")
+        file("/sd/b", "same")
+        val duplicate = repository.findings(true).single()
+        storage.write("/primary/a", "same")
+        assertEquals(0, repository.stage(listOf(duplicate)).succeeded)
+        assertTrue(storage.bin.isEmpty())
+    }
+
+    @Test
+    fun removedVolumeAndStaleGenerationCannotAuthorizeCleanup() = fixture {
+        file("/primary/a", "equal")
+        file("/sd/b", "equal")
+        val old = repository.findings(true).single()
+        assertTrue(old.eligible)
+        storage.sdAvailable = false
+        file("/primary/zero")
+        val cached = repository.findings(true)
+        assertEquals("Partial", repository.savedReview()?.status)
+        assertEquals(2, cached.size)
+        assertNull(cached.single { it.file.path == "/sd/b" }.reviewed)
+        assertEquals(setOf("primary", "removable:sd"), repository.savedReview()?.volumeIds())
+        assertNull(repository.findings(true).single { it.file.path == "/sd/b" }.reviewed)
+        storage.sdAvailable = true
+        assertEquals(0, repository.stage(listOf(old)).succeeded)
+        assertTrue(storage.bin.isEmpty())
+    }
+
+    @Test
+    fun organizeScopeUsesVolumeBoundariesWithTagFiltersAndLiteralSearch() = fixture {
+        dao.insertTag(Tag(7, "Tag", "#fff"))
+        for (root in listOf("/sd", "/sd2", "/primary")) {
+            val path = "$root/nested/file_1"
+            file(path)
+            file("$root/nested/file01")
+            dao.addExistingTags(path, listOf(7L))
+        }
+        fun results(root: String?, tags: Set<Long>) = dao.observeOrganizePage(null, "file_", tags, emptySet(),
+            tags.size, false, 100, root)
+        assertEquals(1, results("/sd", emptySet()).first().size)
+        assertEquals(1, results("/sd", setOf(7L)).first().size)
+        assertEquals(3, results(null, setOf(7L)).first().size)
+    }
+
+    @Test
+    fun protectedReviewCannotChangeTrashOrAllowlists() = fixture {
+        val settings = SettingsRepository(object : DataStore<Preferences> {
+            override val data = MutableStateFlow(emptyPreferences())
+            override suspend fun updateData(transform: suspend (Preferences) -> Preferences) =
+                transform(data.value).also { data.value = it }
+        })
+        val clean = FileClearRepository(dao, storage, SystemTimeProvider(), FileStorageCoordinator(), settings)
+        file("/primary/a.txt", "identical")
+        file("/sd/b.txt", "identical")
+        val reviewed = clean.findings(true)
+        settings.saveDisplayOption(DisplayOption.PROTECT, true)
+        assertFailsWith<IllegalStateException> { clean.stage(reviewed) }
+        assertFailsWith<IllegalStateException> { clean.addPathRule("/sd/b.txt") }
+        assertTrue(storage.bin.isEmpty())
+        settings.saveDisplayOption(DisplayOption.PROTECT, false)
+        assertEquals(1, clean.stage(reviewed).succeeded)
+        val item = clean.recycleBin.first().single()
+        settings.saveDisplayOption(DisplayOption.PROTECT, true)
+        assertFailsWith<IllegalStateException> { clean.restore(setOf(item.id)) }
+        assertFailsWith<IllegalStateException> { clean.purge(setOf(item.id)) }
+        assertEquals(item, clean.recycleBin.first().single())
+        assertEquals(1, storage.bin.size)
+    }
+
     @Test
     fun verifiesIdenticalContentAndKeepsProtectedKeeper() = fixture {
         file("/primary/Download/a.txt", "same")
@@ -191,7 +338,7 @@ class FileClearRepositoryTest {
             contents[path] = content
             return file
         }
-        override suspend fun roots() = listOf("/primary", "/sd")
+        override suspend fun roots() = if (sdAvailable) listOf("/primary", "/sd") else listOf("/primary")
         override suspend fun volumeAt(path: String): String {
             if (path != "/sd" && !path.startsWith("/sd/")) return "primary"
             if (!sdAvailable) throw FileStorageException(FileAccess.Unavailable)

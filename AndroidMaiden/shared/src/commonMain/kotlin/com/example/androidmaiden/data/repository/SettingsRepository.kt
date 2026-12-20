@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.*
 import com.example.androidmaiden.domain.model.*
 import com.example.androidmaiden.domain.service.SYSTEM_SPEECH_ENGINE
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -15,7 +16,49 @@ import kotlinx.coroutines.flow.map
  */
 class SettingsRepository(private val dataStore: DataStore<Preferences>) {
 
+    private fun Preferences.option(option: DisplayOption) =
+        this[booleanPreferencesKey(option.key)] ?: option.default
+
+    val developerDisplay = dataStore.data.map { prefs ->
+        DeveloperDisplaySettings(
+            developer = prefs[Keys.CHAT_DEVELOPER_MODE] ?: false,
+            context = prefs.option(DisplayOption.CONTEXT),
+            tokens = prefs.option(DisplayOption.TOKENS),
+            model = prefs.option(DisplayOption.MODEL),
+            hardware = prefs.option(DisplayOption.HARDWARE),
+            timing = prefs.option(DisplayOption.TIMING),
+            attachments = prefs.option(DisplayOption.ATTACHMENTS),
+            export = prefs.option(DisplayOption.EXPORT),
+            privacy = FilePrivacySettings(
+                enabled = prefs.option(DisplayOption.PROTECT),
+                names = prefs.option(DisplayOption.NAMES),
+                previews = prefs.option(DisplayOption.PREVIEWS),
+                paths = prefs.option(DisplayOption.PATHS),
+                identities = prefs.option(DisplayOption.IDENTITIES),
+            )
+        )
+    }.distinctUntilChanged()
+
+    suspend fun saveDisplayOption(option: DisplayOption, enabled: Boolean) {
+        dataStore.edit { it[booleanPreferencesKey(option.key)] = enabled }
+    }
+
+    suspend fun filesProtected() = developerDisplay.first().privacy.enabled
+
+    private val recentKey = stringPreferencesKey("recent_skills")
+    val recentSkills = dataStore.data.map { it[recentKey].orEmpty().split(",").filter(String::isNotBlank) }
+
+    suspend fun recordSkill(id: String?) {
+        dataStore.edit { prefs ->
+            if (id == null) prefs.remove(recentKey)
+            else prefs[recentKey] = (listOf(id) + prefs[recentKey].orEmpty().split(","))
+                .filter(String::isNotBlank).distinct().take(2).joinToString(",")
+        }
+    }
+
     private object Keys {
+        val DOWNLOAD_DAYS = intPreferencesKey("clean_download_days")
+        val MINI_PLAYER = booleanPreferencesKey("audio_mini_player")
         val IMMERSIVE_DISPLAY = booleanPreferencesKey("immersive_display")
         val LAST_CHAT_SESSION = stringPreferencesKey("last_chat_session")
         val STT = stringPreferencesKey("stt_engine")
@@ -55,6 +98,7 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val MODEL_CONFIGS_JSON = stringPreferencesKey("model_configs_json")
 
         // UI Control Appearance Customization
+        val FILE_HEADER_POSITION = stringPreferencesKey("file_header_position")
         val BREADCRUMB_SEPARATOR = stringPreferencesKey("breadcrumb_separator")
         val BREADCRUMB_MAX_SEGMENTS = stringPreferencesKey("breadcrumb_max_segments")
         val BREADCRUMB_ROOT_LABEL = stringPreferencesKey("breadcrumb_root_label")
@@ -62,6 +106,19 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         val FILE_ITEM_ICON_STYLE = stringPreferencesKey("file_item_icon_style")
         val FILE_ITEM_SHOW_DETAILS = booleanPreferencesKey("file_item_show_details")
         val HIDDEN_FILTER_MODE = stringPreferencesKey("hidden_filter_mode")
+    }
+
+    val downloadDays = dataStore.data.map { it[Keys.DOWNLOAD_DAYS] ?: 180 }.distinctUntilChanged()
+
+    suspend fun saveDownloadDays(days: Int) {
+        require(days in 1..36500)
+        dataStore.edit { it[Keys.DOWNLOAD_DAYS] = days }
+    }
+
+    val miniPlayerEnabled = dataStore.data.map { it[Keys.MINI_PLAYER] ?: false }.distinctUntilChanged()
+
+    suspend fun saveMiniPlayerEnabled(enabled: Boolean) {
+        dataStore.edit { it[Keys.MINI_PLAYER] = enabled }
     }
 
     val immersiveDisplay = dataStore.data.map { it[Keys.IMMERSIVE_DISPLAY] ?: false }.distinctUntilChanged()
@@ -156,6 +213,8 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     // UI Control Appearance Settings
     val controlAppearanceConfig: Flow<ControlAppearanceConfig> = dataStore.data.map { pref ->
         ControlAppearanceConfig(
+            fileHeaderPosition = FileHeaderPosition.entries.find { it.name == pref[Keys.FILE_HEADER_POSITION] }
+                ?: FileHeaderPosition.START,
             breadcrumbSeparator = BreadcrumbSeparator.entries.find { it.name == pref[Keys.BREADCRUMB_SEPARATOR] } ?: BreadcrumbSeparator.CHEVRON,
             breadcrumbMaxSegments = BreadcrumbMaxSegments.entries.find { it.name == pref[Keys.BREADCRUMB_MAX_SEGMENTS] } ?: BreadcrumbMaxSegments.UNLIMITED,
             breadcrumbRootLabel = BreadcrumbRootLabel.entries.find { it.name == pref[Keys.BREADCRUMB_ROOT_LABEL] } ?: BreadcrumbRootLabel.ROOT,
@@ -200,9 +259,25 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         it[Keys.LOCAL_SPECULATIVE_DECODING] = enabled
     }
 
-    suspend fun saveSelectedModel(model: String) = dataStore.edit { it[Keys.SELECTED_MODEL] = model }
+    private fun defaultKey(provider: String) = stringPreferencesKey("default_model_$provider")
+    val providerDefaults = dataStore.data.map { prefs ->
+        listOf("gemini", "openai", "custom", "local").mapNotNull { id ->
+            prefs[defaultKey(id)]?.let { id to it }
+        }.toMap()
+    }
+    suspend fun saveProviderDefault(provider: String, model: String) = dataStore.edit {
+        it[defaultKey(provider)] = model
+        if ((it[Keys.SELECTED_PROVIDER_ID] ?: "gemini") == provider) it[Keys.SELECTED_MODEL] = model
+    }
+    suspend fun saveSelectedModel(model: String) = dataStore.edit {
+        it[Keys.SELECTED_MODEL] = model
+        it[defaultKey(it[Keys.SELECTED_PROVIDER_ID] ?: "gemini")] = model
+    }
     suspend fun saveLocalLlmAddress(address: String) = dataStore.edit { it[Keys.LOCAL_LLM_ADDRESS] = address }
-    suspend fun saveSelectedProviderId(id: String) = dataStore.edit { it[Keys.SELECTED_PROVIDER_ID] = id }
+    suspend fun saveSelectedProviderId(id: String) = dataStore.edit {
+        it[Keys.SELECTED_PROVIDER_ID] = id
+        it[defaultKey(id)]?.let { model -> it[Keys.SELECTED_MODEL] = model }
+    }
 
     suspend fun addGrantedModelFolderUri(uri: String) = dataStore.edit { pref ->
         val current = pref[Keys.GRANTED_MODEL_FOLDER_URIS] ?: emptySet()
@@ -228,6 +303,10 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     suspend fun saveButtonDisplayStyle(style: ButtonDisplayStyle) = dataStore.edit { it[Keys.BUTTON_DISPLAY_STYLE] = style.name }
     suspend fun saveUseMatureMarkdown(use: Boolean) = dataStore.edit { it[Keys.USE_MATURE_MARKDOWN] = use }
     suspend fun saveModelConfigsJson(json: String) = dataStore.edit { it[Keys.MODEL_CONFIGS_JSON] = json }
+
+    suspend fun saveFileHeaderPosition(position: FileHeaderPosition) {
+        dataStore.edit { it[Keys.FILE_HEADER_POSITION] = position.name }
+    }
 
     suspend fun saveBreadcrumbSeparator(separator: BreadcrumbSeparator) = dataStore.edit { it[Keys.BREADCRUMB_SEPARATOR] = separator.name }
     suspend fun saveBreadcrumbMaxSegments(maxSegments: BreadcrumbMaxSegments) = dataStore.edit { it[Keys.BREADCRUMB_MAX_SEGMENTS] = maxSegments.name }

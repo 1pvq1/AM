@@ -1,17 +1,26 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.classify
 
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.LocalFileActions
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
+import com.example.androidmaiden.presentation.privacy.ProtectionHint
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.formatWorkspaceSize
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.*
+import com.example.androidmaiden.presentation.ui.screens.pages.BasePage
+import com.example.androidmaiden.presentation.ui.screens.pages.CompactHeader
 import androidx.compose.material.icons.*
 import androidx.compose.material.icons.automirrored.filled.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.example.androidmaiden.data.local.FileOrder
+import com.example.androidmaiden.data.local.ClassifyQuery
+import com.example.androidmaiden.presentation.ui.theme.core.AppSpacing
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.LocalStageFile
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.FileCategoryDefinitions
 import androidx.compose.ui.*
-import androidx.compose.ui.draw.*
+import com.example.androidmaiden.presentation.ui.theme.core.withTabularFigures
 import androidx.compose.ui.text.style.*
 import androidx.compose.ui.unit.*
 import com.example.androidmaiden.core.util.*
@@ -22,11 +31,6 @@ import com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.com
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.cells.FileCellFactory
 import org.jetbrains.compose.ui.tooling.preview.*
 import kotlin.time.*
-
-/**
- * Enum for supported sorting options in the file list.
- */
-enum class SortBy { NAME, SIZE, DATE }
 
 /**
  * Internal state management for actions in FilesListPage.
@@ -62,7 +66,7 @@ private class FileActionState(
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalTime::class, ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun FilesListPage(
+internal fun FilesListPage(
     categoryName: String, 
     files: List<FileItem>, 
     onBack: () -> Unit,
@@ -71,12 +75,11 @@ fun FilesListPage(
     onSelectSubcategory: (String?) -> Unit = {},
     onDelete: (FileItem) -> Unit = {},
     onRename: (FileItem, String) -> Unit = { _, _ -> },
-    pagedSort: SortBy? = null,
-    onSortChange: (SortBy) -> Unit = {},
-    onMore: (() -> Unit)? = null,
+    window: BrowseWindow? = null,
+    recentSince: Long = 0,
     onSuggestions: (() -> Unit)? = null
 ) {
-    val categoryType = remember(categoryName) {
+    val categoryType = window?.query?.category ?: remember(categoryName) {
         when {
             categoryName.contains("Images", ignoreCase = true) -> "Images"
             categoryName.contains("Videos", ignoreCase = true) -> "Videos"
@@ -90,18 +93,22 @@ fun FilesListPage(
 
     val initialMode = remember(categoryType) {
         when (categoryType) {
-            "Images", "Videos", "APKs" -> ViewMode.GRID
+            "Images", "Videos", "Thumbnails", "APKs" -> ViewMode.GRID
             else -> ViewMode.LIST
         }
     }
 
-    var viewMode by remember { mutableStateOf(initialMode) }
-    var sortOrder by remember { mutableStateOf(SortBy.DATE) }
-    var showSortMenu by remember { mutableStateOf(false) }
-    
-    var gridColumns by remember { mutableIntStateOf(3) }
-    var showGridDensityMenu by remember { mutableStateOf(false) }
+    var viewMode by rememberSaveable { mutableStateOf(window?.mode ?: initialMode) }
 
+    
+    var gridColumns by rememberSaveable { mutableIntStateOf(window?.columns ?: 3) }
+    var overflow by remember { mutableStateOf(false) }
+    val available = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width
+    val narrowOther = categoryType == "Other" && with(androidx.compose.ui.platform.LocalDensity.current) {
+        available < (440.dp * fontScale).roundToPx()
+    }
+
+    val protected = LocalPrivacy.current.active
     var previewFile by remember { mutableStateOf<FileItem?>(null) }
     
     // Action State Object
@@ -110,146 +117,78 @@ fun FilesListPage(
 
     // Dynamic fallback calculation of subcategories if not supplied
     val activeSubcategories = remember(files, subcategories, categoryType) {
-        if (subcategories.isNotEmpty()) subcategories
+        if (window != null || subcategories.isNotEmpty()) subcategories
         else FileTypeUtils.calculateSubcategoriesForCategory(categoryType, files)
     }
 
     // Local subcategory selection state if controlled internally or synced externally
     var internalSubcategoryId by remember(selectedSubcategoryId) { mutableStateOf(selectedSubcategoryId) }
 
-    val displayedFiles = remember(files, categoryType, internalSubcategoryId, sortOrder, pagedSort) {
-        if (pagedSort != null) return@remember files
+    val displayedFiles = remember(files, categoryType, internalSubcategoryId, window?.query) {
+        if (window != null) return@remember files
         val filtered = FileTypeUtils.filterFilesBySubcategory(categoryType, internalSubcategoryId, files)
-        when (sortOrder) {
-            SortBy.NAME -> filtered.sortedBy { it.name }
-            SortBy.SIZE -> filtered.sortedByDescending { it.size }
-            SortBy.DATE -> filtered.sortedByDescending { it.lastModified }
-        }
+        filtered.sortedByDescending { it.lastModified }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(categoryName) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    Box {
-                        IconButton(onClick = { showSortMenu = true }) {
-                            Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Sort")
-                        }
-                        DropdownMenu(
-                            expanded = showSortMenu,
-                            onDismissRequest = { showSortMenu = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Sort by Name") },
-                                onClick = { sortOrder = SortBy.NAME; onSortChange(sortOrder); showSortMenu = false },
-                                leadingIcon = { Icon(Icons.Default.SortByAlpha, null) }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Sort by Size") },
-                                onClick = { sortOrder = SortBy.SIZE; onSortChange(sortOrder); showSortMenu = false },
-                                leadingIcon = { Icon(Icons.Default.Straighten, null) }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Sort by Date") },
-                                onClick = { sortOrder = SortBy.DATE; onSortChange(sortOrder); showSortMenu = false },
-                                leadingIcon = { Icon(Icons.Default.CalendarToday, null) }
-                            )
-                        }
-                    }
-                    
-                    Box(contentAlignment = Alignment.Center) {
-                        Box(
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .combinedClickable(
-                                    onClick = {
-                                        viewMode = if (viewMode == ViewMode.LIST) ViewMode.GRID else ViewMode.LIST
-                                    },
-                                    onLongClick = {
-                                        if (viewMode == ViewMode.GRID) showGridDensityMenu = true
-                                    }
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = if (viewMode == ViewMode.LIST) Icons.Default.GridView else Icons.Default.ViewList,
-                                contentDescription = "Switch View",
-                                tint = if (showGridDensityMenu) MaterialTheme.colorScheme.primary else LocalContentColor.current
-                            )
-                        }
-                        
-                        DropdownMenu(
-                            expanded = showGridDensityMenu,
-                            onDismissRequest = { showGridDensityMenu = false }
-                        ) {
-                            Text(
-                                "Grid Density",
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            listOf(2, 3, 4).forEach { cols ->
-                                DropdownMenuItem(
-                                    text = { Text("$cols Columns") },
-                                    onClick = {
-                                        gridColumns = cols
-                                        showGridDensityMenu = false
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = if (gridColumns == cols) Icons.Default.RadioButtonChecked else Icons.Default.RadioButtonUnchecked,
-                                            contentDescription = null,
-                                            tint = if (gridColumns == cols) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
-                                        )
-                                    }
-                                )
-                            }
-                        }
+    val title = if (categoryType == "Other" && window != null) "Other" else categoryName
+    val icon = FileCategoryDefinitions.all.find { it.type == categoryType }?.icon ?: Icons.Default.Folder
+    val subtitle = when (categoryType) {
+        "LargeFiles" -> "Over 50 MiB"
+        "RecentFiles" -> "Last 7 days"
+        else -> null
+    }
+    BasePage(title, header = {
+        CompactHeader(title, icon, onBack, subtitle, secondary = {
+            if (window != null) BrowseControls(window, recentSince, activeSubcategories)
+            else CategorySubcategoryTabs(activeSubcategories, internalSubcategoryId, {
+                internalSubcategoryId = it
+                onSelectSubcategory(it)
+            })
+        }) {
+            IconButton(onClick = {
+                viewMode = if (viewMode == ViewMode.LIST) ViewMode.GRID else ViewMode.LIST
+                window?.onLayout?.invoke(viewMode, gridColumns)
+            }) {
+                Icon(if (viewMode == ViewMode.LIST) Icons.Default.GridView else Icons.AutoMirrored.Filled.ViewList,
+                    if (viewMode == ViewMode.LIST) "Grid view" else "List view")
+            }
+            if ((viewMode == ViewMode.GRID && !narrowOther) || onSuggestions != null) Box {
+                IconButton(onClick = { overflow = true }) { Icon(Icons.Default.MoreVert, "More options") }
+                DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
+                    if (onSuggestions != null) DropdownMenuItem(
+                        text = { Text("Suggestions") }, leadingIcon = { Icon(Icons.Default.Lightbulb, null) },
+                        onClick = { overflow = false; onSuggestions() }
+                    )
+                    if (viewMode == ViewMode.GRID && !narrowOther) for (cols in 2..4) {
+                        DropdownMenuItem(text = { Text("$cols columns") },
+                            leadingIcon = { RadioButton(gridColumns == cols, onClick = null) },
+                            onClick = {
+                                overflow = false
+                                gridColumns = cols
+                                window?.onLayout?.invoke(viewMode, cols)
+                            })
                     }
                 }
-            )
+            }
         }
-    ) { padding ->
-        Column(modifier = Modifier.padding(padding).fillMaxSize()) {
-            if (activeSubcategories.isNotEmpty()) {
-                CategorySubcategoryTabs(
-                    subcategories = activeSubcategories,
-                    selectedSubcategoryId = internalSubcategoryId,
-                    onSelectSubcategory = { subId ->
-                        internalSubcategoryId = subId
-                        onSelectSubcategory(subId)
-                    }
-                )
-            }
-
-            if (onSuggestions != null || onMore != null) {
-                androidx.compose.foundation.layout.FlowRow {
-                    if (onSuggestions != null) TextButton(onClick = onSuggestions) { Text("Suggestions") }
-                    if (onMore != null) TextButton(onClick = onMore) { Text("Load more files") }
-                }
-            }
-            if (displayedFiles.isEmpty()) {
+    }) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            if (window?.groups?.isEmpty() ?: displayedFiles.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        text = if (files.isEmpty()) "No files found" else "No matching items in this subcategory",
+                        text = "No matching files",
                         color = MaterialTheme.colorScheme.outline
                     )
                 }
             } else {
-                Box(modifier = Modifier.weight(1f)) {
+                key(window?.query) {
                     FileCellFactory(
+                        window = window,
                         viewMode = viewMode,
                         categoryType = categoryType,
                         files = displayedFiles,
-                        gridColumns = gridColumns,
-                        onFileClick = { previewFile = it },
+                        gridColumns = if (narrowOther) 2 else gridColumns,
+                        onFileClick = { if (protected) actionState.file = it else previewFile = it },
                         onFileLongClick = { actionState.file = it }
                     )
                 }
@@ -260,7 +199,8 @@ fun FilesListPage(
     // --- Overlays ---
 
     // 1. Preview
-    previewFile?.let { file ->
+    LaunchedEffect(protected) { if (protected) previewFile = null }
+    if (!protected) previewFile?.let { file ->
         FilePreviewOverlay(
             file = file,
             onDismiss = { previewFile = null }
@@ -275,7 +215,7 @@ fun FilesListPage(
             ) {
                 Column(modifier = Modifier.fillMaxWidth().padding(bottom = 32.dp)) {
                     ListItem(
-                        headlineContent = { Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        headlineContent = { Text(LocalPrivacy.current.name(file.path, file.name, file.isDirectory), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         supportingContent = { Text(formatWorkspaceSize(file.size)) },
                         leadingContent = { 
                             Icon(
@@ -290,12 +230,17 @@ fun FilesListPage(
                         ListItem(headlineContent = { Text("Stage file") },
                             modifier = Modifier.clickable { stage(file.path); actionState.file = null })
                     }
-                    ListItem(
+                    val actions = LocalFileActions.current
+                    if (!protected && actions != null && !file.isDirectory) {
+                        ListItem(headlineContent = { Text("Open with…") },
+                            modifier = Modifier.clickable { actions.open(file); actionState.file = null })
+                    }
+                    if (protected) ProtectionHint() else ListItem(
                         headlineContent = { Text("Rename") },
                         leadingContent = { Icon(Icons.Default.Edit, null) },
                         modifier = Modifier.clickable { actionState.showRename = true }
                     )
-                    ListItem(
+                    if (!protected) ListItem(
                         headlineContent = { Text("Delete", color = MaterialTheme.colorScheme.error) },
                         leadingContent = { Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error) },
                         modifier = Modifier.clickable { actionState.showDelete = true }
@@ -306,7 +251,7 @@ fun FilesListPage(
     }
     
     // 3. Delete Dialog
-    if (actionState.showDelete) {
+    if (!protected && actionState.showDelete) {
         AlertDialog(
             onDismissRequest = { actionState.showDelete = false },
             title = { Text("Delete File?") },
@@ -331,7 +276,7 @@ fun FilesListPage(
     }
     
     // 4. Rename Dialog
-    if (actionState.showRename) {
+    if (!protected && actionState.showRename) {
         var newName by remember { mutableStateOf(actionState.file?.name ?: "") }
         AlertDialog(
             onDismissRequest = { actionState.showRename = false },
@@ -408,4 +353,116 @@ fun FileListPageAPKsPreview() {
 @Composable
 fun FileListPageArchivesPreview() {
     FilesListPage("Archives", FileListPagePreviewSamples.archives, {})
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BrowseControls(window: BrowseWindow, recentSince: Long, subtypes: List<SubcategoryInfo>) {
+    val q = window.query
+    var menu by remember { mutableStateOf(false) }
+    var filters by remember { mutableStateOf(false) }
+    val count = listOf(q.subtype != null, q.tag != null, q.fileType != null, q.large,
+        q.recentSince != null && q.category != "RecentFiles").count { it }
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = AppSpacing.medium),
+        horizontalArrangement = Arrangement.spacedBy(AppSpacing.small),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box {
+            AssistChip(onClick = { menu = true },
+                label = { Text(q.order.name.lowercase().replaceFirstChar { it.uppercase() }) },
+                trailingIcon = {
+                    Icon(if (q.descending) Icons.Default.ArrowDownward else Icons.Default.ArrowUpward,
+                        if (q.descending) "Sort descending" else "Sort ascending", Modifier.size(18.dp))
+                })
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                FileOrder.entries.forEach { order ->
+                    DropdownMenuItem(
+                        text = { Text("Sort by " + order.name.lowercase()) },
+                        leadingIcon = { RadioButton(selected = order == q.order, onClick = null) },
+                        onClick = {
+                            menu = false
+                            if (order != q.order) window.onQuery(q.copy(order = order, descending = order != FileOrder.NAME))
+                        }
+                    )
+                }
+                HorizontalDivider()
+                DropdownMenuItem(text = { Text(if (q.descending) "Switch to ascending" else "Switch to descending") },
+                    onClick = { menu = false; window.onQuery(q.copy(descending = !q.descending)) })
+            }
+        }
+        FilterChip(
+            selected = count > 0, onClick = { filters = true },
+            leadingIcon = { Icon(Icons.Default.Tune, null, Modifier.size(18.dp)) },
+            label = { Text(if (count == 0) "Filters" else "Filters · $count",
+                style = MaterialTheme.typography.labelLarge.withTabularFigures()) }
+        )
+    }
+    if (filters) ModalBottomSheet(onDismissRequest = { filters = false }) {
+        FileFilters(window, recentSince, subtypes, onDismiss = { filters = false })
+    }
+}
+
+@Composable
+internal fun FileFilters(
+    window: BrowseWindow,
+    recentSince: Long,
+    subtypes: List<SubcategoryInfo>,
+    onDismiss: () -> Unit
+) {
+    val privacy = LocalPrivacy.current
+    val original = window.query
+    var draft by remember(original) { mutableStateOf(original) }
+    val defaults = ClassifyQuery(original.category, original.volume,
+        recentSince = recentSince.takeIf { original.category == "RecentFiles" },
+        order = original.order, descending = original.descending)
+    Column(Modifier.fillMaxWidth().padding(horizontal = AppSpacing.large)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Filters", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+            TextButton(onClick = { draft = defaults }) { Text("Reset") }
+        }
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+            if (draft.mixedTypes) {
+                val options = FileCategoryDefinitions.categoryDefinitions + FileCategoryDefinitions.otherDefinitions
+                FilterChoices("File type", options.filter { it.type != "Apps" }.map { it.type to it.name },
+                    draft.fileType) { draft = draft.copy(fileType = it) }
+            } else if (subtypes.isNotEmpty()) {
+                FilterChoices("Subtype", subtypes.filterNot { it.id.endsWith("_all") }.map { it.id to it.displayName },
+                    draft.subtype) { draft = draft.copy(subtype = it) }
+            }
+            Text("Quick filters", style = MaterialTheme.typography.titleSmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
+                if (draft.category != "LargeFiles") FilterChip(selected = draft.large,
+                    onClick = { draft = draft.copy(large = !draft.large) }, label = { Text("Over 50 MiB") })
+                if (draft.category != "RecentFiles") FilterChip(selected = draft.recentSince != null,
+                    onClick = { draft = draft.copy(recentSince = recentSince.takeIf { draft.recentSince == null }) },
+                    label = { Text("Last 7 days") })
+            }
+            if (window.tags.isNotEmpty() || draft.tag != null) {
+                val options = window.tags.map { it.id to privacy.tag(it.id, it.name) }
+                FilterChoices("Tag", options, draft.tag) { draft = draft.copy(tag = it) }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(vertical = AppSpacing.small),
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.small, Alignment.End)) {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+            Button(onClick = { onDismiss(); window.onQuery(draft) }) { Text("Apply") }
+        }
+    }
+}
+
+@Composable
+private fun <T> FilterChoices(
+    title: String, choices: List<Pair<T, String>>, active: T?, select: (T?) -> Unit
+) {
+    Text(title, style = MaterialTheme.typography.titleSmall)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
+        if (active != null && choices.none { it.first == active }) {
+            FilterChip(selected = true, onClick = { select(null) }, label = { Text("Unavailable · Remove") })
+        }
+        choices.forEach { (key, label) ->
+            FilterChip(selected = key == active, onClick = { select(key.takeUnless { it == active }) },
+                label = { Text(label) })
+        }
+    }
 }

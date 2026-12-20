@@ -1,10 +1,17 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.components
 
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.formatWorkspaceSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.ui.platform.LocalDensity
+import com.example.androidmaiden.domain.model.FileHeaderPosition
+import com.example.androidmaiden.presentation.ui.components.SectionHeader
+import com.example.androidmaiden.presentation.ui.components.categoryColumns
+import com.example.androidmaiden.presentation.ui.theme.core.withTabularFigures
+import com.example.androidmaiden.presentation.ui.theme.core.AppSpacing
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
@@ -17,7 +24,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalDensity
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.formatFileNumber
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImagePainter
@@ -47,16 +53,16 @@ fun CategoryListView(
     headerContent: (@Composable () -> Unit)? = null
 ) {
     val commonTypes = remember(categories) {
-        val commonNames = FileCategoryDefinitions.categoryDefinitions.map { it.name }
-        categories.filter { it.name in commonNames }
+        val commonTypesSet = FileCategoryDefinitions.categoryDefinitions.map { it.type }
+        categories.filter { it.type in commonTypesSet }
     }
     val analysisTypes = remember(categories) {
-        val analysisNames = FileCategoryDefinitions.analysisDefinitions.map { it.name }
-        categories.filter { it.name in analysisNames }
+        val analysisTypesSet = FileCategoryDefinitions.analysisDefinitions.map { it.type }
+        categories.filter { it.type in analysisTypesSet }
     }
     val otherTypes = remember(categories) {
-        val knownNames = (FileCategoryDefinitions.categoryDefinitions + FileCategoryDefinitions.analysisDefinitions).map { it.name }
-        categories.filter { it.name !in knownNames }
+        val knownTypesSet = (FileCategoryDefinitions.categoryDefinitions + FileCategoryDefinitions.analysisDefinitions).map { it.type }
+        categories.filter { it.type !in knownTypesSet }
     }
 
     LazyColumn(
@@ -71,17 +77,17 @@ fun CategoryListView(
         }
 
         if (commonTypes.isNotEmpty()) {
-            item { SectionHeader("Common Types") }
+            item { CategoryHeader("Common Types") }
             items(commonTypes) { FileCategoryCard(it, onClick = { onSelect(it) }) }
         }
 
         if (analysisTypes.isNotEmpty()) {
-            item { SectionHeader("Size and Date") }
+            item { CategoryHeader("Size and Date") }
             items(analysisTypes) { FileCategoryCard(it, onClick = { onSelect(it) }) }
         }
 
         if (otherTypes.isNotEmpty()) {
-            item { SectionHeader("Other") }
+            item { CategoryHeader("Other") }
             items(otherTypes) {
                 FileCategoryCard(it, onClick = { onSelect(it) })
             }
@@ -90,7 +96,7 @@ fun CategoryListView(
 }
 
 /**
- * Grid layout for file categories.
+ * Wrapping chip grid for file categories.
  *
  * @param categories List of file categories to display.
  * @param onSelect Callback when a category is selected.
@@ -103,78 +109,63 @@ fun CategoryGridView(
     headerContent: (@Composable () -> Unit)? = null
 ) {
     val commonTypes = remember(categories) {
-        val commonNames = FileCategoryDefinitions.categoryDefinitions.map { it.name }
-        categories.filter { it.name in commonNames }
+        val commonTypesSet = FileCategoryDefinitions.categoryDefinitions.map { it.type }
+        categories.filter { it.type in commonTypesSet }
     }
     val analysisTypes = remember(categories) {
-        val analysisNames = FileCategoryDefinitions.analysisDefinitions.map { it.name }
-        categories.filter { it.name in analysisNames }
+        val analysisTypesSet = FileCategoryDefinitions.analysisDefinitions.map { it.type }
+        categories.filter { it.type in analysisTypesSet }
     }
     val otherTypes = remember(categories) {
-        val knownNames = (FileCategoryDefinitions.categoryDefinitions + FileCategoryDefinitions.analysisDefinitions).map { it.name }
-        categories.filter { it.name !in knownNames }
+        val knownTypesSet = (FileCategoryDefinitions.categoryDefinitions + FileCategoryDefinitions.analysisDefinitions).map { it.type }
+        categories.filter { it.type !in knownTypesSet }
     }
 
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(156.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)),
-        contentPadding = PaddingValues(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        if (headerContent != null) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                headerContent()
+    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = AppSpacing.medium)) {
+        val columns = categoryColumns(maxWidth.value, LocalDensity.current.fontScale, limit = 6)
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(columns),
+            contentPadding = PaddingValues(vertical = AppSpacing.small),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.small),
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.small)
+        ) {
+            if (headerContent != null) item(span = { GridItemSpan(maxLineSpan) }) { headerContent() }
+            fun LazyGridScope.group(title: String, group: List<FileCategory>) {
+                if (group.isEmpty()) return
+                item(span = { GridItemSpan(maxLineSpan) }) { CategoryHeader(title) }
+                items(group) { category -> FileCategoryChip(category) { onSelect(category) } }
             }
-        }
-
-        if (commonTypes.isNotEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) { SectionHeader("Common Types") }
-            items(commonTypes) { FileCategoryStrip(it, onClick = { onSelect(it) }) }
-        }
-
-        if (analysisTypes.isNotEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) { SectionHeader("Size and Date") }
-            items(analysisTypes) { FileCategoryStrip(it, onClick = { onSelect(it) }) }
-        }
-
-        if (otherTypes.isNotEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) { SectionHeader("Other") }
-            items(otherTypes) {
-                FileCategoryStrip(it, onClick = { onSelect(it) })
-            }
+            group("Common Types", commonTypes)
+            group("Size and Date", analysisTypes)
+            group("Other", otherTypes)
         }
     }
 }
 
-/**
- * A compact strip showing a single file category.
- *
- * @param category The file category data.
- * @param onClick Callback when the strip is clicked.
- */
 @Composable
-fun FileCategoryStrip(category: FileCategory, onClick: () -> Unit) {
+private fun FileCategoryChip(category: FileCategory, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-        modifier = Modifier.fillMaxWidth()
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
     ) {
         Row(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(horizontal = AppSpacing.small, vertical = AppSpacing.tiny),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.small)
         ) {
             Icon(
                 imageVector = category.icon,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(28.dp)
+                modifier = Modifier.size(20.dp)
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = category.name,
-                    style = MaterialTheme.typography.labelLarge
+                    text = if (category.type == "Other") "Other" else category.name,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = when {
@@ -183,7 +174,7 @@ fun FileCategoryStrip(category: FileCategory, onClick: () -> Unit) {
                         category.count == 1 -> "1 file"
                         else -> "${formatFileNumber(category.count)} files"
                     },
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, fontFeatureSettings = "tnum"),
+                    style = MaterialTheme.typography.labelSmall.withTabularFigures(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -285,9 +276,11 @@ private fun CategoryItemPreviewsRow(files: List<FileItem>, modifier: Modifier = 
                 border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.surface),
                 modifier = Modifier.size(26.dp)
             ) {
-                SubcomposeAsyncImage(
+                if (LocalPrivacy.current.hideMedia) {
+                    Icon(Icons.AutoMirrored.Filled.InsertDriveFile, null)
+                } else SubcomposeAsyncImage(
                     model = file.path,
-                    contentDescription = file.name,
+                    contentDescription = LocalPrivacy.current.name(file.path, file.name, file.isDirectory),
                     modifier = Modifier.fillMaxSize().clip(CircleShape),
                     contentScale = ContentScale.Crop
                 ) {
@@ -327,14 +320,11 @@ private fun CategoryItemPreviewsRow(files: List<FileItem>, modifier: Modifier = 
  * @param title The title of the section.
  */
 @Composable
-private fun SectionHeader(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(vertical = 8.dp)
-    )
+private fun CategoryHeader(title: String) {
+    SectionHeader(title, position = LocalFileHeaderPosition.current)
 }
+
+internal val LocalFileHeaderPosition = compositionLocalOf { FileHeaderPosition.START }
 
 /**
  * Light theme preview for the category list view.

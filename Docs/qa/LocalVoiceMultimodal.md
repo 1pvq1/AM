@@ -1,17 +1,18 @@
 # Local Intelligence & Voice and Multimodal Composer
 
-December 13, 2026 · Apple Silicon macOS · JDK 21
+Apple Silicon macOS · JDK 21
 
 ## Version and deployment
 
 | Build | Android | iOS marketing and build | macOS package | Room |
 | --- | --- | --- | --- | --- |
 | Local Intelligence & Voice candidate | 0.2.0 (3) | 0.2.0 (3) | 1.2.0 | 12 |
-| Multimodal Composer preview | 0.3.0-alpha04 (4) | 0.3.0 (4) | 1.3.0 | 13 |
+| Multimodal Composer preview | 0.3.0-alpha05 (5) | 0.3.0 (5) | 1.3.0 | 14 |
+| Multimodal Composer | 0.3.0 (6) | 0.3.0 (6) | 1.3.0 | 18 |
 
-The preview is the current source tree. The earlier candidate was staged separately. The macOS package uses a positive major version for jpackage. About shows the product version. The preview also embeds it as `AndroidMaidenRelease`.
+The GitHub release distributes the Android APK. The earlier desktop builds were staged separately. The macOS package uses a positive major version for jpackage. About shows the product version. The preview also embeds it as `AndroidMaidenRelease`.
 
-From `AndroidMaiden/`, run `./scripts/deploy-macos.sh`. The script checks the launcher, helper signatures and permissions, privacy strings and runtime modules. It stages a versioned bundle and updates a symlink only after validation. Prereleases use **AndroidMaiden Preview.app** and `~/.androidmaiden-preview`. **AndroidMaiden.app** retains `~/.androidmaiden`. Both can read Gallery models in place. Keep the profiles separate. Room upgrades are one way.
+From `AndroidMaiden/`, run `./scripts/deploy-macos.sh`. The script checks the launcher, helper signatures and permissions, privacy strings and runtime modules. It stages a versioned bundle and updates a symlink only after validation. Prereleases use **AndroidMaiden Preview.app** and `~/.androidmaiden-preview`. **AndroidMaiden.app** retains `~/.androidmaiden`. Both can read Gallery models in place. Quit previous builds and back up the destination profile before upgrading. Room upgrades are one way. The stable profile remains separate.
 
 ## v0.2.0 feature matrix
 
@@ -24,13 +25,38 @@ From `AndroidMaiden/`, run `./scripts/deploy-macos.sh`. The script checks the la
 | Chat persistence | Room draft text, selection, attachments, versions and interrupted attempts | JVM migration, failed Send, reopen, version and late callback checks. |
 | Other desktop systems | Speech input and output report unavailable when no adapter exists | Windows and Linux runtime checks remain open. |
 
-## v0.3.0 preview
+## v0.3.0 Android release
+
+The release APK targets Android 7.0 and newer (API 24+) on arm64-v8a and x86_64. The bundled LiteRT-LM runtime lacks 32-bit libraries. The APK contains no model weights. Choose a compatible model in Advanced LLM Settings. Model support depends on the file, available memory and runtime backend. Existing installations require a matching certificate. Keep data in place if an update is rejected.
+
+Android decodes local recordings with MediaExtractor and MediaCodec. Format availability depends on the device. JVM checks cover downmixing, resampling, irregular buffers and overlap. The native codec, microphone, model initialization and update installation still need device checks. The migration suite opens exported databases from v8 through v17 at v18. Machine-specific results below describe the earlier desktop builds.
+
+### Release acceptance evidence
+
+| Area | Source and evidence |
+| --- | --- |
+| Version | `composeApp/build.gradle.kts`, `AboutSettings.kt` and `iosApp/Configuration/Config.xcconfig` agree on 0.3.0 and build 6 where applicable. |
+| Android audio | `AndroidPcmDecoder.kt` and `MobileAttachmentProcessor.kt` connect the native decoder. `PcmWindowsTest.kt` checks the shared `PcmDownmix.kt` and `PcmWindows.kt` processing. `CharacterInteractionViewModel.kt` checks long audio with a real window before committing. |
+| Persistence | `AppDatabase.kt` and schemas 15–18 persist file and model changes. `FileWorkspaceMigrationTest.kt` covers upgrades from 8–17. |
+| Host tests | 141 shared and 115 Compose JVM tests passed. The installed E4B checks covered history, cancellation, retry, image detail, mixed media, 20 overlapping windows and a two-window combined answer. The macOS tests used the local Gallery model and FFmpeg. |
+| UI | Headless captures in `composeApp/build/reports` covered compact and wide chat, segment feedback, model recovery and RTL layout. These host renders use desktop resources. Android translation layout and device audio remain unverified. |
+| Android resources | `values-ar`, `values-fr`, `values-ru` and `values-zh` fill missing translations. Android lint reported zero errors, 735 app warnings, 15 shared warnings and two hints. |
+| Artifact | Android build tools 36.0.0 verified APK v2/v3 signatures, ZIP alignment, manifest, ELF architectures and matching native libraries. The non-debuggable APK retains the Android Debug certificate of the GitHub 0.1.1 APK for updates. No app data or model weights are bundled. |
+
+Reproduce the release checks with the model path defined below, from `AndroidMaiden/` under JDK 21.
+
+```sh
+export MAIDEN_MEDIA_MODEL="$model" ANDROIDMAIDEN_TEST_MODEL="$model"
+./gradlew --offline --continue :shared:jvmTest :composeApp:jvmTest :shared:lintDebug :composeApp:assembleDebug :composeApp:lintDebug :composeApp:assembleRelease :composeApp:compileKotlinIosArm64 :composeApp:compileKotlinIosSimulatorArm64
+```
+
+## Composer behavior
 
 - Use **Attach files**, drop files over the desktop composer or paste a file list. Android and iOS use document pickers. Eight files per draft. The application validates each file separately and copies it into managed storage. Unreferenced copies are collected at startup. Failed preparation can be retried. An interrupted copy that never committed must be selected again.
 - PNG, JPEG and WebP accept up to 20 MiB each. Desktop decoding checks dimensions up to 16,384 per side and 40 megapixels, then prepares a PNG within 1,536 pixels per side. Desktop media requires FFmpeg and ffprobe. Mobile image preparation uses native APIs.
-- MP3, M4A, FLAC and WAV accept up to 100 MiB each. Desktop audio becomes 16 kHz mono. **Ask about audio** prepares a question for explicit Send with up to 20 seconds of audio. Longer recordings support **Transcribe** or **Translate** into an editable, timestamped draft. These actions run locally in overlapping windows. Cancel keeps the attachment. System microphone dictation remains separate. Raw recording is currently macOS only.
+- MP3, M4A, FLAC and WAV accept up to 100 MiB each. Desktop and Android audio become 16 kHz mono. Select **Transcribe**, **Translate** or **Ask about audio**, edit the instruction if desired and press **Send**. Gemma processes long requests in 20-second windows with one second of overlap. Analysis questions receive a combined answer. Transcripts and translations are saved as assistant replies. **View segments** opens timestamped output. Follow-ups use saved replies and **Regenerate** explicitly reprocesses the file. If the provider cannot handle the attachment, choose another model or explicitly send only typed text and keep all files in the draft. System microphone dictation remains separate. Raw recording is currently macOS only.
 - UTF-8 text, Markdown, CSV, JSON, logs and supported source extensions accept up to 2 MiB each. Select a passage or page in the preview to replace the attachment with an excerpt. The local engine uses a conservative byte budget for text files. Exact prompt counts depend on provider support.
-- Gemma 4 E4B with detected encoders supports two images and one short audio input across the active context. Changing models preserves the draft. A new context excludes earlier media. An LM Studio model advertising vision can receive one image and text. Unknown media types are disabled. The provider receives files and relevant history when the user submits a request. No files are sent to a remote transcription service.
+- Gemma 4 E4B with detected encoders supports two images in the active context and one recording per turn. Changing models preserves the draft. A new context excludes earlier media. An LM Studio model advertising vision can receive one image and text. Unknown media types are disabled. The provider receives files and relevant history when the user submits a request. No files are sent to a remote transcription service.
 - PDF, office documents, archives and video are outside this release.
 
 ## Reproduce the checks
@@ -52,7 +78,7 @@ Use the [voice test guide](VoiceInput_QA.md) for the independent full-file repor
 ## Verification checklist
 
 - [x] Build Android debug and compile both iOS Kotlin frameworks for device and simulator architectures. These are build-only checks.
-- [x] Open exported Room schemas 8 through 12 with v13, including a legacy image draft. Reopen ordered sets and check edits, regeneration and deletion.
+- [x] Open exported Room schemas 8 through 13 with v14, including a legacy image draft. Reopen ordered sets and check edits, regeneration and deletion.
 - [x] Check corrupt, oversized, duplicate and missing files, mixed desktop file lists and ordinary text paste in JVM tests.
 - [x] Inspect compact light and desktop dark captures for empty, drag-over, importing, ready, missing, unsupported and recording states under `composeApp/build/reports/composer`. Voice panels are under `build/reports/voice` in the same module.
 - [x] Exercise local image intake, a follow-up, MP3 cancellation and full transcription in the packaged macOS app with an isolated test profile.
@@ -62,7 +88,15 @@ Use the [voice test guide](VoiceInput_QA.md) for the independent full-file repor
 - [ ] On authorized Android and iOS devices, exercise picker access, backgrounding, unavailable speech locales, audio focus, TTS pause and resume, and permission changes. No mobile runtime tests were run.
 - [ ] Before release, profile frame pacing, long-history allocations, native accelerator memory and thermal behavior on target hardware.
 
-## Observations on this Mac
+## Alpha 5 audio checks
+
+The verification runs passed 111 shared and 92 Compose JVM tests on JDK 21. Android debug assembly, both Kotlin iOS targets and desktop packaging succeeded. The installed-model test combined observations from the first two overlapping audio windows into one answer. A short audio-only request reached Gemma, which declined to identify the song. Use an explicit question when the task matters. Follow-up requests omitting historical audio were checked using a fake provider. Translation quality and mobile runtime behavior remain unverified.
+
+The packaged macOS QA copy used an isolated profile and the installed Gallery Gemma model. The picker showed the 6:07 recording with Send enabled. Transcribe populated an instruction. Send displayed the cold loading status. Stop after two completed segments created an interrupted reply. Regenerate created a separate reply under the same prompt. Manual scrolling held 00:00 across window changes. Follow current resumed at the active segment. Switching to Virtual preserved progress. The second reply persisted all 20 windows through 366,942 ms and 2,116 characters. The inspector reopened in Regular chat after quitting and relaunching. These observations verify the interaction flow. They do not establish transcription accuracy.
+
+Check the light and dark renders at 360 and 720 logical pixels under `composeApp/build/reports/audio`. The state tests cover queued cancellation, text-only recovery, native audio-only submission, follow-up serialization, overlap handling, progress events, interrupted segment storage and version isolation.
+
+## Alpha 4 baseline on this Mac
 
 The final combined verification run reported 104 shared and 86 Compose JVM tests without failures. The media test was enabled. The text-only model smoke test was also run separately for v0.2.0. Local results vary with cache state and concurrent builds.
 

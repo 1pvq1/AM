@@ -5,6 +5,7 @@ import com.example.androidmaiden.domain.hardware.model.*
 import com.example.androidmaiden.domain.hardware.repository.*
 import com.example.androidmaiden.domain.service.*
 import com.example.androidmaiden.domain.model.*
+import com.example.androidmaiden.domain.models.*
 import com.example.androidmaiden.data.repository.*
 import com.example.androidmaiden.presentation.viewmodel.BaseViewModel
 import kotlinx.coroutines.*
@@ -17,7 +18,8 @@ data class HardwareUiState(
     val telemetry: SystemResources? = null,
     val cpuUsageHistory: List<Float> = emptyList(),
     val isStressTesting: Boolean = false,
-    val stressTestTimeRemainingMs: Long = 0L
+    val stressTestTimeRemainingMs: Long = 0L,
+    val routing: ModelSnapshot? = null
 )
 
 /**
@@ -27,12 +29,14 @@ class HardwareViewModel(
     private val repository: HardwareRepository,
     monitor: DesktopResourceMonitor?,
     inference: LocalInferenceControls?,
-    profiles: LocalModelProfiles
+    profiles: LocalModelProfiles,
+    actions: ModelActions? = null
 ) : BaseViewModel() {
 
     private val _uiState = MutableStateFlow(HardwareUiState())
     val uiState: StateFlow<HardwareUiState> = _uiState.asStateFlow()
 
+    val dispatch = actions?.snapshot
     val desktop = monitor?.let { metrics ->
         val runtime = inference?.status ?: flowOf(LocalInferenceStatus())
         combine(
@@ -148,7 +152,8 @@ data class DesktopHardwareState(
     val runtime: LocalInferenceStatus = LocalInferenceStatus(),
     val benchmark: CompletedLocalBenchmark? = null,
     val warningMiB: Int? = null,
-    val cpuHistory: List<DesktopCpuReading> = emptyList()
+    val cpuHistory: List<DesktopCpuReading> = emptyList(),
+    val routing: ModelSnapshot? = null
 )
 
 

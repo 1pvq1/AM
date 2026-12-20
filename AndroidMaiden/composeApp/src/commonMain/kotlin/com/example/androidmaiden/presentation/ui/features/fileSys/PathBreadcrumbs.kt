@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.features.fileSys
 
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -97,7 +98,7 @@ fun PathBreadcrumbs(
             val isLast = index == totalCount - 1
 
             Text(
-                text = segmentName,
+                text = if (LocalPrivacy.current.active) LocalPrivacy.current.path(path).substringAfterLast(" / ") else segmentName,
                 modifier = Modifier.clickable { onIndexClick(index) },
                 color = if (isLast) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
                 style = MaterialTheme.typography.bodyMedium,

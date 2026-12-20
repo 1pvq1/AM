@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.interaction
 
+import com.example.androidmaiden.domain.model.DisplayOption
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -629,8 +630,29 @@ class CharacterInteractionAvatarTest {
         }
     }
 
+    @Test
+    fun protectedDraftSkipsPreparationAndRejectsDirectSendButTextStillWorks() = runTest {
+        withAudioDraft(protected = true) { vm, _, ready, calls ->
+            val item = vm.attachments.value.second.single()
+            assertNull(item.part)
+            assertFalse(item.preparing)
+            vm.sendMessage()
+            ready.complete(Unit)
+            runCurrent()
+            assertTrue(calls.isEmpty())
+            assertNotNull(vm.composer.value.attachmentId)
+            vm.removeFile(item.member)
+            runCurrent()
+            vm.sendPrompt()
+            runCurrent()
+            assertEquals("Hi", calls.single().prompt)
+            assertTrue(calls.single().parts.isEmpty())
+        }
+    }
+
     private suspend fun TestScope.withAudioDraft(
         supported: Boolean = true,
+        protected: Boolean = false,
         test: suspend (CharacterInteractionViewModel, ChatDao, CompletableDeferred<Unit>, List<LlmTurnRequest>) -> Unit
     ) {
         val folder = createTempDirectory("audio-draft").toFile()
@@ -653,7 +675,8 @@ class CharacterInteractionAvatarTest {
                 typedReply = {
                     calls += it
                     flowOf(LlmTurnEvent.TextDelta("heard"), LlmTurnEvent.Finished())
-                }, seed = { dao, _ ->
+                }, seed = { dao, settings ->
+                    settings.saveDisplayOption(DisplayOption.PROTECT, protected)
                     dao.replaceMembers(ChatDraft("default-session", "", 0, 0, "draft"), 1, listOf(member))
                 }) { vm, dao, _ ->
                 Snapshot.sendApplyNotifications()

@@ -40,7 +40,7 @@ internal class DesktopModelScanner(
             /** Records candidates with a readable LiteRT-LM header. */
             override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
                 context.ensureActive()
-                if (file.extension.equals("litertlm", ignoreCase = true)) {
+                if ("/.androidmaiden-models/" !in file.toString() && file.none { it.toString().endsWith(".part") } && file.extension.equals("litertlm", ignoreCase = true)) {
                     runCatching { parse(file, sourceTag) }.getOrNull()?.let(models::add)
                 }
                 return FileVisitResult.CONTINUE

@@ -1,5 +1,8 @@
 package com.example.androidmaiden.presentation.ui.screens.settings
 
+import com.example.androidmaiden.presentation.privacy.FileAliases
+import com.example.androidmaiden.domain.model.DisplayOption
+import com.example.androidmaiden.domain.model.DeveloperDisplaySettings
 import androidx.lifecycle.viewModelScope
 import com.example.androidmaiden.domain.service.SttEngine
 import com.example.androidmaiden.domain.service.VoicePreferences
@@ -27,6 +30,12 @@ class SettingsViewModel(
     private val reminders: TodoReminderScheduler = UnsupportedTodoReminderScheduler,
     private val stt: SttEngine? = null
 ) : BaseViewModel() {
+
+    val downloadDays = repository.downloadDays.stateIn(viewModelScope, SharingStarted.Eagerly, 180)
+
+    fun setDownloadDays(days: Int) {
+        viewModelScope.launch { repository.saveDownloadDays(days) }
+    }
 
     val voicePreferences = repository.voicePreferences.stateIn(viewModelScope, SharingStarted.Eagerly, VoicePreferences())
     fun recognitionEngines() = stt?.engines().orEmpty()
@@ -101,6 +110,24 @@ class SettingsViewModel(
     val chatDisplaySettings: StateFlow<ChatDisplaySettings> = repository.chatDisplaySettings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ChatDisplaySettings())
 
+    // Survives Android activity recreation without writing any real paths to saved state.
+    private val inactiveAliases = FileAliases()
+    private var protectedAliases: FileAliases? = null
+    internal fun aliases(enabled: Boolean): FileAliases {
+        if (!enabled) {
+            protectedAliases = null
+            return inactiveAliases
+        }
+        return protectedAliases ?: FileAliases().also { protectedAliases = it }
+    }
+
+    val developerDisplay: StateFlow<DeveloperDisplaySettings?> = repository.developerDisplay
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    fun setDisplayOption(option: DisplayOption, enabled: Boolean) {
+        viewModelScope.launch { repository.saveDisplayOption(option, enabled) }
+    }
+
     val chatDeveloperMode: StateFlow<Boolean> = repository.chatDeveloperMode
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
@@ -173,6 +200,10 @@ class SettingsViewModel(
     /**
      * Updates the breadcrumb separator symbol preference.
      */
+    fun setFileHeaderPosition(position: FileHeaderPosition) {
+        viewModelScope.launch { repository.saveFileHeaderPosition(position) }
+    }
+
     fun setBreadcrumbSeparator(separator: BreadcrumbSeparator) {
         viewModelScope.launch { repository.saveBreadcrumbSeparator(separator) }
     }

@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.settings.appearance
 
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.LocalFileActions
 import com.example.androidmaiden.presentation.ui.screens.settings.SettingRow
 import com.example.androidmaiden.presentation.ui.screens.settings.SettingTarget
 import androidx.compose.foundation.clickable
@@ -82,6 +83,13 @@ fun AppearanceSettingsGroup(
             ButtonDisplayStyleSetting(buttonDisplayStyle, onButtonDisplayStyleChange)
         }
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+        LocalFileActions.current?.let { actions ->
+            val enabled by actions.miniPlayerEnabled.collectAsState()
+            SettingRow(SettingTarget.MINI_PLAYER) {
+                DisplaySwitch("settings_mini_player", enabled, actions::setMiniPlayerEnabled)
+            }
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+        }
         LocalImmersiveDisplay.current?.let { display ->
             SettingRow(SettingTarget.IMMERSIVE) {
                 ImmersiveDisplaySetting(display)

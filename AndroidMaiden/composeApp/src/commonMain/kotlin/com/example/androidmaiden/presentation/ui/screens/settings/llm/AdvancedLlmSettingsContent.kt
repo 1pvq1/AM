@@ -1,7 +1,10 @@
 package com.example.androidmaiden.presentation.ui.screens.settings.llm
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.example.androidmaiden.presentation.ui.theme.core.AppSpacing
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
@@ -9,11 +12,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.platform.rememberFolderPicker
+import com.example.androidmaiden.platform.modelDocumentPicker
 import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.presentation.ui.screens.pages.AppBarType
 import com.example.androidmaiden.presentation.ui.screens.pages.BasePage
 import com.example.androidmaiden.presentation.ui.screens.settings.llm.components.*
-import com.example.androidmaiden.presentation.ui.screens.settings.llm.sections.LocalModelsSection
+import com.example.androidmaiden.presentation.ui.screens.settings.llm.sections.LanService
 import com.example.androidmaiden.presentation.ui.screens.settings.llm.sections.OnlineModelsSection
 import org.koin.compose.viewmodel.koinViewModel
 
@@ -34,6 +38,8 @@ fun AdvancedLlmSettingsContent(
     onCustomKeyChange: (String) -> Unit,
     onToggleModelEnabled: (String) -> Unit,
     onUpdateModelOrder: (Int, Int) -> Unit,
+    check: (String) -> Unit = {},
+    choose: (String, String) -> Unit = { _, _ -> },
     onOpenHardware: () -> Unit = {}
 ) {
     var showModelsList by remember { mutableStateOf(false) }
@@ -42,6 +48,9 @@ fun AdvancedLlmSettingsContent(
     val localModelUiState by localModelViewModel.uiState.collectAsState()
     val resources by localModelViewModel.resources.collectAsState()
 
+    val documentPicker = modelDocumentPicker {
+        localModelViewModel.router?.library?.importSource(it) ?: localModelViewModel.registerModelFromUri(it)
+    }
     val folderPicker = rememberFolderPicker { uriString ->
         localModelViewModel.addGrantedFolder(uriString)
     }
@@ -61,62 +70,65 @@ fun AdvancedLlmSettingsContent(
         onNavigationIconClick = onNavigateBack,
         appBarType = AppBarType.SMALL,
     ) { paddingValues ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-                .padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            contentPadding = PaddingValues(vertical = 16.dp)
-        ) {
-            item {
-                LocalModelsSection(
-                    localLlmAddress = uiState.localLlmAddress,
-                    localApiKey = uiState.localApiKey,
-                    probe = uiState.probe(NetworkProbe.LOCAL),
-                    refreshing = uiState.isFetchingModels,
-                    refreshFailed = uiState.modelRefreshFailed,
-                    onLocalLlmAddressChange = onLocalLlmAddressChange,
-                    onLocalApiKeyChange = onLocalApiKeyChange,
-                    onConnect = onConnect,
-                    onManageModels = { showModelsList = true },
-                    localModelUiState = localModelUiState,
-                    onScanLocalModels = localModelViewModel::discoverModels,
-                    onSelectLocalModel = localModelViewModel::selectModel,
-                    onImportLocalModel = localModelViewModel::importModel,
-                    onAddFolderClick = folderPicker
-                )
-            }
-
-            if (localModelUiState.hasDesktopRuntime) {
-                item {
-                    LocalInferenceSettings(
-                        uiState = localModelUiState,
-                        resources = resources,
-                        onSaveProfile = localModelViewModel::saveProfile,
-                        onBenchmark = localModelViewModel::runBenchmark,
-                        onCancelBenchmark = localModelViewModel::cancelBenchmark,
-                        onUnload = localModelViewModel::unloadModel,
-                        onLoad = localModelViewModel::loadModel,
-                        onOpenHardware = onOpenHardware
+        var catalog by remember { mutableStateOf(false) }
+        val router = localModelViewModel.router
+        if (catalog && router != null) CatalogDialog(router, localModelUiState, localModelViewModel::loadInstalled) { catalog = false }
+        AdvancedTabs(Modifier.padding(paddingValues)) { tab ->
+            when (tab) {
+                ModelTab.LOCAL -> {
+                    if (localModelUiState.canDiscoverModels) LocalModelPickerSection(
+                        localModelUiState.copy(canImportFile = documentPicker != null || localModelUiState.canImportFile),
+                        localModelViewModel::discoverModels, localModelViewModel::selectModel,
+                        documentPicker ?: localModelViewModel::importModel, folderPicker,
+                        library = router?.library, openCatalog = if (router == null) null else ({ catalog = true })
                     )
+                    if (router != null) {
+                        VersionControls(router)
+                        ModelLibraryPanel(router, routingOnly = true)
+                    }
+                    if (localModelUiState.hasDesktopRuntime) {
+                        LocalInferenceSettings(
+                            uiState = localModelUiState,
+                            resources = resources,
+                            onSaveProfile = localModelViewModel::saveProfile,
+                            onBenchmark = localModelViewModel::runBenchmark,
+                            onCancelBenchmark = localModelViewModel::cancelBenchmark,
+                            onUnload = localModelViewModel::unloadModel,
+                            onLoad = localModelViewModel::loadModel,
+                            onOpenHardware = onOpenHardware
+                        )
+                    }
+                    LanService(uiState, onLocalLlmAddressChange, onLocalApiKeyChange, onConnect, { showModelsList = true }, choose)
                 }
-                item {
-                    PromptPresetLibrary(localModelUiState.presets, localModelViewModel::savePreset, localModelViewModel::deletePreset)
+                ModelTab.ONLINE -> OnlineModelsSection(uiState, onGeminiKeyChange, onOpenAiKeyChange,
+                    onCustomUrlChange, onCustomKeyChange, check, choose)
+            }
+        }
+    }
+}
+
+internal enum class ModelTab(val label: String) {
+    LOCAL("Local Models"), ONLINE("Online Models")
+}
+
+@Composable
+internal fun AdvancedTabs(modifier: Modifier = Modifier, body: @Composable (ModelTab) -> Unit) {
+    val stateHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    val tabs = ModelTab.entries
+    var selected by rememberSaveable() { mutableStateOf(ModelTab.LOCAL) }
+    Column(modifier.fillMaxSize()) {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = AppSpacing.large)) {
+            tabs.forEachIndexed { index, tab ->
+                SegmentedButton(selected = selected == tab, onClick = { selected = tab },
+                    shape = SegmentedButtonDefaults.itemShape(index, tabs.size)) {
+                    Text(tab.label)
                 }
             }
-
-            item {
-                OnlineModelsSection(
-                    geminiApiKey = uiState.geminiApiKey,
-                    onGeminiKeyChange = onGeminiKeyChange,
-                    openaiApiKey = uiState.openaiApiKey,
-                    onOpenAiKeyChange = onOpenAiKeyChange,
-                    customProviderUrl = uiState.customProviderUrl,
-                    onCustomUrlChange = onCustomUrlChange,
-                    customProviderApiKey = uiState.customProviderApiKey,
-                    onCustomKeyChange = onCustomKeyChange
-                )
+        }
+        stateHolder.SaveableStateProvider(selected.name) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(AppSpacing.large),
+                verticalArrangement = Arrangement.spacedBy(AppSpacing.large)) {
+                body(selected)
             }
         }
     }

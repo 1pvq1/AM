@@ -19,8 +19,9 @@ internal class AndroidSttEngine(private val context: Context) : SttEngine {
     override fun supports(source: SttAudioSource) = source == SttAudioSource.MicrophoneStream &&
         Build.VERSION.SDK_INT >= 31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
 
+    /** Guards the on-device API before creating the recognizer. */
     override fun recognize(source: SttAudioSource, options: SttOptions, finish: Deferred<Unit>): Flow<SttEvent> = callbackFlow {
-        if (!supports(source)) {
+        if (Build.VERSION.SDK_INT < 31 || !supports(source)) {
             trySend(SttEvent.Failed(SttProblem.UNAVAILABLE))
             close()
             return@callbackFlow

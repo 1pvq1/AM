@@ -28,7 +28,9 @@ Regular and Virtual use the same draft, voice session and attachment tray. Dicta
 
 Each revision points to an ordered attachment set. Edits and regenerations preserve the files. The selected path determines which files go to inference. Starting a new context excludes earlier media. Changing models can disable Send while keeping files available. A configured network provider receives prepared files and included history on explicit submission.
 
-Open a thumbnail to inspect an image, select a text excerpt or choose an audio action. **Ask about audio** prepares a question for review. **Send** submits it. See [limits and platform support](../../qa/LocalVoiceMultimodal.md).
+Open a thumbnail to inspect an image, select a text excerpt or choose an audio action. **Transcribe**, **Translate** and **Ask about audio** prepare editable instructions. The user's own message stays separate. **Send** submits the recording with both fields. While the file is being prepared, **Send** queues one request. Stop, removal, editing or a model switch cancels the queued submission.
+
+During inference, the pending reply shows dispatch, actual model loading, processing and live audio progress. Manual scrolling pauses automatic following. **Follow current** resumes it. Use **View segments** to inspect the timestamps after completion, interruption or restart. **Regenerate** processes the recording again, while subsequent questions use the saved response. See [limits and platform support](../../qa/LocalVoiceMultimodal.md).
 
 ## 🎨 UI Design & Modes
 

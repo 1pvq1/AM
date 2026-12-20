@@ -24,15 +24,15 @@ internal val presentationModule = module {
     single<CharacterActionCatalog> { BundledCharacterActionCatalog() }
     factory { PersistentFileViewModel(get(), get()) }
     factory { UsbTransferViewModel(get()) }
-    factory { NavigationViewModel(getOrNull<PlatformCapabilities>() ?: PlatformCapabilities()) }
+    factory { NavigationViewModel(getOrNull<PlatformCapabilities>() ?: PlatformCapabilities(), get()) }
     factory { FileScannerViewModel(get(), get(), getOrNull(), getOrNull()) }
     factory { FileOrganizeViewModel(get()) }
     factory { FileClearViewModel(get()) }
     factory { TodoViewModel(get(), get(), get(), getOrNull() ?: UnsupportedTodoReminderScheduler) }
-    factory { CharacterInteractionViewModel(get(), get(), get(), get(), getOrNull(), getOrNull(), get(), get(), get(), get()) }
+    factory { CharacterInteractionViewModel(get(), get(), get(), get(), getOrNull(), getOrNull(), get(), get(), get(), get(), getOrNull()) }
     factory { AdvancedLlmSettingsViewModel(get(), get(), get()) }
-    factory { LocalModelViewModel(getOrNull(), getOrNull(), getOrNull(), get(), getOrNull()) }
+    factory { LocalModelViewModel(getOrNull(), getOrNull(), getOrNull(), get(), getOrNull(), getOrNull()) }
     factory { ThemeMatchingViewModel(get(), get()) }
-    factory { HardwareViewModel(get(), getOrNull(), getOrNull(), get()) }
+    factory { HardwareViewModel(get(), getOrNull(), getOrNull(), get(), getOrNull()) }
     single { SettingsViewModel(get(), get(), getOrNull() ?: UnsupportedTodoReminderScheduler, get()) }
 }

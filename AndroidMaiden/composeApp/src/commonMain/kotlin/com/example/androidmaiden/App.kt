@@ -1,5 +1,7 @@
 package com.example.androidmaiden
 
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.MiniPlayer
+import com.example.androidmaiden.presentation.privacy.PrivacyProvider
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -71,7 +73,9 @@ fun App(taskToOpen: Long? = null, canChangeAppIcon: Boolean = false, onTaskOpene
             getAsyncImageLoader(context)
         }
 
+        val display = settingsViewModel.developerDisplay.collectAsState().value ?: return@KoinContext
         CompositionLocalProvider(
+            LocalNavigation provides navViewModel,
             LocalWindowSizeClass provides effectiveWindowSizeClass,
             LocalAppIconSelection provides if (canChangeAppIcon) AppIconSelection(appIcon, settingsViewModel::setAppIcon) else null
         ) {
@@ -81,73 +85,78 @@ fun App(taskToOpen: Long? = null, canChangeAppIcon: Boolean = false, onTaskOpene
                 useDynamicColor = useDynamicColor,
                 buttonDisplayStyle = buttonDisplayStyle
             ) {
-                val resolvedScreen = navViewModel.capabilities.resolve(currentScreen)
-                val chatViewModel = if (resolvedScreen is Screen.CharacterInteraction) {
-                    koinViewModel<CharacterInteractionViewModel>()
-                } else null
-                val defaultChatStyle = chatViewModel?.defaultAvatarArtStyle?.collectAsState()?.value
-                    ?: AvatarArtStyle.PIXEL_ART
-                val portraitBackdrop = chatViewModel?.viewMode == ChatViewMode.VIRTUAL &&
-                    (chatViewModel.avatarArtStyleOverride ?: defaultChatStyle).usesIllustrationRig
-                val railLayout = effectiveWindowSizeClass.widthCategory != WindowSizeCategory.Compact
-                val showRail = railLayout && isNavigationBarVisible
-                val rail: @Composable (Modifier) -> Unit = { modifier ->
-                    AppNavigationRail(
-                        currentScreen = currentScreen,
-                        onScreenSelected = { screen -> navViewModel.navigateTo(screen) },
-                        windowSizeClass = effectiveWindowSizeClass,
-                        modifier = modifier,
-                        overAvatar = portraitBackdrop,
-                        onToggleLayout = {
-                            manualWidthCategory = if (effectiveWindowSizeClass.widthCategory == WindowSizeCategory.Expanded) {
-                                WindowSizeCategory.Medium
-                            } else {
-                                WindowSizeCategory.Expanded
+                PrivacyProvider(display, settingsViewModel.aliases(display.privacy.enabled), onProtect = { settingsViewModel.setDisplayOption(DisplayOption.PROTECT, it) }) {
+                    val resolvedScreen = navViewModel.capabilities.resolve(currentScreen)
+                    val chatViewModel = if (resolvedScreen is Screen.CharacterInteraction) {
+                        koinViewModel<CharacterInteractionViewModel>()
+                    } else null
+                    val defaultChatStyle = chatViewModel?.defaultAvatarArtStyle?.collectAsState()?.value
+                        ?: AvatarArtStyle.PIXEL_ART
+                    val portraitBackdrop = chatViewModel?.viewMode == ChatViewMode.VIRTUAL &&
+                        (chatViewModel.avatarArtStyleOverride ?: defaultChatStyle).usesIllustrationRig
+                    val railLayout = effectiveWindowSizeClass.widthCategory != WindowSizeCategory.Compact
+                    val showRail = railLayout && isNavigationBarVisible
+                    val rail: @Composable (Modifier) -> Unit = { modifier ->
+                        AppNavigationRail(
+                            currentScreen = currentScreen,
+                            onScreenSelected = { screen -> navViewModel.navigateTo(screen) },
+                            windowSizeClass = effectiveWindowSizeClass,
+                            modifier = modifier,
+                            overAvatar = portraitBackdrop,
+                            onToggleLayout = {
+                                manualWidthCategory = if (effectiveWindowSizeClass.widthCategory == WindowSizeCategory.Expanded) {
+                                    WindowSizeCategory.Medium
+                                } else {
+                                    WindowSizeCategory.Expanded
+                                }
                             }
-                        }
-                    )
-                }
+                        )
+                    }
 
-                Box(Modifier.fillMaxSize()) {
-                    Row(Modifier.fillMaxSize()) {
-                        if (showRail && !portraitBackdrop) rail(Modifier)
+                    Box(Modifier.fillMaxSize()) {
+                        Row(Modifier.fillMaxSize()) {
+                            if (showRail && !portraitBackdrop) rail(Modifier)
 
-                        Scaffold(
-                            bottomBar = {
-                                if (!railLayout && isNavigationBarVisible) {
-                                    AppNavigationBar(
-                                        currentScreen = currentScreen,
-                                        onScreenSelected = navViewModel::navigateTo,
-                                        overAvatar = portraitBackdrop
+                            Scaffold(
+                                bottomBar = {
+                                    Column {
+                                        MiniPlayer()
+                                        if (!railLayout && isNavigationBarVisible) {
+                                            AppNavigationBar(
+                                                currentScreen = currentScreen,
+                                                onScreenSelected = navViewModel::navigateTo,
+                                                overAvatar = portraitBackdrop
+                                            )
+                                        }
+                                    }
+                                }
+                            ) { innerPadding ->
+                                val direction = LocalLayoutDirection.current
+                                val controlsPadding = if (showRail && portraitBackdrop) {
+                                    PaddingValues(
+                                        start = innerPadding.calculateStartPadding(direction) +
+                                            appNavigationRailWidth(effectiveWindowSizeClass),
+                                        top = innerPadding.calculateTopPadding(),
+                                        end = innerPadding.calculateEndPadding(direction),
+                                        bottom = innerPadding.calculateBottomPadding()
+                                    )
+                                } else innerPadding
+                                val body = if (portraitBackdrop) Modifier else Modifier.padding(innerPadding)
+                                Box(Modifier.fillMaxSize().then(body)) {
+                                    AppScreenContent(
+                                        currentScreen = resolvedScreen,
+                                        navViewModel = navViewModel,
+                                        appContentPadding = controlsPadding,
+                                        chatViewModel = chatViewModel,
+                                        defaultChatStyle = defaultChatStyle,
+                                        taskToOpen = taskToOpen,
+                                        onTaskOpened = onTaskOpened
                                     )
                                 }
                             }
-                        ) { innerPadding ->
-                            val direction = LocalLayoutDirection.current
-                            val controlsPadding = if (showRail && portraitBackdrop) {
-                                PaddingValues(
-                                    start = innerPadding.calculateStartPadding(direction) +
-                                        appNavigationRailWidth(effectiveWindowSizeClass),
-                                    top = innerPadding.calculateTopPadding(),
-                                    end = innerPadding.calculateEndPadding(direction),
-                                    bottom = innerPadding.calculateBottomPadding()
-                                )
-                            } else innerPadding
-                            val body = if (portraitBackdrop) Modifier else Modifier.padding(innerPadding)
-                            Box(Modifier.fillMaxSize().then(body)) {
-                                AppScreenContent(
-                                    currentScreen = resolvedScreen,
-                                    navViewModel = navViewModel,
-                                    appContentPadding = controlsPadding,
-                                    chatViewModel = chatViewModel,
-                                    defaultChatStyle = defaultChatStyle,
-                                    taskToOpen = taskToOpen,
-                                    onTaskOpened = onTaskOpened
-                                )
-                            }
                         }
+                        if (showRail && portraitBackdrop) rail(Modifier.align(Alignment.TopStart))
                     }
-                    if (showRail && portraitBackdrop) rail(Modifier.align(Alignment.TopStart))
                 }
             }
         }
@@ -185,7 +194,7 @@ private fun AppScreenContent(
 
         is Screen.Skills -> SkillsScreen(
             capabilities = navViewModel.capabilities,
-            onNavigate = navViewModel::navigateTo
+            onNavigate = navViewModel::visit
         )
 
         is Screen.UsbFileTransfer -> UsbTransferScreen(onBack = { navViewModel.navigateTo(Screen.Skills) })
@@ -194,12 +203,12 @@ private fun AppScreenContent(
             val goToFiles = { navViewModel.navigateTo(Screen.Files) }
             FileWorkspaceHost {
                 when (currentScreen) {
-                    is Screen.Files -> FilesPage(navViewModel::navigateTo)
+                    is Screen.Files -> FilesPage(navViewModel::visit)
                     is Screen.FileAnalysis -> FileAnalysisPage(onNavigateUp = goToFiles)
                     is Screen.AnalyzeFolder -> FileAnalysisPage(
                         onNavigateUp = { navViewModel.navigateTo(Screen.FileClean) }, initialFolder = currentScreen.path
                     )
-                    is Screen.FileClassify -> FileClassifyPage(onBack = goToFiles)
+                    is Screen.FileClassify -> key(navViewModel.jumpSequence) { FileClassifyPage(onBack = goToFiles) }
                     is Screen.FileOrganize -> FileOrganizePage(onBack = goToFiles)
                     is Screen.FileClean -> FileCleanPage(onBack = goToFiles,
                         onAnalyze = { navViewModel.navigateTo(Screen.AnalyzeFolder(it)) })

@@ -1,5 +1,7 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.classify
 
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.LocalFileActions
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -27,7 +29,7 @@ import com.example.androidmaiden.core.util.*
  * Enhanced file previewer.
  * Features:
  * 1. Image: Zoom, Rotate (Manual & Gesture), Drag (with auto-reset), and Full-screen toggle.
- * 2. Media: Video/Audio playback simulation.
+ * 2. Android delegates audio and external opening to the activity-scoped file actions.
  * 3. Navigation: Shows parent folder name in title.
  * 4. Actions: Bottom action bar for tools like rotation.
  */
@@ -36,8 +38,17 @@ fun FilePreviewOverlay(
     file: FileItem,
     onDismiss: () -> Unit
 ) {
+    if (LocalPrivacy.current.active) return
     val category = remember(file.name) { FileTypeUtils.getExtensionType(file.name) }
     
+    val actions = LocalFileActions.current
+    if (actions != null && category !in listOf("Images", "Videos", "Audio")) {
+        LaunchedEffect(file.path) {
+            actions.open(file)
+            onDismiss()
+        }
+        return
+    }
     var isUiVisible by remember { mutableStateOf(true) }
     var isBottomBarVisible by remember { mutableStateOf(false) }
     var rotation by remember { mutableFloatStateOf(0f) }
@@ -107,7 +118,8 @@ fun FilePreviewOverlay(
                                 modifier = Modifier.weight(1f).padding(horizontal = 16.dp)
                             )
                             
-                            IconButton(onClick = { isBottomBarVisible = !isBottomBarVisible }) {
+                            if (category == "Audio") Spacer(Modifier.width(48.dp))
+                            else IconButton(onClick = { isBottomBarVisible = !isBottomBarVisible }) {
                                 Icon(
                                     imageVector = if (isBottomBarVisible) Icons.Default.ExpandMore else Icons.Default.MoreVert,
                                     contentDescription = "More",

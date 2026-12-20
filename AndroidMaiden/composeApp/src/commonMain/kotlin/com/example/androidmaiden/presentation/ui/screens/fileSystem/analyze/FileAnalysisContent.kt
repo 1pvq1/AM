@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.analyze
 
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -154,7 +155,7 @@ fun FileAnalysisContent(
                     loadError != null -> {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Text(
-                                text = loadError,
+                                text = LocalPrivacy.current.detail(loadError),
                                 color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.bodyLarge
                             )
@@ -222,7 +223,7 @@ fun FileAnalysisContent(
     }
 
     // 3. Delete Confirmation Dialog
-    if (showDeleteDialog && selectedNode != null) {
+    if (!LocalPrivacy.current.active && showDeleteDialog && selectedNode != null) {
         DeleteConfirmDialog(
             node = selectedNode!!,
             onConfirm = {
@@ -235,7 +236,7 @@ fun FileAnalysisContent(
     }
 
     // 4. Rename Action Dialog
-    if (showRenameDialog && selectedNode != null) {
+    if (!LocalPrivacy.current.active && showRenameDialog && selectedNode != null) {
         RenameDialog(
             node = selectedNode!!,
             onConfirm = { newName ->

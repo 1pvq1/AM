@@ -32,8 +32,13 @@ internal fun LocalInferenceSettings(
         BoxWithConstraints(Modifier.fillMaxWidth().padding(AppSpacing.large)) {
             val wide = selected != null && maxWidth.value / LocalDensity.current.fontScale >= 760
             val gap = AppSpacing.section
-            val primary = if (wide) (maxWidth - gap) * 0.38f else maxWidth
-            val secondary = if (wide) maxWidth - gap - primary else maxWidth
+            val pixels = constraints.maxWidth
+            val primary = with(LocalDensity.current) {
+                if (wide) ((pixels - gap.roundToPx()) * 0.38f).toInt().toDp() else maxWidth
+            }
+            val secondary = with(LocalDensity.current) {
+                if (wide) (pixels - gap.roundToPx() - primary.roundToPx()).toDp() else maxWidth
+            }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap)) {
                 Column(Modifier.width(primary), verticalArrangement = Arrangement.spacedBy(AppSpacing.medium)) {
                     Text("LiteRT-LM", style = MaterialTheme.typography.titleLarge)
@@ -69,13 +74,16 @@ private fun RuntimeSummary(
     val message = when {
         ui.runtimeCommand == RuntimeCommand.UNLOAD -> "Unloading model…"
         ui.runtimeCommand == RuntimeCommand.LOAD -> "Loading model…"
+        ui.runtimeError != null && !loaded -> "Engine error"
         else -> status.summary()
     }
-    Text(message, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+    Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.secondaryContainer) {
+        Text(message, Modifier.padding(AppSpacing.small), style = MaterialTheme.typography.labelLarge.withTabularFigures())
+    }
     if (loaded) Text(status.modelName ?: status.modelId.orEmpty(), style = MaterialTheme.typography.bodyMedium)
     if (ui.runtimeBusy && !ui.isSavingProfile) LinearProgressIndicator(Modifier.fillMaxWidth())
     status.notice?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-    ui.runtimeError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    ui.runtimeError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium.withTabularFigures()) }
     when {
         selected == null -> Text("Select an available model above to load it.")
         !selected.isAvailable -> Text("Model unavailable. Check the path and rescan.")
@@ -100,6 +108,9 @@ private fun RuntimeSummary(
 @Composable
 private fun HardwareSummary(resources: DesktopResources?, open: () -> Unit) {
     HorizontalDivider()
+    var expanded by remember { mutableStateOf(false) }
+    TextButton({ expanded = !expanded }) { Text(if (expanded) "Hide hardware monitor" else "Hardware monitor") }
+    if (!expanded) return
     val readings = listOfNotNull(
         resources?.appCpu?.let { "App CPU ${(100 * it).roundToInt()}%" },
         resources?.appRss?.let { "Memory ${it / (1024 * 1024)} MiB" }
@@ -107,7 +118,7 @@ private fun HardwareSummary(resources: DesktopResources?, open: () -> Unit) {
     if (readings.isNotEmpty()) {
         Text(readings.joinToString(" · "), style = MaterialTheme.typography.bodyMedium.withTabularFigures())
     }
-    OutlinedButton(onClick = open) { Text("Hardware monitor") }
+    OutlinedButton(onClick = open) { Text("Open hardware details") }
 }
 
 /** Shows the running phase and actual backend, including unloaded or loading states. */
@@ -115,14 +126,14 @@ internal fun LocalInferenceStatus.summary(): String = when (activity) {
     LocalInferenceActivity.LOADING -> "Loading model…"
     LocalInferenceActivity.GENERATING -> "Generating on $backend…"
     LocalInferenceActivity.BENCHMARKING -> "Benchmarking on $backend…"
-    LocalInferenceActivity.IDLE -> backend?.let { "Loaded on ${it.name}" } ?: "Model unloaded"
+    LocalInferenceActivity.IDLE -> backend?.let { "Ready · ${it.name}" } ?: "Model unloaded"
 }
 
 /** Shows an advisory warning when the current RSS measurement exceeds the profile threshold. */
 @Composable
 internal fun AppMemoryWarning(resources: DesktopResources?, thresholdMiB: Int?) {
     if (resources?.exceedsMemoryWarning(thresholdMiB) == true) {
-        Text("App resident memory exceeds the $thresholdMiB MiB warning threshold.", color = MaterialTheme.colorScheme.error)
+        Text("App resident memory exceeds the $thresholdMiB MiB warning threshold.", style = MaterialTheme.typography.bodySmall.withTabularFigures(), color = MaterialTheme.colorScheme.error)
     }
 }
 
@@ -135,7 +146,7 @@ internal fun BenchmarkMeasurements(benchmark: CompletedLocalBenchmark) {
         Text("Last benchmark · ${benchmark.modelName} · ${result.backend}$speculative",
             style = MaterialTheme.typography.titleSmall)
         val threads = benchmark.cpuThreads?.let { " · $it CPU threads" }.orEmpty()
-        Text("${benchmark.contextTokens} context tokens$threads", style = MaterialTheme.typography.bodySmall)
+        Text("${benchmark.contextTokens} context tokens$threads", style = MaterialTheme.typography.bodySmall.withTabularFigures())
         Text(result.initializationSeconds?.let { "Initialized in ${it.rounded()} s" } ?: "Reused loaded engine")
         Text("First token · ${result.firstTokenSeconds.rounded()} s")
         Text("Prefill · ${result.prefillTokens} tokens at ${result.prefillTokensPerSecond.rounded()} tok/s")

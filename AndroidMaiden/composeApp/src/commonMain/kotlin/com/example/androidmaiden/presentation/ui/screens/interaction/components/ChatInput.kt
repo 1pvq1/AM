@@ -1,5 +1,7 @@
 package com.example.androidmaiden.presentation.ui.screens.interaction.components
 
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
+import com.example.androidmaiden.presentation.privacy.LocalDeveloperDisplay
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -103,6 +105,7 @@ fun ChatInput(
         else -> field
     }
 
+    val privacy = LocalPrivacy.current
     var hovering by remember { mutableStateOf(false) }
     var pickingFor by remember { mutableStateOf<String?>(null) }
     val picker = rememberAttachmentPicker { files ->
@@ -110,7 +113,7 @@ fun ChatInput(
         pickingFor = null
     }
     val intake = workspace?.attachmentProgress
-    val enabled = workspace != null && mode == ComposerMode.DRAFT && intake == null && !voiceState.isCapturing
+    val enabled = !privacy.active && workspace != null && mode == ComposerMode.DRAFT && intake == null && !voiceState.isCapturing
     val caps = workspace?.capabilities?.collectAsState()?.value?.inputs
     val batch = workspace?.attachments?.collectAsState()?.value
     val items = batch?.takeIf { it.first == (draft?.sessionId to draft?.attachmentId) }?.second.orEmpty()
@@ -161,6 +164,9 @@ fun ChatInput(
         contentColor = colors.onSurface
     ) {
         Column(if (useTransparentStyle) Modifier.verticalScroll(rememberScrollState()) else Modifier) {
+            if (selectedProvider?.type == LlmProviderType.ON_DEVICE) {
+                workspace?.router?.let { ModelDispatchBar(it) }
+            }
             ReadAloudDock(workspace)
             if (workspace != null && isSending) DispatchIndicator(workspace)
             if (workspace != null) {
@@ -193,7 +199,7 @@ fun ChatInput(
                     }
                 }
             }
-            val error = generationError
+            val error = generationError?.let { privacy.detail(it) }
             if (error != null) {
                 ComposerNotice(Icons.Default.ErrorOutline, error, critical = true)
             } else if (providerIssue != null) {
@@ -206,13 +212,13 @@ fun ChatInput(
                 if (hovering) DropNotice()
                 if (stage != null) {
                     ComposerNotice(Icons.Default.HourglassTop, if (queued) stringResource("audio_queued")
-                        else intake?.let { stringResource("audio_import", it) } ?: stringResource("media_processing")) {
+                        else intake?.let { stringResource("audio_import", privacy.detail(it)) } ?: stringResource("media_processing")) {
                         if (intake != null) AdaptiveActionButton(Icons.Default.Close, stringResource("chat_action_cancel"),
                             onClick = workspace::skipCurrentImport)
                     }
                 }
                 for ((file, reason) in workspace.importFailures) {
-                    ComposerNotice(Icons.Default.ErrorOutline, file.name, detail = reason, critical = true) {
+                    ComposerNotice(Icons.Default.ErrorOutline, privacy.detail(file.name), detail = privacy.detail(reason), critical = true) {
                         AdaptiveActionButton(Icons.Default.Refresh, stringResource("chat_voice_retry"), onClick = {
                             workspace.dismissFailure(file)
                             workspace.importFiles(workspace.currentSessionId, listOf(file))
@@ -221,6 +227,7 @@ fun ChatInput(
                             onClick = { workspace.dismissFailure(file) })
                     }
                 }
+                if (privacy.active && draft?.attachmentId != null) com.example.androidmaiden.presentation.privacy.ProtectionHint()
                 if (items.isNotEmpty()) {
                     AttachmentTray(items, compatible || preparing, !isSending, workspace::removeFile,
                         workspace::retryPreparation, { item, intent ->
@@ -278,7 +285,7 @@ fun ChatInput(
 
             HorizontalDivider(Modifier.padding(horizontal = ChatSpacing.small), color = colors.chatOutline)
             ComposerDock(
-                modelSummary = modelName ?: selectedProvider?.name,
+                modelSummary = (modelName ?: selectedProvider?.name)?.takeIf { LocalDeveloperDisplay.current.model && !privacy.active },
                 tools = {
                     ModelsProvider(
                         onProviderClick, selectedProvider, showProviderPicker, onDismissPicker,
@@ -315,7 +322,8 @@ fun ChatInput(
                     ChatContextButton(selectedProvider, selectedModel, modelName)
                     ComposerSubmit(
                         if (queued) ComposerMode.REPLYING else mode,
-                        canSend = !voiceState.isCapturing && (providerIssue == null || hasAudio || preparing || intake != null) &&
+                        canSend = !(privacy.active && (draft?.attachmentId != null || editing?.hasImage == true || intake != null)) &&
+                            !voiceState.isCapturing && (providerIssue == null || hasAudio || preparing || intake != null) &&
                             (editing != null || hasAudio || preparing || intake != null || compatible) &&
                             (composeText.isNotBlank() || intake != null || (editing?.hasImage ?: (draft?.attachmentId != null))),
                         onSendMessage,
@@ -421,7 +429,10 @@ private fun ModelPicker(
         )
         DropdownMenu(expanded = show, onDismissRequest = onDismiss) {
             models.forEach { model ->
-                DropdownMenuItem(text = { Text(labels[model] ?: model) }, onClick = { onModelSelect(model) })
+                DropdownMenuItem(
+                    text = { Text(LocalPrivacy.current.name(model, labels[model] ?: model)) },
+                    onClick = { onModelSelect(model) }
+                )
             }
         }
     }

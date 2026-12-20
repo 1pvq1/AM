@@ -56,6 +56,12 @@ internal class DesktopLocalModelRepository(
     /** Selects a model from the current catalog and stores its stable ID. */
     override suspend fun setActiveModel(modelId: String) = lock.withLock {
         val model = catalog.value.models.firstOrNull { it.id == modelId } ?: return@withLock
+        if (model.path.startsWith("content:")) {
+            val imported = scanner.parseModelFromUri(model.path, model.sourceTag).getOrThrow()
+            settings.saveDesktopModelFile(imported.path)
+            refresh()
+            return@withLock
+        }
         settings.saveDesktopModelId(model.id)
         catalog.update { it.copy(active = model, issue = null) }
     }
@@ -91,7 +97,7 @@ internal class DesktopLocalModelRepository(
             scan(path) { scanner.scanFolderTree(path) }
         }
         val selected = settings.desktopModelId.first()
-        val active = if (selected == null) models.values.firstOrNull() else models[selected]
+        val active = if (selected == null) models.values.firstOrNull { !it.path.startsWith("content:") } else models[selected]
         if (selected != null && active == null && selected !in unavailable) unavailable += selected
         val issue = unavailable.takeIf { it.isNotEmpty() }?.joinToString(
             prefix = "Model locations unavailable. Check access and rescan.\n", separator = "\n"

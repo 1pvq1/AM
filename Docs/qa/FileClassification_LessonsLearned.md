@@ -340,3 +340,68 @@ With the Sony’s three-button navigation, Android window insets reported both s
 One combined build hit timeouts in two unrelated read-aloud tests. The Compose JVM suite passed all 60 tests on a standalone retry, and the shared JVM suite passed all 88 tests.
 
 The Sony covered Android 13. Physical permission revocation and card removal during an active transfer were not repeated on v12. The JVM fault-injection checks cover those failure paths. Matched scrolling traces and immersive system-bar checks on other Android versions remain open.
+
+## Developer display controls and file privacy · 2026-12-18
+
+Use **Settings → Developer → File privacy → Protect file information** before presenting a dataset. The shield reports the active state and opens an explanation. Masking applies inside File Management and chat attachment displays. Original files, the Room index and user-authored chat text remain unchanged. External programs and system file pickers are outside this protection. The four subordinate switches control which details remain visible. Turning off a mask intentionally reveals that detail.
+
+### Where to check
+
+- `DeveloperDisplaySettings.kt` and `SettingsRepository.kt` store independent DataStore preferences. `SettingsViewModel.kt`, `SettingTarget.kt` and `ChatPersonalizationSettings.kt` expose searchable controls. The app waits for the first settings read before rendering.
+- `App.kt` and `presentation/privacy/FilePrivacyFormatter.kt` provide session aliases. Check Analyze, Classify, Apps, Organize, Clean, tray, history and suggestion previews against a single file. Toggle protection off and on to reset the aliases. A file with the same basename in another directory should get a different number.
+- `FileThumbnail.kt` and `CategoryViews.kt` skip the image loader when previews are hidden. Check accessibility descriptions in addition to visible names. The attachment tray and Context panel share aliases. `CharacterInteractionViewModel.kt` skips attachment preparation with hidden previews and omits historical file parts while protected.
+- `FileRepository.kt`, `FileWorkspaceRepository.kt`, `FileOrganizationRepository.kt` and `FileClearRepository.kt` check persisted protection at command dispatch. Manual staging remains available. Recovery of previously journaled work remains enabled.
+
+### Verification
+
+- JVM tests cover DataStore reopening, independent developer and privacy preferences, 100,000 synthetic paths with lazy alias allocation, snapshot field exclusions, stale transfers and tag changes, trash and allowlist protection, and rejecting direct attachment sends while preserving text chat. See `DeveloperDisplaySettingsPreferenceTest`, `PrivacyTest`, `FileWorkspaceTest`, `FileClearRepositoryTest` and `CharacterInteractionAvatarTest`.
+- `FileManagementRenderingTest` renders dark Developer controls and masked file and attachment fixtures under `composeApp/build/reports/file-management/{developer,privacy-controls,protected}-*.png`. Inspect at 360 and 900 dp and 360 dp with 1.3× text and RTL. The Desktop RTL fixtures use English strings.
+- The physical Sony XQ-BQ72 ran a separate debug package with suffix `.privacyqa`. In Chinese, disabling all four basic Context cards with developer mode off hid the Context button. File protection remained active after force-stop and launch. Analyze displayed numbered sample folders, and the long-press sheet retained the same folder alias with no rename or delete action. The QA package was removed. No all-files permission or live personal file fixture was needed. Captures stayed outside Git in `/private/tmp/am-dev-privacy/`.
+- Remaining checks include a full accessibility-tree audit on Android (the UI Automator dump returned no XML), real media loader request tracing, real storage and transfer checks under protection, a configured chat provider, Arabic Android localization, iOS runtime and a phone repeat after the final inset adjustment.
+- JDK 21 verification passed `:shared:jvmTest` (116), `:composeApp:jvmTest` (95), `:composeApp:assembleDebug` and `:composeApp:compileKotlinIosArm64`. Android lint failed on 296 missing translations. All 296 keys were missing translations in the pre-change resource files. All 29 new keys are present in English, Chinese, Russian, French and Arabic.
+
+## Associated apps, Android file actions and recent Skills
+
+### Acceptance checklist
+
+- **Apps** — In `classify/AppFilesTree.kt`, open a volume with indexed app associations. List rows expand. The folder button and grid tiles open a trailing panel. Compare counts with the selected volume, switch layout and filter, then reopen. Check Stage for one file, Add tag with a pre-existing tag, and Review in Clean. The last action scopes findings to the exact path without selecting it for removal (`clean/FileCleanContent.kt`). No finding means no suggested cleanup. The existing Room workspace stores layout and filter. No schema change is needed.
+- **Identity** — In `AppIdentity.androidMain.kt`, verify a visible launcher app, an updated system app and an unresolved package. Only All includes unknown status. The launcher query in `AndroidManifest.xml` narrows the package visibility request. A missing package lookup alone cannot establish uninstallation. Compare io.legado.app.release, md.obsidian, org.fdroid.fdroid and org.mozilla.firefox if present. In contrast, `CoilUtils.android.kt` reads an APK resource from the archive. Checkmarks on masked placeholders indicate resolved metadata when both Developer mode and file protection are on. Visible icons have no checkmark. Tap an unresolved Apps icon for its reason. In `FilePrivacyFormatter.kt`, use the Developer banner switch and verify shields replace protected icons in `AppIdentity.kt` and `FileThumbnail.kt`.
+- **External open** — In `FilesList.kt` and `FileDisplayer.kt`, tap a PDF or archive, or long-press a media item for Open with. Check read-only grants, unavailable viewers, revoked storage, changed files and low space. `AndroidFileActions.kt` checks the MediaStore descriptor and falls back to a temporary private copy scoped by `viewer_paths.xml`. Viewer copies older than one day are removed when the Android actions model starts. Verify protection blocks new requests. It cannot withdraw information already handed to another app.
+- **Audio** — Open a generated WAV in `AudioPreview.kt`. Closing the preview stops playback by default. Enable Settings → Appearance → Audio mini player to continue after closing the preview. Check the `FileActions.kt` player on multiple screens, seek, pause, dismiss, rotation, headphone removal, background pause and stopping when protection starts. `MainActivity.kt` owns the Android playback model. Desktop renders controls only.
+- **Recent Skills** — Check `NavigationUI.kt`, `NavigationViewModel.kt`, `FileClassifyPage.kt` and `SettingsRepository.kt`. Start with three destinations, open Apps then Audio, jump twice, restart, and long-press Skills to clear without leaving the active screen. Only route identifiers are stored in DataStore.
+
+### Host verification for this change
+
+- JDK 21 passed `:shared:jvmTest` (133 tests), `:composeApp:jvmTest` (114 tests), `:composeApp:assembleDebug` and `:composeApp:compileKotlinIosArm64`. `NavigationViewModelTest` covers repeated jumps and exact cleanup scope. `DeveloperDisplaySettingsPreferenceTest` checks order, deduplication, restart and clearing.
+- `:composeApp:lintDebug` failed with 296 MissingTranslation errors, matching the previous count. The report also lists 747 warnings and two hints, including a UsableSpace warning for the private viewer copy check.
+- `FileManagementRenderingTest` generated dark Desktop PNGs in `composeApp/build/reports/file-management/`. Inspected compact list and grid, wide grid, protected cards, drawer content, developer toggle, playback controls and three/five-button navigation. The 360 dp, 1.3× RTL fixture uses English. Rechecked path direction, elapsed time order and Settings label after layout adjustments.
+- ADB returned no devices. Android package visibility for the four reported packages, real icon decoding, drawer animation, external viewer grants, audio lifecycle, hardware navigation, localized Android layout and device restart remain unverified. Desktop fixtures do not exercise Android APIs.
+
+
+### Inline audio and Apps verification
+
+- A separate debug package on the Sony XQ-BQ72 hosted the production composables and Android adapters with synthetic associations. Android returned the default grid icons for MTP Host and Shell, and custom icons for Legado, Obsidian, F-Droid and Firefox. All six showed badges only on protected Developer placeholders. An unresolved test ID had no badge. All three chips and the info button fit on one row after adjusting spacing.
+- With a generated 30-second silent WAV, the player prepared paused, played, sought to 15 seconds and paused at 16 seconds. Closing the preview returned the player to idle by default. With the mini player enabled, playback advanced after closing. Disabling it stopped playback. The test package was removed. Audible output, APK metadata badges, the information popup and navigation through the installed app were not verified in this fixture.
+- JDK 21 passed 133 shared and 115 Compose JVM tests, Android debug assembly and iOS arm64 compilation. Desktop checks included dark compact, wide and 1.3× RTL renders. Lint reported 296 existing MissingTranslation errors. It also reported the two new dynamic settings resources as unused. The Sony displayed both Chinese strings.
+
+## Organize and Clean · Room 18
+
+### Acceptance checks
+
+| Area | Implementation and evidence |
+| --- | --- |
+| Upgrade | `AppDatabase.kt`, `CleanReview.kt`, exported schemas 17 and 18, and Android, JVM and iOS `PlatformModule.kt`. The Sony APK matched the original v17 schema hash. `FileWorkspaceMigrationTest.kt` exercises v8–17 and a second development v17 layout that already included keeper columns. Both upgrade to v18. Duplicate findings missing keeper identity stay cached pending verification. |
+| Persistence | `FileMetadataDao.kt`, `FileClearRepository.kt` and `CleanSnapshot.kt` publish a review and its rows together. `FileClearRepositoryTest.kt` reopens a file-backed database without cleanup, checks a zero-result review and verifies rollback of a failed publication. Test a disconnected card across repeated reviews and a same-content replacement of the duplicate keeper. |
+| Clean | `FileClearViewModel.kt`, `FileCleanPage.kt` and `FileCleanContent.kt` show saved time and coverage, counts and sizes, paged details, and separate verification and rescan controls. Search, category and page changes invalidate the selection. Check the wide split view and the on-demand search field. New findings allow review and file staging only. Existing Recycle Bin actions still require live checks and confirmation. |
+| Organize | `FileOrganizePage.kt`, `FileSearchBar.kt`, `FileRepository.kt` and `FileMetadataDao.kt` scope tag and name searches to the selected volume by default. Verify the explicit All storage option, volume boundaries, literal underscores, Back, and the tray and history. |
+| Download age | `DownloadAgeSetting.kt`, `SettingsViewModel.kt` and `SettingsRepository.kt` use 180 days since modification by default. `DeveloperDisplaySettingsPreferenceTest.kt` tests preference reopening. Check unknown timestamps and the exact cutoff. An existing review retains its original threshold until refresh. |
+
+### Sony XQ-BQ72
+
+Verified user 0 and `com.example.androidmaiden/.MainActivity` with matching SHA-256 signer before updating in place with `adb install -r --user 0`. English and all-files access remained unchanged. System bars were hidden. A private database recovery copy was retained in the app's `no_backup/before-clean-v18/` directory. The SQLite write-ahead log recorded the v18 commit. The existing partial review and its eight incomplete checks survived force-stop and relaunch. Decoded Clean overview pixels matched before and after restart. Organize opened with search collapsed and allowed switching from the phone to All storage. No cleanup or live card removal was performed. Personal device captures remain outside Git.
+
+### Verification commands and limits
+
+From `AndroidMaiden/` with JDK 21, ran `./gradlew --offline --continue :composeApp:assembleDebug :shared:jvmTest :composeApp:jvmTest :composeApp:compileKotlinIosArm64 :composeApp:lintDebug`. Android assembly, iOS compilation, 138 shared tests and 115 Compose tests passed. Only lint failed, with 296 MissingTranslation errors, 735 warnings and two hints. `git diff --check` passed.
+
+Inspected synthetic `clean`, `clean-detail` and `organize-controls` PNGs under `composeApp/build/reports/file-management/` at 320, 360 and 900 dp, including enlarged RTL at 360 dp. After the last signed update the Sony showed the collapsed folder control instead of the internal root segment “0”. The repeat removal and rollback tests used JVM fixtures. Physical card removal, destructive actions, a full rescan and changing the phone's download-age setting were not exercised.

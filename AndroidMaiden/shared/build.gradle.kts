@@ -36,6 +36,8 @@ kotlin {
 //    }
     
     sourceSets {
+        androidMain { kotlin.srcDir("src/androidJvm/kotlin") }
+        jvmMain { kotlin.srcDir("src/androidJvm/kotlin") }
         commonMain.dependencies {
             api("com.squareup.okio:okio:3.9.1")
             implementation(libs.kotlinx.coroutines.core)
@@ -50,6 +52,7 @@ kotlin {
             implementation(libs.koin.core)
         }
         androidMain.dependencies {
+            implementation(libs.litertlm.android)
             implementation(libs.ktor.client.okhttp)
             implementation(libs.generativeai)
             implementation(libs.koin.android)

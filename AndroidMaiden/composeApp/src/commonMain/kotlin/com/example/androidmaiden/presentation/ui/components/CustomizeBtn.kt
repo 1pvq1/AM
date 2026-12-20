@@ -10,7 +10,7 @@ fun ShowDialogButton(showDialog: Boolean, onToggle: () -> Unit) {
     StyledButton(
         onClick = onToggle,
         icon = if (showDialog) Icons.AutoMirrored.Filled.Chat else Icons.Filled.Person,
-        text = if (showDialog) "人物+对话" else "仅人物",
+        text = if (showDialog) "Character + Dialogue" else "Character only",
         tooltip = "Toggle Dialog"
     )
 }
@@ -21,7 +21,7 @@ fun SwitchLayoutButton(enabled: Boolean, onSwitch: () -> Unit) {
         onClick = onSwitch,
         enabled = enabled,
         icon = Icons.Filled.SwapHoriz,
-        text = "切换布局",
+        text = "Switch Layout",
         tooltip = "Switch Layout"
     )
 }
@@ -31,7 +31,7 @@ fun DevButton() {
     StyledButton(
         onClick = { /* TODO */ },
         icon = Icons.Filled.Build,
-        text = "开发中",
+        text = "Under Development",
         tooltip = "Under Development"
     )
 }

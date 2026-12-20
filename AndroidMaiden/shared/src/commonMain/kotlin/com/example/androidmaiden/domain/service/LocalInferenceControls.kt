@@ -8,6 +8,9 @@ interface LocalInferenceControls {
     val status: StateFlow<LocalInferenceStatus>
     val latestBenchmark: StateFlow<CompletedLocalBenchmark?>
 
+    /** Validates a local request before chat commits its draft. */
+    suspend fun preflight(model: LocalAiModel, request: LlmTurnRequest) = Unit
+
     /** Prepares the selected model without generating text or running a benchmark. */
     suspend fun initialize(model: LocalAiModel): Result<Unit>
 

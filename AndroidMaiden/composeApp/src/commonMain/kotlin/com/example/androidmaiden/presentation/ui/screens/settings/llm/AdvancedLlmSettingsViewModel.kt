@@ -8,6 +8,12 @@ import com.example.androidmaiden.domain.service.LlmService
 import kotlinx.coroutines.flow.StateFlow
 
 data class AdvancedLlmSettingsUiState(
+    val provider: String = "gemini",
+    val selected: String? = null,
+    val deviceState: DeviceReadiness = DeviceReadiness.Unselected,
+    val defaults: Map<String, String> = emptyMap(),
+    val checks: Map<String, ProbeState> = emptyMap(),
+    val options: Map<String, List<String>> = emptyMap(),
     val localLlmAddress: String = "http://127.0.0.1:1234",
     val localLlmStatus: String = "",
     val localApiKey: String = "",
@@ -44,6 +50,8 @@ expect class AdvancedLlmSettingsViewModel(
 
     fun onLocalLlmAddressChange(address: String)
     fun onLocalApiKeyChange(key: String)
+    fun checkProvider(id: String)
+    fun chooseModel(id: String, model: String)
     fun checkLocalLlmConnection()
 
     fun onGeminiApiKeyChange(key: String)

@@ -5,14 +5,19 @@ import com.example.androidmaiden.presentation.ui.screens.settings.SettingTarget
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.saveable.rememberSaveable
+import org.koin.compose.viewmodel.koinViewModel
+import androidx.compose.material3.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import com.example.androidmaiden.presentation.ui.theme.core.*
 import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.presentation.ui.components.*
 import com.example.androidmaiden.presentation.ui.screens.settings.llm.components.*
-import com.example.androidmaiden.data.repository.SettingsRepository
 import org.jetbrains.compose.ui.tooling.preview.Preview
-import kotlinx.coroutines.flow.first
-import org.koin.compose.koinInject
-import kotlinx.coroutines.launch
 
 /**
  * Preview for the LLM settings Content.
@@ -25,8 +30,6 @@ fun PreviewLlmSettingsContent() {
         onApiKeyChange = {},
         localLlmAddress = "http://localhost:1234/v1",
         onLocalLlmAddressChange = {},
-        useMatureMarkdown = true,
-        onMatureMarkdownToggle = {},
         onNavigateToAdvancedLlmSettings = {},
     )
 }
@@ -40,63 +43,7 @@ fun PreviewSettingsGroup() {
         onApiKeyChange = {},
         localLlmAddress = "",
         onLocalLlmAddressChange = {},
-        useMatureMarkdown = true,
-        onMatureMarkdownToggle = {},
         onNavigateToAdvancedLlmSettings = {},
-    )
-}
-
-/**
- * A group of settings related to Language Learning Models (LLMs).
- */
-@Composable
-fun LlmSettingsGroup(onNavigateToAdvancedLlmSettings: () -> Unit) {
-    val settingsRepository = koinInject<SettingsRepository>()
-    var apiKey by remember { mutableStateOf("") }
-    var localLlmAddress by remember { mutableStateOf("") }
-    var useMatureMarkdown by remember { mutableStateOf(true) }
-    val scope = rememberCoroutineScope()
-
-    LaunchedEffect(Unit) {
-        val providerId = settingsRepository.selectedProviderId.first()
-        apiKey = when (providerId) {
-            "gemini" -> settingsRepository.geminiApiKey.first()
-            "openai" -> settingsRepository.openaiApiKey.first()
-            "custom" -> settingsRepository.customProviderApiKey.first()
-            else -> ""
-        }
-        localLlmAddress = settingsRepository.localLlmAddress.first()
-        useMatureMarkdown = settingsRepository.useMatureMarkdown.first()
-    }
-
-    LlmSettingsContent(
-        apiKey = apiKey,
-        onApiKeyChange = {
-            apiKey = it
-            scope.launch {
-                val providerId = settingsRepository.selectedProviderId.first()
-                when (providerId) {
-                    "gemini" -> settingsRepository.saveGeminiApiKey(it)
-                    "openai" -> settingsRepository.saveOpenAiApiKey(it)
-                    "custom" -> settingsRepository.saveCustomProviderApiKey(it)
-                }
-            }
-        },
-        localLlmAddress = localLlmAddress,
-        onLocalLlmAddressChange = {
-            localLlmAddress = it
-            scope.launch {
-                settingsRepository.saveLocalLlmAddress(it)
-            }
-        },
-        useMatureMarkdown = useMatureMarkdown,
-        onMatureMarkdownToggle = {
-            useMatureMarkdown = it
-            scope.launch {
-                settingsRepository.saveUseMatureMarkdown(it)
-            }
-        },
-        onNavigateToAdvancedLlmSettings = onNavigateToAdvancedLlmSettings
     )
 }
 
@@ -109,36 +56,59 @@ fun LlmSettingsContent(
     onApiKeyChange: (String) -> Unit,
     localLlmAddress: String,
     onLocalLlmAddressChange: (String) -> Unit,
-    useMatureMarkdown: Boolean,
-    onMatureMarkdownToggle: (Boolean) -> Unit,
     onNavigateToAdvancedLlmSettings: () -> Unit,
+    state: AdvancedLlmSettingsUiState = AdvancedLlmSettingsUiState(geminiApiKey = apiKey, localLlmAddress = localLlmAddress),
+    checkProvider: (String) -> Unit = {},
+    chooseModel: (String, String) -> Unit = { _, _ -> }
 ) {
+    val id = state.provider
+    var presets by rememberSaveable { mutableStateOf(false) }
+    if (presets) {
+        val viewModel = koinViewModel<LocalModelViewModel>()
+        val local by viewModel.uiState.collectAsState()
+        AlertDialog(onDismissRequest = { presets = false }, text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                PromptPresetLibrary(local.presets, viewModel::savePreset, viewModel::deletePreset)
+                local.errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        }, confirmButton = { TextButton({ presets = false }) { Text(catalogText("close")) } })
+    }
     SettingsGroup(title = stringResource(id = "settings_llm_title")) {
         SettingRow(SettingTarget.MODEL) {
-            ModelSelectionSetting()
+            Column(Modifier.padding(AppSpacing.large), verticalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    itemVerticalAlignment = Alignment.CenterVertically) {
+                    Text(state.source, style = MaterialTheme.typography.titleMedium)
+                    Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.secondaryContainer) {
+                        Text(if (state.device) state.deviceState.name else state.status(id),
+                            Modifier.padding(horizontal = AppSpacing.small, vertical = AppSpacing.tiny),
+                            style = MaterialTheme.typography.labelLarge.withTabularFigures())
+                    }
+                }
+                if (state.device) Text(state.selected ?: "Choose a model in Advanced Settings")
+                else ModelSelectionSetting(state, id, chooseModel)
+            }
         }
         SettingRow(SettingTarget.API_KEY) {
-            ApiKeySetting(
-                apiKey = apiKey,
-                onApiKeyChange = onApiKeyChange
-            )
+            if (state.device) {
+                TextButton(onNavigateToAdvancedLlmSettings, Modifier.padding(horizontal = AppSpacing.small)) {
+                    Text("Manage provider keys in Advanced Settings")
+                }
+            } else Row(Modifier.fillMaxWidth().padding(end = AppSpacing.large), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { ApiKeySetting(apiKey, onApiKeyChange, optional = id == "local" || id == "custom") }
+                if (id != "local") CheckAction(state, id) { checkProvider(id) }
+            }
         }
-
         SettingRow(SettingTarget.ADDRESS) {
-            LocalLlmAddressSetting(
-                address = localLlmAddress,
-                onAddressChange = onLocalLlmAddressChange
-            )
+            Row(Modifier.fillMaxWidth().padding(end = AppSpacing.large), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { LocalLlmAddressSetting(localLlmAddress, onLocalLlmAddressChange) }
+                CheckAction(state, "local") { checkProvider("local") }
+            }
         }
-
-        // Temporarily disabled while transitioning to Hybrid Markdown System
-        /*
-        MatureMarkdownToggleSetting(
-            checked = useMatureMarkdown,
-            onCheckedChange = onMatureMarkdownToggle
-        )
-        */
-
+        SettingRow(SettingTarget.PRESETS) {
+            AboutSetting(icon = Icons.Default.Bookmarks, title = stringResource("llm_prompt_presets"), value = "",
+                onClick = { presets = true })
+        }
         SettingRow(SettingTarget.ADVANCED) {
             AboutSetting(
                 icon = Icons.Default.Tune,

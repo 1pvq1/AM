@@ -7,7 +7,6 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.io.File
 import java.nio.ByteBuffer
-import java.nio.ByteOrder
 
 internal class DesktopAttachmentProcessor : AttachmentProcessor {
     override suspend fun prepare(item: AttachmentMember, path: String) = withContext(Dispatchers.IO) {
@@ -46,25 +45,9 @@ internal class DesktopAttachmentProcessor : AttachmentProcessor {
     }
 
     override fun windows(path: String) = channelFlow {
-        val bytesPerSecond = VOICE_PCM_RATE * 2
-        val buffer = ByteArray(bytesPerSecond * 20)
-        val overlap = bytesPerSecond
-        var filled = 0
-        var start = 0L
-        suspend fun publish() {
-            send(AudioWindow(start, start + filled * 1000L / bytesPerSecond, wave(buffer, filled)))
-        }
-        decodePcmFile(File(path), VOICE_PCM_RATE) { bytes, count ->
-            bytes.copyInto(buffer, filled, 0, count)
-            filled += count
-            if (filled == buffer.size) {
-                publish()
-                buffer.copyInto(buffer, 0, filled - overlap, filled)
-                filled = overlap
-                start += 19_000
-            }
-        }
-        if (start == 0L || filled > overlap) publish()
+        val windows = PcmWindows { send(it) }
+        decodePcmFile(File(path), VOICE_PCM_RATE) { bytes, count -> windows.append(bytes, count) }
+        windows.finish()
     }.buffer(0).flowOn(Dispatchers.IO)
 
     private fun tool(name: String, vararg args: String): ByteArray {
@@ -81,16 +64,4 @@ internal class DesktopAttachmentProcessor : AttachmentProcessor {
             process.destroyForcibly()
         }
     }
-}
-
-internal fun wave(pcm: ByteArray, count: Int): ByteArray {
-    val waveHeaderBytes = 44
-    return ByteBuffer.allocate(waveHeaderBytes + count).order(ByteOrder.LITTLE_ENDIAN)
-        .put("RIFF".encodeToByteArray()).putInt(count + waveHeaderBytes - 8)
-        .put("WAVEfmt ".encodeToByteArray()).putInt(16)
-        .putShort(1).putShort(1)
-        .putInt(VOICE_PCM_RATE).putInt(VOICE_PCM_RATE * Short.SIZE_BYTES)
-        .putShort(Short.SIZE_BYTES.toShort()).putShort(16)
-        .put("data".encodeToByteArray()).putInt(count)
-        .put(pcm, 0, count).array()
 }

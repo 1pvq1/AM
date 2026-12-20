@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.components
 
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.LocalStageFile
 
 import androidx.compose.foundation.clickable
@@ -45,8 +46,8 @@ fun SearchResultsView(
         LazyColumn(contentPadding = PaddingValues(16.dp)) {
             items(results, key = { it.path }) { file ->
                 ListItem(
-                    headlineContent = { Text(file.name) },
-                    supportingContent = { Text(file.path) },
+                    headlineContent = { Text(LocalPrivacy.current.name(file.path, file.name, file.isDirectory)) },
+                    supportingContent = { Text(LocalPrivacy.current.path(file.path, file.isDirectory)) },
                     leadingContent = {
                         Icon(
                             imageVector = if (file.isDirectory) Icons.Default.Folder else Icons.AutoMirrored.Filled.InsertDriveFile,

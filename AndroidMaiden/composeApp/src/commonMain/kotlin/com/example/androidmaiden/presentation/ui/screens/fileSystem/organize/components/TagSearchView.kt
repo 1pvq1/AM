@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.organize.components
 
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -77,7 +78,7 @@ fun FileTagCard(
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        file.name,
+                        LocalPrivacy.current.name(file.path, file.name, file.isDirectory),
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -98,7 +99,7 @@ fun FileTagCard(
                     items(tags) { tag ->
                         AssistChip(
                             onClick = {},
-                            label = { Text(tag.name, fontSize = 10.sp) },
+                            label = { Text(LocalPrivacy.current.tag(tag.id, tag.name), fontSize = 10.sp) },
                             leadingIcon = {
                                 Box(
                                     modifier = Modifier
@@ -123,8 +124,8 @@ fun FileTagCard(
             ) {
                 items(availableTags.filter { it !in tags }) { tag ->
                     SuggestionChip(
-                        onClick = { onAddTagToFile(file, tag) },
-                        label = { Text(tag.name, fontSize = 10.sp) }
+                        enabled = !LocalPrivacy.current.active, onClick = { onAddTagToFile(file, tag) },
+                        label = { Text(LocalPrivacy.current.tag(tag.id, tag.name), fontSize = 10.sp) }
                     )
                 }
             }

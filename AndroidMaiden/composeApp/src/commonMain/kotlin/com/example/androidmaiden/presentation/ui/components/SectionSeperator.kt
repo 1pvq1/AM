@@ -1,6 +1,8 @@
 package com.example.androidmaiden.presentation.ui.components
 
+import com.example.androidmaiden.domain.model.FileHeaderPosition
 import androidx.compose.foundation.layout.*
+import com.example.androidmaiden.presentation.ui.theme.core.withTabularFigures
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -14,7 +16,7 @@ import org.jetbrains.compose.ui.tooling.preview.Preview
  * Enhanced section header with a title and a subtle divider.
  */
 @Composable
-fun SectionHeader(title: String, modifier: Modifier = Modifier) {
+fun SectionHeader(title: String, modifier: Modifier = Modifier, position: FileHeaderPosition = FileHeaderPosition.START) {
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -22,22 +24,45 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall.copy(
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.5.sp
-            ),
-            color = MaterialTheme.colorScheme.primary
-        )
-        HorizontalDivider(
-            modifier = Modifier.weight(1f),
-            thickness = 0.5.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
-        )
+        when (position) {
+            FileHeaderPosition.START -> {
+                Title(title)
+                Divider()
+            }
+            FileHeaderPosition.CENTER -> {
+                Divider()
+                Title(title)
+                Divider()
+            }
+            FileHeaderPosition.END -> {
+                Divider()
+                Title(title)
+            }
+        }
+
     }
 }
 
+@Composable
+private fun RowScope.Divider() {
+    HorizontalDivider(
+        modifier = Modifier.weight(1f),
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+    )
+}
+
+@Composable
+private fun Title(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleSmall.copy(
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.5.sp
+        ),
+        color = MaterialTheme.colorScheme.primary
+    )
+}
 
 /**
  * A generic sticky header that adapts its background to the surface
@@ -64,8 +89,9 @@ fun StickySectionHeader(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = title.uppercase(),
-                    style = MaterialTheme.typography.labelLarge.copy(
+                    text = title,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelLarge.withTabularFigures().copy(
                         fontWeight = FontWeight.Black,
                         letterSpacing = 1.2.sp,
                         color = MaterialTheme.colorScheme.primary
@@ -74,7 +100,7 @@ fun StickySectionHeader(
                 if (count != null) {
                     Text(
                         text = "$count",
-                        style = MaterialTheme.typography.labelMedium.copy(
+                        style = MaterialTheme.typography.labelMedium.withTabularFigures().copy(
                             fontWeight = FontWeight.Bold
                         ),
                         color = MaterialTheme.colorScheme.outline
@@ -112,9 +138,9 @@ fun ItemSeparator(modifier: Modifier = Modifier) {
 
 @Preview(showBackground = true)
 @Composable
-fun SectionSeperatorPreview() {
+fun SectionSeparatorPreview() {
     Column {
-        SectionHeader("Images")
+        SectionHeader("Images", position = FileHeaderPosition.CENTER)
         StickyDateHeader("OCTOBER 2023", count = 125)
         ItemSeparator()
     }
