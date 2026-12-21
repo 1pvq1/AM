@@ -345,7 +345,7 @@
     <string name="catalog_remove">حذف الرمز</string>
     <string name="catalog_browser_error">تعذر فتح المتصفح</string>
     <string name="catalog_app">التطبيق</string>
-    <string name="catalog_gpu_use">لمهام GPU</string>
+    <string name="catalog_gpu_use">يتطلب معالج رسومات متوافقًا</string>
     <string name="catalog_chip_use">إصدار لشريحة محددة</string>
     <string name="catalog_media">متعدد الوسائط مع مرمّزات متوافقة</string>
     <string name="catalog_general">راجع إرشادات الناشر</string>

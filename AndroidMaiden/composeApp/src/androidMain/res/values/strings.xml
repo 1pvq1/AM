@@ -650,7 +650,7 @@
     <string name="catalog_remove">Remove token</string>
     <string name="catalog_browser_error">Could not open browser</string>
     <string name="catalog_app">App</string>
-    <string name="catalog_gpu_use">For GPU workloads</string>
+    <string name="catalog_gpu_use">Requires a compatible GPU</string>
     <string name="catalog_chip_use">Chip-specific build</string>
     <string name="catalog_media">Multimodal with compatible encoders</string>
     <string name="catalog_general">Check publisher guidance</string>

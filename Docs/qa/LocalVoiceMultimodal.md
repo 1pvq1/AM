@@ -9,6 +9,7 @@ Apple Silicon macOS · JDK 21
 | Local Intelligence & Voice candidate | 0.2.0 (3) | 0.2.0 (3) | 1.2.0 | 12 |
 | Multimodal Composer preview | 0.3.0-alpha05 (5) | 0.3.0 (5) | 1.3.0 | 14 |
 | Multimodal Composer | 0.3.0 (6) | 0.3.0 (6) | 1.3.0 | 18 |
+| Android GPU loading patch | 0.3.1 (7) | 0.3.1 (7) | 1.3.1 | 18 |
 
 The GitHub release distributes the Android APK. The earlier desktop builds were staged separately. The macOS package uses a positive major version for jpackage. About shows the product version. The preview also embeds it as `AndroidMaidenRelease`.
 
@@ -24,6 +25,28 @@ From `AndroidMaiden/`, run `./scripts/deploy-macos.sh`. The script checks the la
 | Visualizer | Bars, ribbon, hidden and reduced motion. FFT from macOS PCM, smoothed level fallback | JVM rendering and PCM tests. Review live microphone levels on physical hardware. |
 | Chat persistence | Room draft text, selection, attachments, versions and interrupted attempts | JVM migration, failed Send, reopen, version and late callback checks. |
 | Other desktop systems | Speech input and output report unavailable when no adapter exists | Windows and Linux runtime checks remain open. |
+
+## v0.3.1 Android GPU loading patch
+
+- `AndroidManifest.xml` requests both optional libraries in the [LiteRT-LM Android guide](https://ai.google.dev/edge/litert-lm/android). Check the signed APK with `aapt dump xmltree AndroidMaiden-0.3.1.apk AndroidManifest.xml` for `libOpenCL.so` and `libvndksupport.so`, both with `required=false`.
+- `LiteRtHeader.kt` reads bounded metadata. `DesktopInferenceEngine.kt` is shared by Android and desktop. It checks explicit CPU selection before chat dispatch, preserves GPU startup failures and avoids CPU retries when the GPU Artisan decoder is the only text decoder. Standard bundles keep CPU fallback.
+- `GpuBundleTest.kt` covers GPU failure and retry, incompatible CPU selection, dual-decoder fallback and truncated metadata. For the optional published-header check, set `MAIDEN_GEMMA_HEADERS` to a directory with the first 65,536 bytes of each standard and GPU bundle, replacing `.litertlm` with `.head`. The tested [E2B revision](https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/tree/c6a1202a829ddd234650c1adaebfa7215c935c8b) and [E4B revision](https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm/tree/b36a48015f01c40eb6f973fc4dd3b7e67d1f734e) have separate GPU-only and standard decoders.
+- Device verification remains open. Upgrade in place, confirm that downloads and chats survive, load the existing E2B GPU file, retry “hi” and check a second turn. Also check CPU recovery using [the standard build](ModelLibrary.md#android-gemma-loading). Desktop inference cannot verify Android drivers.
+
+### Patch verification
+
+The JDK 21 Gradle command below passed with both local model variables and `MAIDEN_GEMMA_HEADERS` set. All 146 shared and 115 Compose tests passed. The installed standard E4B ran on macOS. The E2B GPU check used the published header and a simulated engine failure. Inspected the GPU download card and compact RTL PNGs. Lint reported 15 shared and 735 app warnings, two hints and zero errors.
+
+From the APK directory with Android build tools 36.0.0 on PATH, the following checks passed. The Android Debug signing certificate matches v0.3.0. Both 64-bit ABIs include LiteRT-LM JNI.
+
+```sh
+apk=AndroidMaiden-0.3.1.apk
+apksigner verify --verbose --print-certs "$apk"
+zipalign -c -P 16 4 "$apk"
+aapt dump badging "$apk"
+aapt dump xmltree "$apk" AndroidManifest.xml
+shasum -a 256 -c "$apk.sha256"
+```
 
 ## v0.3.0 Android release
 

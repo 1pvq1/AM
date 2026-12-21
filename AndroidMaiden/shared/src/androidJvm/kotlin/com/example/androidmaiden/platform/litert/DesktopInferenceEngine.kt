@@ -74,12 +74,12 @@ class DesktopInferenceEngine internal constructor(
     private suspend fun nativeInputs(model: LocalAiModel) = withContext(Dispatchers.IO) {
         if (!model.isAvailable || !model.name.matches(Regex("gemma-4-E[24]B-it(-gpu)?", RegexOption.IGNORE_CASE))) return@withContext ModelInputCapabilities()
         val header = try {
-            File(model.path).inputStream().use { input -> ByteArray(16384).also { input.read(it) }.decodeToString() }
+            LiteRtHeader.read(File(model.path))
         } catch (_: IOException) {
             return@withContext ModelInputCapabilities()
         }
-        val vision = "tf_lite_vision_encoder" in header && "tf_lite_vision_adapter" in header
-        val sound = "tf_lite_audio_encoder" in header && "tf_lite_audio_adapter" in header
+        val vision = header.vision
+        val sound = header.audio
         ModelInputCapabilities(images = if (vision) 2 else 0, audio = if (sound) 1 else 0, mixed = vision && sound,
             segmentedAudio = sound, audioOnly = sound)
     }
@@ -181,10 +181,12 @@ class DesktopInferenceEngine internal constructor(
 
     /** Checks capabilities and trust before the composer is cleared. */
     override suspend fun preflight(model: LocalAiModel, request: LlmTurnRequest) = withContext(Dispatchers.IO) {
-        if (router != null) {
-            val target = resolve(model, request.prompt, request.history, request.parts).primary
-            if (state.value.modelId != target.id || state.value.backend == null) router.library.authorize(target)
+        val target = if (router == null) model else resolve(model, request.prompt, request.history, request.parts).primary
+        if (profileFor(target).profile.backend == LocalBackend.CPU) {
+            LiteRtHeader.read(File(target.path)).checkBackend(LocalBackend.CPU)
         }
+        if (state.value.modelId != target.id || state.value.backend == null) router?.library?.authorize(target)
+        Unit
     }
 
     /** Estimates the context required by the entire turn, including text attachments. */
@@ -365,6 +367,8 @@ class DesktopInferenceEngine internal constructor(
     /** Opens the requested native backend and records the effective configuration. */
     private suspend fun load(model: LocalAiModel, fingerprint: String, requested: LocalModelProfile, media: Set<ChatAttachmentKind>): Double {
         val started = TimeSource.Monotonic.markNow()
+        val header = LiteRtHeader.read(File(model.path))
+        header.checkBackend(requested.backend)
         val selected = if (requested.backend == LocalBackend.AUTO) LocalBackend.GPU else requested.backend
         var configuration = LiteRtConfiguration(
             model, fingerprint, selected, requested.usesSpeculativeDecoding(model, selected),
@@ -376,8 +380,14 @@ class DesktopInferenceEngine internal constructor(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            if (requested.backend != LocalBackend.AUTO) throw error
             currentCoroutineContext().ensureActive()
+            if (header.gpuOnly) {
+                throw IllegalStateException(
+                    "GPU startup failed for this GPU-only model. Retry or choose the Standard version for CPU support.",
+                    error
+                )
+            }
+            if (requested.backend != LocalBackend.AUTO) throw error
             configuration = configuration.copy(backend = LocalBackend.CPU, speculativeDecoding = false, cpuThreads = requested.cpuThreads)
             notice = "GPU initialization failed. Using CPU."
             try {

@@ -345,7 +345,7 @@
     <string name="catalog_remove">Supprimer le jeton</string>
     <string name="catalog_browser_error">Ouverture impossible</string>
     <string name="catalog_app">Appli</string>
-    <string name="catalog_gpu_use">Pour les tâches GPU</string>
+    <string name="catalog_gpu_use">GPU compatible requis</string>
     <string name="catalog_chip_use">Version pour puce dédiée</string>
     <string name="catalog_media">Multimodal avec encodeurs compatibles</string>
     <string name="catalog_general">Voir les conseils du fournisseur</string>

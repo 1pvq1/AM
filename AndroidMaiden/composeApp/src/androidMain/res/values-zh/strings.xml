@@ -564,7 +564,7 @@
     <string name="catalog_remove">移除令牌</string>
     <string name="catalog_browser_error">无法打开浏览器</string>
     <string name="catalog_app">应用</string>
-    <string name="catalog_gpu_use">适合 GPU 工作负载</string>
+    <string name="catalog_gpu_use">需要兼容的 GPU</string>
     <string name="catalog_chip_use">特定芯片版本</string>
     <string name="catalog_media">使用兼容编码器支持多模态</string>
     <string name="catalog_general">参阅发布者说明</string>

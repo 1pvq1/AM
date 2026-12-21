@@ -6,6 +6,12 @@ Open **Download models** in Advanced LLM Settings or **Browse and download model
 
 Fast and Quality start unassigned. Auto uses the current selection until an assignment exists. Assigning one model to the other tier moves it. The direct chat picker selects **Selected**. Auto uses capabilities, an estimated context budget, prompt complexity and available memory. Native initialization can fall back before a conversation starts. A stopped or partially streamed reply is never replayed. Fast warms when local chat becomes visible. The idle retention targets are ten minutes on desktop and two minutes on Android, shortened under memory pressure.
 
+## Android Gemma loading
+
+For the GPU builds of Gemma 4 E2B and E4B, choose **Auto** or **GPU** in the model’s backend settings. The separate Auto, Fast, Quality and Selected controls in chat choose a model, not the processor. After installing v0.3.1 over v0.3.0, keep the existing download and retry the interrupted reply.
+
+If GPU initialization still fails, select **Standard** in Download models. For E2B the file is `gemma-4-E2B-it.litertlm`. Choose that installation, set its backend to **Auto** or **CPU**, and use **Selected** in chat to test it directly. Keep the original GPU file until you have verified the replacement. A missing CPU decoder in a GPU-only file is expected and does not indicate a damaged download.
+
 ## Download Center walkthrough
 
 1. Open the dialog offline or with a fake Hub client. Check that opening alone sends no catalog request. Choose **Browse curated**. Simulate a gated E2B response and confirm E4B remains usable. Request access from the model page, save a read token and refresh only E2B.

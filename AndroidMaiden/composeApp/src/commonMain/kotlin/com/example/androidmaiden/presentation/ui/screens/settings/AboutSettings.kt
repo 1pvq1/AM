@@ -25,7 +25,7 @@ fun AboutSettingsGroup() {
             AboutSetting(
                 icon = Icons.Default.Info,
                 title = stringResource(id = "settings_about_app_version"),
-                value = "0.3.0"
+                value = "0.3.1"
             )
         }
         AboutSetting(
