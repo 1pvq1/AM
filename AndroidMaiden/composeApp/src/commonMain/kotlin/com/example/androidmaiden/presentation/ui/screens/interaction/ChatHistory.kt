@@ -28,7 +28,10 @@ import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.FilterChip
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PushPin
@@ -59,7 +62,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import com.example.androidmaiden.data.local.ChatSession
 import com.example.androidmaiden.data.local.ChatFolder
-import com.example.androidmaiden.domain.model.ButtonDisplayStyle
 import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.presentation.ui.components.AdaptiveActionButton
 import com.example.androidmaiden.presentation.ui.theme.AppTheme
@@ -87,7 +89,6 @@ fun ChatHistoryDrawerContent(
     var query by rememberSaveable { mutableStateOf("") }
     var selected by remember { mutableStateOf(setOf<String>()) }
     var selecting by remember { mutableStateOf(false) }
-    var filterMenu by remember { mutableStateOf(false) }
     var moveMenu by remember { mutableStateOf(false) }
     var rename by remember { mutableStateOf<ChatSession?>(null) }
     var delete by remember { mutableStateOf<ChatSession?>(null) }
@@ -107,7 +108,6 @@ fun ChatHistoryDrawerContent(
     }
 
     val colors = MaterialTheme.colorScheme
-    val buttonStyle = LocalButtonDisplayStyle.current
     Column(Modifier.fillMaxSize().padding(ChatSpacing.medium)) {
         Row(
             Modifier.fillMaxWidth().padding(bottom = ChatSpacing.small),
@@ -132,14 +132,6 @@ fun ChatHistoryDrawerContent(
         }
 
         if (workspace != null) {
-            val allLabel = stringResource("chat_history_all")
-            val uncategorizedLabel = stringResource("chat_history_uncategorized")
-            val archivedLabel = stringResource("chat_history_archived")
-            val filterLabel = folder?.name ?: when (filter) {
-                "uncategorized" -> uncategorizedLabel
-                "archived" -> archivedLabel
-                else -> allLabel
-            }
             OutlinedTextField(
                 query, { query = it }, modifier = Modifier.fillMaxWidth(),
                 label = { Text(stringResource("chat_history_search")) },
@@ -149,42 +141,26 @@ fun ChatHistoryDrawerContent(
                 shape = MaterialTheme.shapes.medium
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        AdaptiveActionButton(
-                            Icons.Default.FilterList, filterLabel, onClick = { filterMenu = true },
-                            tooltip = stringResource("chat_filter_folders")
-                        )
-                        if (buttonStyle == ButtonDisplayStyle.ICON_ONLY) {
-                            Text(filterLabel, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                    DropdownMenu(filterMenu, onDismissRequest = { filterMenu = false }) {
-                        val filters = listOf("all" to allLabel, "uncategorized" to uncategorizedLabel, "archived" to archivedLabel)
-                        (filters + folders.map { it.id to it.name }).forEach { (id, label) ->
-                            DropdownMenuItem(text = { Text(label) }, onClick = {
-                                filter = id
-                                selected = emptySet()
-                                filterMenu = false
-                            })
-                        }
-                        DropdownMenuItem(text = { Text("New folder") }, onClick = {
-                            folderEditor = ChatFolder("", "")
-                            filterMenu = false
-                        })
-                        if (folder != null) {
+                AdaptiveActionButton(Icons.Default.CreateNewFolder, "New folder",
+                    onClick = { folderEditor = ChatFolder("", "") })
+                if (folder != null) {
+                    Box {
+                        var managing by remember(folder.id) { mutableStateOf(false) }
+                        AdaptiveActionButton(Icons.Default.MoreVert, "Manage", tooltip = folder.name,
+                            onClick = { managing = true })
+                        DropdownMenu(managing, onDismissRequest = { managing = false }) {
                             DropdownMenuItem(text = { Text("Rename folder") }, onClick = {
+                                managing = false
                                 folderEditor = folder
-                                filterMenu = false
                             })
-                            DropdownMenuItem(text = { Text("Delete folder") }, onClick = {
+                            DropdownMenuItem(text = { Text(stringResource("chat_delete_folder")) }, onClick = {
+                                managing = false
                                 folderToDelete = folder
-                                filterMenu = false
                             })
                         }
                     }
                 }
+                Spacer(Modifier.weight(1f))
                 AdaptiveActionButton(
                     if (selecting) Icons.Default.Check else Icons.Default.Checklist,
                     stringResource(id = if (selecting) "chat_action_done" else "chat_action_select"),
@@ -200,7 +176,7 @@ fun ChatHistoryDrawerContent(
                             tooltip = stringResource(id = "chat_move_chats"), onClick = { moveMenu = true }
                         )
                         DropdownMenu(moveMenu, onDismissRequest = { moveMenu = false }) {
-                            listOf(ChatFolder("", uncategorizedLabel)).plus(folders).forEach {
+                            listOf(ChatFolder("", stringResource("chat_history_uncategorized"))).plus(folders).forEach {
                                 DropdownMenuItem(text = { Text(it.name) }, onClick = {
                                     workspace.moveChats(selected.toList(), it.id.ifBlank { null })
                                     selected = emptySet()
@@ -221,11 +197,21 @@ fun ChatHistoryDrawerContent(
         }
 
         Spacer(modifier = Modifier.height(ChatSpacing.small))
-        if (visible.isEmpty()) {
-            Text(stringResource("no_sessions"), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = ChatSpacing.tiny))
-        } else {
-            LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(ChatSpacing.tiny)) {
+        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(ChatSpacing.tiny)) {
+            if (workspace != null) {
+                item {
+                    HistoryFolders(folders, filter) {
+                        filter = it
+                        selected = emptySet()
+                    }
+                }
+            }
+            if (visible.isEmpty()) {
+                item {
+                    Text(stringResource("no_sessions"), style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant, modifier = Modifier.padding(horizontal = ChatSpacing.tiny))
+                }
+            } else {
                 items(visible, key = { it.id }) { session ->
                     val toggle = {
                         selected = if (session.id in selected) selected - session.id else selected + session.id
@@ -424,6 +410,28 @@ fun ChatHistoryDrawerContentPreview() {
                 onSessionSelect = {},
                 onCreateNewSession = {},
                 onDeleteSession = {}
+            )
+        }
+    }
+}
+
+@Composable
+internal fun HistoryFolders(folders: List<ChatFolder>, active: String, select: (String) -> Unit) {
+    val destinations = listOf(ChatFolder("all", stringResource("chat_history_all"))) + folders + listOf(
+        ChatFolder("uncategorized", stringResource("chat_history_uncategorized")),
+        ChatFolder("archived", stringResource("chat_history_archived"))
+    )
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ChatSpacing.small)) {
+        destinations.forEach { destination ->
+            FilterChip(
+                selected = active == destination.id,
+                onClick = { select(destination.id) },
+                label = { Text(destination.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                leadingIcon = when (destination.id) {
+                    "all", "uncategorized" -> null
+                    "archived" -> { { Icon(Icons.Default.Archive, null) } }
+                    else -> { { Icon(Icons.Default.Folder, null) } }
+                }
             )
         }
     }
