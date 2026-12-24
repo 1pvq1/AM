@@ -12,7 +12,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.platform.*
 import com.example.androidmaiden.presentation.ui.screens.*
-import com.example.androidmaiden.presentation.ui.components.*import org.jetbrains.compose.ui.tooling.preview.Preview
+import com.example.androidmaiden.presentation.ui.components.*
+import org.jetbrains.compose.ui.tooling.preview.Preview
 
 /**
  * A group of settings providing information about the application.
@@ -25,7 +26,7 @@ fun AboutSettingsGroup() {
             AboutSetting(
                 icon = Icons.Default.Info,
                 title = stringResource(id = "settings_about_app_version"),
-                value = "0.3.2"
+                value = LocalBuildLabel.current
             )
         }
         AboutSetting(
@@ -69,3 +70,5 @@ private fun AboutSetting(icon: ImageVector, title: String, value: String, onClic
         }
     }
 }
+
+internal val LocalBuildLabel = androidx.compose.runtime.staticCompositionLocalOf { "0.3.3" }

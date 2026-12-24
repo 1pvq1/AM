@@ -1,5 +1,6 @@
 package com.example.androidmaiden
 
+import com.example.androidmaiden.presentation.ui.screens.settings.LocalBuildLabel
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.LocalFileActions
 import android.content.*
 import android.os.*
@@ -54,6 +55,7 @@ class MainActivity : AppCompatActivity() {
         }
         setContent {
             CompositionLocalProvider(
+                LocalBuildLabel provides "${BuildConfig.VERSION_NAME} · ${BuildConfig.BUILD_TYPE.replaceFirstChar { it.uppercase() }}",
                 LocalFileActions provides actions,
                 LocalAppLanguageSelection provides AppLanguageSelection(language, ::setAppLanguage),
                 LocalImmersiveDisplay provides ImmersiveDisplay(immersiveEnabled) { enabled ->

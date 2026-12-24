@@ -12,15 +12,15 @@ import kotlin.test.*
 
 class FileWorkspaceMigrationTest {
     @Test
-    fun upgradesExportedSchemasThroughV18AndKeepsUserAssociationsWhenIndexRowsArePruned() = runBlocking {
-        for ((version, hasKeeperColumns) in (8..17).map { it to false } + (17 to true)) {
+    fun upgradesExportedSchemasThroughV19AndKeepsUserAssociationsWhenIndexRowsArePruned() = runBlocking {
+        for ((version, hasKeeperColumns) in (8..19).map { it to false } + (17 to true)) {
             val folder = createTempDirectory("file-workspace-migration").toFile()
             val file = folder.resolve("test.db")
             try {
                 createFixture(file, version, hasKeeperColumns)
                 val database = Room.databaseBuilder<AppDatabase>(file.path, factory = ::AppDatabase_Impl)
                     .setDriver(BundledSQLiteDriver())
-                    .addMigrations(chatMigration8To9, fileWorkspaceMigration9To10, fileDiagnosticsMigration10To11, fileOrganizationMigration11To12, com.example.androidmaiden.data.local.chatMigration12To13, com.example.androidmaiden.data.local.chatMigration13To14, com.example.androidmaiden.data.local.fileAppMigration14To15, com.example.androidmaiden.data.local.modelMigration15To16, com.example.androidmaiden.data.local.cleanMigration16To17, com.example.androidmaiden.data.local.cleanMigration17To18)
+                    .addMigrations(chatMigration8To9, fileWorkspaceMigration9To10, fileDiagnosticsMigration10To11, fileOrganizationMigration11To12, com.example.androidmaiden.data.local.chatMigration12To13, com.example.androidmaiden.data.local.chatMigration13To14, com.example.androidmaiden.data.local.fileAppMigration14To15, com.example.androidmaiden.data.local.modelMigration15To16, com.example.androidmaiden.data.local.cleanMigration16To17, com.example.androidmaiden.data.local.cleanMigration17To18, com.example.androidmaiden.data.local.fileMigration18To19)
                     .build()
                 try {
                     if (version >= 12) {
@@ -58,7 +58,12 @@ class FileWorkspaceMigrationTest {
                         dao.observeCleanupRules().first().map { it.id })
                     assertEquals(if (version == 11) FileDirtyDirectory("/root", true) else null, dao.dirtyDirectory("/root"))
                     assertTrue(dao.organizationRules().first().isEmpty())
-                    assertNull(dao.suggestionDraft())
+                    if (version == 18) {
+                        val draft = assertNotNull(dao.suggestionDraft())
+                        assertEquals("legacy-token", draft.token)
+                        assertNull(draft.filterTag)
+                        assertEquals("/root/document.txt", dao.suggestionSelection().single().path)
+                    } else assertNull(dao.suggestionDraft())
                     assertTrue(dao.observeRecycleBin().first().isEmpty())
                     dao.saveSetting(FileWorkspaceSetting("organize_folder", "/root"))
                     assertEquals("/root", dao.observeWorkspace().first().single().value)
@@ -117,6 +122,12 @@ class FileWorkspaceMigrationTest {
             if (version >= 11) {
                 connection.execSQL("INSERT INTO cleanup_rules VALUES ('existing-rule','App','com.example.app',NULL)")
                 connection.execSQL("INSERT INTO file_scan_runs VALUES ('ongoing','/root',1,20,NULL,'Running')")
+            }
+            if (version == 18) {
+                connection.execSQL("""INSERT INTO file_suggestion_draft
+                    (id,ruleId,revision,search,evaluatedAt,token) VALUES (0,'legacy',2,'',42,'legacy-token')""")
+                connection.execSQL("""INSERT INTO file_suggestion_selection
+                    (draftId,path,name,bytes,stamp) VALUES (0,'/root/document.txt','document.txt',4,'stamp')""")
             }
             if (version == 17) {
                 connection.execSQL("INSERT INTO CleanReview VALUES ('all','saved',42,'Ready',0,180,1,'{}')")

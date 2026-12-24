@@ -48,7 +48,7 @@ expect object AppDatabaseConstructor : RoomDatabaseConstructor<AppDatabase> {
         TodoEntity::class,
         TodoReminderChange::class,
     ],
-    version = 18,
+    version = 19,
     exportSchema = true,
 )
 @ConstructedBy(AppDatabaseConstructor::class)

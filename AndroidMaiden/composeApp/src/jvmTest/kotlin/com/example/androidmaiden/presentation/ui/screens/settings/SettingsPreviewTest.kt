@@ -32,6 +32,18 @@ import kotlin.test.*
 
 @OptIn(ExperimentalComposeUiApi::class)
 class SettingsPreviewTest {
+    @Test
+    fun skillsLandingScreenOpensAtPhoneWidth() {
+        val scene = show(360, 800) {
+            com.example.androidmaiden.presentation.ui.screens.skills.SkillsScreen()
+        }
+        try {
+            assertTrue(scene.capture("skills-startup").isNotEmpty())
+        } finally {
+            scene.close()
+        }
+    }
+
     /** Renders the same model controls at mobile and desktop widths. */
     @Test
     fun modelLibraryStates() {

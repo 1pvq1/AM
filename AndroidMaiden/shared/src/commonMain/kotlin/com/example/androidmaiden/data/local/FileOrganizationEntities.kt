@@ -1,5 +1,8 @@
 package com.example.androidmaiden.data.local
 
+import androidx.room.migration.Migration
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.execSQL
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.PrimaryKey
@@ -25,7 +28,11 @@ data class FileSuggestionDraft(
     val subcategory: String?,
     val search: String,
     val evaluatedAt: Long,
-    val token: String
+    val token: String,
+    val filterTag: Long? = null,
+    val filterAfter: Long? = null,
+    val filterMinimum: Long? = null,
+    val filterType: String? = null
 )
 
 @Entity(
@@ -48,3 +55,13 @@ data class FileSuggestionSelection(
 
 @Entity(tableName = "file_dirty_directories")
 data class FileDirtyDirectory(@PrimaryKey val path: String, val recursive: Boolean)
+
+val fileMigration18To19 = object : Migration(18, 19) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("CREATE INDEX IF NOT EXISTS index_file_metadata_size_path ON file_metadata(size, path)")
+        connection.execSQL("ALTER TABLE file_suggestion_draft ADD COLUMN filterTag INTEGER")
+        connection.execSQL("ALTER TABLE file_suggestion_draft ADD COLUMN filterAfter INTEGER")
+        connection.execSQL("ALTER TABLE file_suggestion_draft ADD COLUMN filterMinimum INTEGER")
+        connection.execSQL("ALTER TABLE file_suggestion_draft ADD COLUMN filterType TEXT")
+    }
+}

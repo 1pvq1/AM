@@ -8,7 +8,7 @@ import com.example.androidmaiden.domain.model.*
  * The "Shadow" Database Entity representing a file or folder on the system.
  * Updated to support rich media metadata and deep-scan status.
  */
-@Entity(tableName = "file_metadata", indices = [Index("parentPath"), Index(value = ["category", "path"])])
+@Entity(tableName = "file_metadata", indices = [Index("parentPath"), Index(value = ["category", "path"]), Index("size", "path")])
 @OptIn(kotlin.time.ExperimentalTime::class)
 data class FileMetadata(
     @PrimaryKey val path: String,     // Absolute path is the unique ID

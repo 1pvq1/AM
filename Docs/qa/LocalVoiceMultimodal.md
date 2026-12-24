@@ -10,6 +10,8 @@ Apple Silicon macOS · JDK 21
 | Multimodal Composer preview | 0.3.0-alpha05 (5) | 0.3.0 (5) | 1.3.0 | 14 |
 | Multimodal Composer | 0.3.0 (6) | 0.3.0 (6) | 1.3.0 | 18 |
 | Android GPU loading patch | 0.3.1 (7) | 0.3.1 (7) | 1.3.1 | 18 |
+| Visible chat folders | 0.3.2 (8) | 0.3.2 (8) | 1.3.2 | 18 |
+| Android upgrade recovery | 0.3.3 (9) | 0.3.3 (9) | 1.3.3 | 19 |
 
 The GitHub release distributes the Android APK. The earlier desktop builds were staged separately. The macOS package uses a positive major version for jpackage. About shows the product version. The preview also embeds it as `AndroidMaidenRelease`.
 
@@ -25,6 +27,27 @@ From `AndroidMaiden/`, run `./scripts/deploy-macos.sh`. The script checks the la
 | Visualizer | Bars, ribbon, hidden and reduced motion. FFT from macOS PCM, smoothed level fallback | JVM rendering and PCM tests. Review live microphone levels on physical hardware. |
 | Chat persistence | Room draft text, selection, attachments, versions and interrupted attempts | JVM migration, failed Send, reopen, version and late callback checks. |
 | Other desktop systems | Speech input and output report unavailable when no adapter exists | Windows and Linux runtime checks remain open. |
+
+## v0.3.3 Android upgrade recovery
+
+Use the signed release APK to update the original package in place. Verify the signing certificate before installing. If it differs, stop and keep the installation intact. Data from earlier unsuffixed developer builds stays with the original package. The new developer build installs independently as `com.example.androidmaiden.debug`. Settings → About uses Android build metadata.
+
+The v19 schema adds four nullable file suggestion fields and a file size index. The migration is registered on Android, desktop and iOS. `FileWorkspaceMigrationTest` exercises exported schemas 8–19, including existing chats and v18 file selections.
+
+Two isolated Android 14 ARM64 emulators ran in English with user 0. One ran the public v0.3.2 APK on a fresh v18 database. The other used a reconstructed unsuffixed debug build with v19, then the public v0.3.2 APK. Opening Settings reproduced the fatal Room 19 to 18 error. Both received the signed v0.3.3 release in place. Skills, Settings and About opened. Drafts survived restart and the existing test folder remained visible. The separate debug install showed Debug in About and had its own empty history. No physical installation was changed.
+
+Run from `AndroidMaiden/` with JDK 21. Replace SERIAL with the verified emulator serial. Check version, signature and package before each installation.
+
+```sh
+./gradlew --offline --continue :shared:jvmTest :composeApp:jvmTest :composeApp:assembleDebug :composeApp:lintDebug :composeApp:assembleRelease :composeApp:compileKotlinIosArm64 :composeApp:compileKotlinIosSimulatorArm64
+apksigner verify --verbose --print-certs build/v033/AndroidMaiden-0.3.3.apk
+zipalign -c -P 16 4 build/v033/AndroidMaiden-0.3.3.apk
+aapt dump badging build/v033/AndroidMaiden-0.3.3.apk
+adb -s SERIAL install -r build/v033/AndroidMaiden-0.3.3.apk
+adb -s SERIAL shell am start -W -n com.example.androidmaiden/.MainActivity
+adb -s SERIAL exec-out uiautomator dump /dev/tty
+adb -s SERIAL logcat -b crash -d
+```
 
 ## v0.3.1 Android GPU loading patch
 

@@ -34,7 +34,7 @@
         android:name=".MaidenApplication"
         android:allowBackup="true"
         android:icon="@mipmap/am_app_icon"
-        android:label="@string/app_name"
+        android:label="${launcherLabel}"
         android:localeConfig="@xml/app_locales"
         android:roundIcon="@mipmap/am_app_icon_round"
         android:supportsRtl="true"
