@@ -30,8 +30,10 @@ if [[ ! -f "$archive" ]]; then
     curl --fail --location --retry 2 --output "$download" "$source_url"
     printf '%s  %s\n' "$checksum" "$download" | shasum -a 256 -c -
     mv "$download" "$archive"
+    trap - EXIT
+else
+    printf '%s  %s\n' "$checksum" "$archive" | shasum -a 256 -c -
 fi
-printf '%s  %s\n' "$checksum" "$archive" | shasum -a 256 -c -
 
 src="$dependency_dir/libmtp-$version"
 prefix="$dependency_dir/install"
@@ -48,7 +50,7 @@ if [[ ! -f "$libmtp" ]] || ! otool -L "$libmtp" | grep -Fq "$LIBUSB_PREFIX/lib/l
     )
 fi
 if [[ ! -f "$src/COPYING" ]]; then
-    tar -xzf "$archive" -C "$dependency_dir"
+    tar -xzf "$archive" -C "$dependency_dir" "libmtp-$version/COPYING"
 fi
 
 mkdir -p "$destination"

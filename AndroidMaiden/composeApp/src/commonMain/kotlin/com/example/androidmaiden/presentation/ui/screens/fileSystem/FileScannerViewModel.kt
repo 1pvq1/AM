@@ -155,7 +155,7 @@ class FileScannerViewModel(
         val path = activeDirectory ?: return
         if (useMock || scopeRefresh?.isActive == true) return
         val storage = workspace ?: return
-        scopeRefresh = viewModelScope.launch { storage.refreshSubtree(path) }
+        scopeRefresh = viewModelScope.launch { refresh { storage.refreshSubtree(path) } }
     }
 
     /**
@@ -306,22 +306,31 @@ class FileScannerViewModel(
         return null
     }
 
+    private suspend fun refresh(action: suspend () -> Unit) {
+        _error.value = null
+        try {
+            action()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            _error.value = "Refresh failed. Retry when storage is available."
+            _isLoading.value = false
+        }
+    }
+
     private fun loadRealDirectory(path: String) = viewModelScope.launch {
-        launch { workspace?.refreshDirectory(path, force = false) }
-        combine(
-            repository.getFilesByParent(path).distinctUntilChanged(),
-            repository.observeSecondLevel(path).distinctUntilChanged(),
-            repository.observeChildDirectoryStatuses(path).distinctUntilChanged(),
-            repository.observeDirectoryStatus(path).distinctUntilChanged()
-        ) { files, nested, statuses, status ->
-            status to mapMetadataToNode(path, files, nested, statuses)
+        launch { refresh { workspace?.refreshDirectory(path, force = false) } }
+        repository.directorySnapshot(path).map { snapshot ->
+            val node = mapMetadataToNode(path, snapshot.children.map { it.toDomain() },
+                snapshot.nested.map { it.toDomain() }, snapshot.statuses)
+            Triple(snapshot.status, node, computeStats(node.children.filterByHiddenMode(hiddenFilterMode)))
         }.flowOn(Dispatchers.Default).catch {
             _error.value = "Could not load the file index"
             _isLoading.value = false
-        }.collect { (status, node) ->
+        }.collect { (status, node, stats) ->
             directoryStatus = status
             currentDirectory = node
-            calculateStats(node.children.filterByHiddenMode(hiddenFilterMode))
+            folderStats = stats
             _isLoading.value = false
         }
     }
@@ -332,6 +341,10 @@ class FileScannerViewModel(
      * @param nodes The child nodes to aggregate stats for.
      */
     private fun calculateStats(nodes: List<FileSysNode>) {
+        folderStats = computeStats(nodes)
+    }
+
+    private fun computeStats(nodes: List<FileSysNode>): FolderAnalysisStats {
         val distribution = mutableMapOf<String, Long>()
         var totalSize = 0L
         var fileCount = 0
@@ -348,36 +361,7 @@ class FileScannerViewModel(
                 distribution[type] = distribution.getOrPut(type) { 0L } + size
             }
         }
-        folderStats = FolderAnalysisStats(distribution, totalSize, fileCount, folderCount)
-    }
-
-    /**
-     * Deletes a file or folder in real data mode.
-     *
-     * @param node The node to delete.
-     */
-    fun deleteNode(node: FileSysNode) {
-        if (useMock) return
-        viewModelScope.launch {
-            node.path?.let { path ->
-                repository.deleteFile(path)
-            }
-        }
-    }
-
-    /**
-     * Renames a file or folder in real data mode.
-     *
-     * @param node The node to rename.
-     * @param newName The new name for the file or folder.
-     */
-    fun renameNode(node: FileSysNode, newName: String) {
-        if (useMock) return
-        viewModelScope.launch {
-            node.path?.let { path ->
-                repository.renameFile(path, newName)
-            }
-        }
+        return FolderAnalysisStats(distribution, totalSize, fileCount, folderCount)
     }
 
     /**

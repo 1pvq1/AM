@@ -7,6 +7,6 @@ interface ReplacementRuntime {
     fun stopCurrent()
 
     /** Runs the trial and durable commit while holding the exclusive runtime lock. */
-    suspend fun replace(previous: LocalAiModel, candidate: LocalAiModel, validate: suspend () -> Unit,
+    suspend fun replace(profileSource: LocalAiModel, candidate: LocalAiModel, validate: suspend () -> Unit,
                         commit: suspend () -> Unit)
 }

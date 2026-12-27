@@ -1,6 +1,7 @@
 package com.example.androidmaiden
 
 import android.system.Os
+import com.example.androidmaiden.presentation.ui.screens.music.MusicViewModel
 import java.io.IOException
 import android.app.Application
 import android.content.*
@@ -11,7 +12,7 @@ import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.media3.common.*
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.example.androidmaiden.data.repository.SettingsRepository
 import com.example.androidmaiden.domain.model.FileItem
@@ -25,15 +26,9 @@ internal class AndroidFileActions(private val app: Application) : AndroidViewMod
     private val settings = GlobalContext.get().get<SettingsRepository>()
     private val audio = MutableStateFlow(AudioState())
     override val state = audio.asStateFlow()
-    override val miniPlayerEnabled = settings.miniPlayerEnabled
-        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
-
-    override fun setMiniPlayerEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            settings.saveMiniPlayerEnabled(enabled)
-            if (!enabled) dismiss()
-        }
-    }
+    override val miniPlayerEnabled = combine(settings.miniPlayerEnabled, settings.developerDisplay) { enabled, display ->
+        enabled && display.developer && !display.privacy.enabled
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     private var player: ExoPlayer? = null
     private var playback: Job? = null
@@ -41,6 +36,9 @@ internal class AndroidFileActions(private val app: Application) : AndroidViewMod
     private val cache = File(app.cacheDir, "viewer")
 
     init {
+        viewModelScope.launch {
+            miniPlayerEnabled.drop(1).collect { if (!it) dismiss() }
+        }
         viewModelScope.launch {
             settings.developerDisplay.collect {
                 if (it.privacy.enabled) {
@@ -141,19 +139,9 @@ internal class AndroidFileActions(private val app: Application) : AndroidViewMod
                 if (settings.filesProtected()) return@launch
                 val engine = ExoPlayer.Builder(app).build()
                 player = engine
-                engine.setAudioAttributes(AudioAttributes.DEFAULT, true)
-                engine.setHandleAudioBecomingNoisy(true)
-                engine.setMediaItem(MediaItem.fromUri(uri))
-                engine.prepare()
+                engine.prepareLocalAudio(uri, autoplay = false)
                 while (isActive) {
-                    engine.playerError?.let { throw it }
-                    val phase = when {
-                        engine.playbackState == Player.STATE_ENDED -> Playback.Ended
-                        engine.isPlaying -> Playback.Playing
-                        engine.playbackState == Player.STATE_BUFFERING || engine.playbackState == Player.STATE_IDLE -> Playback.Loading
-                        else -> Playback.Paused
-                    }
-                    audio.value = AudioState(file.name, phase, engine.currentPosition, engine.duration.coerceAtLeast(0), file.path)
+                    audio.value = engine.audioSnapshot(file.name, file.path)
                     delay(250)
                 }
             } catch (cancelled: CancellationException) {
@@ -169,6 +157,7 @@ internal class AndroidFileActions(private val app: Application) : AndroidViewMod
     override fun toggle() {
         player?.run {
             if (isPlaying) pause() else {
+                GlobalContext.get().get<MusicViewModel>().pause()
                 if (playbackState == Player.STATE_ENDED) seekTo(0)
                 play()
             }

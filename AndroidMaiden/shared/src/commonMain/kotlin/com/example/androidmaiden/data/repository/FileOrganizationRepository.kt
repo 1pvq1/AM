@@ -13,7 +13,15 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.uuid.Uuid
 
-data class SuggestionScope(val folder: String? = null, val category: String? = null, val search: String = "", val subcategory: String? = null)
+data class SuggestionScope(val folder: String? = null, val category: String? = null, val search: String = "", val subcategory: String? = null,
+    val tag: Long? = null, val after: Long? = null, val minimum: Long? = null, val type: String? = null
+) {
+    constructor(query: ClassifyQuery) : this(
+        query.volume, query.category, subcategory = query.subtype, tag = query.tag,
+        after = query.recentSince, minimum = if (query.large) LARGE_FILE_BYTES + 1 else null,
+        type = query.fileType.takeIf { query.mixedTypes }
+    )
+}
 
 sealed interface OrganizationAction {
     data object Stage : OrganizationAction
@@ -66,6 +74,7 @@ class FileOrganizationRepository(
         dao.replaceSuggestionDraft(FileSuggestionDraft(ruleId = ruleId, revision = rule.revision,
             scope = scope.folder?.let(::canonicalFolder), category = scope.category,
             subcategory = scope.subcategory?.takeUnless { it.endsWith("_all") }, search = scope.search.trim(),
+            filterTag = scope.tag, filterAfter = scope.after, filterMinimum = scope.minimum, filterType = scope.type,
             evaluatedAt = clock.nowMillis(), token = Uuid.random().toString()))
     }
 
@@ -73,20 +82,22 @@ class FileOrganizationRepository(
         val current = checkNotNull(dao.suggestionDraft()) { "Choose a rule to preview" }
         val rule = currentRule(current)
         val scope = intersect(current.scope, rule.folder)
-        val category = current.category?.takeIf { it in FileTypeUtils.categories || it == "Thumbnails" }
+        val category = current.filterType ?: current.category?.takeIf { it in FileTypeUtils.categories || it == "Thumbnails" }
         val categoryConflict = category != null && rule.category != null && category != rule.category
         val files = if (scope == null || categoryConflict) emptyList() else {
             val prefix = scope.trimEnd('/') + "/"
-            val minimum = maxOf(rule.minimumBytes ?: 0, if (current.category == "LargeFiles") 52_428_801 else 0)
-            val recentSince = if (current.category == "RecentFiles") current.evaluatedAt - 7 * DAY_MILLIS else null
+            val minimum = maxOf(rule.minimumBytes ?: 0L, current.filterMinimum ?: 0L, if (current.category == "LargeFiles") LARGE_FILE_BYTES + 1 else 0L)
+            val recentSince = current.filterAfter ?: if (current.category == "RecentFiles") current.evaluatedAt - RECENT_WINDOW_MS else null
             dao.suggestionPage(prefix, prefix.dropLast(1) + "0", category ?: rule.category, current.subcategory,
                 minimum, rule.minimumDays?.let { current.evaluatedAt - it * DAY_MILLIS },
-                recentSince, current.search, after, PAGE_SIZE + 1)
+                recentSince, current.search, after, PAGE_SIZE + 1, current.filterTag)
         }
         val selected = dao.suggestionSelection()
         val exclusions = if (!verifySelection) emptyMap() else buildMap {
             for (entry in selected) {
-                val reason = inspectSelection(entry)
+                val reason = if (current.filterTag != null && current.filterTag !in dao.tagIds(entry.path)) {
+                    "File no longer matches the tag filter"
+                } else inspectSelection(entry)
                 if (reason != null) put(entry.path, reason)
             }
         }

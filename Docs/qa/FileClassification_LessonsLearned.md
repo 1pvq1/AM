@@ -405,3 +405,37 @@ Verified user 0 and `com.example.androidmaiden/.MainActivity` with matching SHA-
 From `AndroidMaiden/` with JDK 21, ran `./gradlew --offline --continue :composeApp:assembleDebug :shared:jvmTest :composeApp:jvmTest :composeApp:compileKotlinIosArm64 :composeApp:lintDebug`. Android assembly, iOS compilation, 138 shared tests and 115 Compose tests passed. Only lint failed, with 296 MissingTranslation errors, 735 warnings and two hints. `git diff --check` passed.
 
 Inspected synthetic `clean`, `clean-detail` and `organize-controls` PNGs under `composeApp/build/reports/file-management/` at 320, 360 and 900 dp, including enlarged RTL at 360 dp. After the last signed update the Sony showed the collapsed folder control instead of the internal root segment “0”. The repeat removal and rollback tests used JVM fixtures. Physical card removal, destructive actions, a full rescan and changing the phone's download-age setting were not exercised.
+
+## Slice 4 — Journaled actions, shared scans and bounded browsing
+
+### Acceptance map
+
+Paths below are relative to the `com/example/androidmaiden` package in each module. Shared code is under `shared/src/commonMain/kotlin`. Screen paths are under `composeApp/src/commonMain/kotlin/com/example/androidmaiden/presentation/ui/screens/fileSystem`.
+
+| Area | Implementation and regression evidence |
+| --- | --- |
+| File actions | `FileMutationActions.kt`, `analyze/FileAnalysisContent.kt`, `classify/FilesList.kt`, `data/repository/FileWorkspaceRepository.kt` and `FileClearRepository.kt`. Check regular-file rename as a verified Move, collision rejection, tags, Undo and manual Recycle Bin restore. `FileWorkspaceTest` and `FileClearRepositoryTest` use fake storage with Room. `domain/service/FileSystemScanner.kt` and Android’s `platform/AndroidFileSystemScanner.kt` now expose scanning only. Folder rename and recursive removal are unavailable. |
+| Query scope and persistence | `data/local/ClassifyQuery.kt`, `FileOrganizationEntities.kt`, `FileMetadataDao.kt`, `DBEntity.kt`, `AppDatabase.kt` and `data/repository/FileOrganizationRepository.kt`. The Android, JVM and iOS `di/PlatformModule.kt` builders register migration 18 → 19. `FileWorkspaceMigrationTest` opens v8–v18 fixtures, including both v17 variants and a v18 draft with selected paths. Check literal % and _ searches, tag, type, age and size constraints. The exported [schema](../../AndroidMaiden/shared/schemas/com.example.androidmaiden.data.local.AppDatabase/19.json) includes the size/path index. |
+| Refresh and Analyze | `data/repository/FileIndexer.kt`, `FileRepository.kt`, `FileDiagnosticsRepository.kt`, `FileScannerViewModel.kt`, `analyze/AnalysisFolderSheet.kt`, `dashboard/FilesPage.kt`. Check duplicate callers await completion, retry after failure, the 50 MiB boundary, partial coverage and the 100,000-row projection fixture. The directory tree uses one transactional read per invalidation. |
+| Browsing | `PersistentFileViewModel.kt`, `classify/ClassifiedFiles.kt`, `classify/FileClassifyPage.kt`, `FileOrganizeViewModel.kt`, `organize/FileOrganizePage.kt`, `FileContentStatus.kt` and `FileSearchBar.kt`. Check the primary volume default, resume, 100-row pages, literal search, filter reset, previous/next and stale results during query changes. The Recent cutoff updates on resume and once per minute while observed. |
+| Clean | `data/repository/FileClearRepository.kt`, `FileClearViewModel.kt`, `clean/FileCleanPage.kt` and `clean/FileCleanContent.kt`. Candidate reads use pages of 256. Hashing occurs outside the storage mutation lock. A concurrent coordinated change rejects publication and retains the previous generation. Verify cancellation, review-only duplicate evidence, external replacement and distinct keepers. An individual equal-size group and the final findings still consume memory proportional to their size. |
+
+### Host SQL experiment
+
+Run `python3 Docs/qa/file_management_benchmark.py` from the repository root. SQLite 3.55.0 used two in-memory databases, 100 synthetic folders and two files per size. Each pair alternated execution order. The script checks identical returned rows and reports the median of five pairs after one warm-up.
+
+| Rows | Organize general query → folder query, ms | First 128 duplicate sizes without → with size index, ms |
+| ---: | ---: | ---: |
+| 1,000 | 0.050 → 0.016 | 0.080 → 0.046 |
+| 10,000 | 0.488 → 0.147 | 0.604 → 0.048 |
+| 100,000 | 3.946 → 0.386 | 8.018 → 0.056 |
+
+The folder query changed from a full scan to a parentPath index search. The duplicate-size experiment isolates the index on the same SQL for both schemas. These measurements exclude Room hydration, scanning, hashing, index maintenance and UI rendering. They cannot establish improvements in Android action-to-content time or jank.
+
+### Verification and open checks
+
+From `AndroidMaiden/` with JDK 21, `./gradlew --offline --continue :shared:jvmTest :composeApp:jvmTest :composeApp:assembleDebug :composeApp:lintDebug :composeApp:compileKotlinIosArm64` passed. Test XML reports 152 shared and 115 Compose tests with no failures, errors or skips. Android lint reports 0 errors, 758 warnings and 2 hints. These include unused-resource warnings for dynamically resolved File Management strings. `git diff --check` passed. XML comparison found the same 47 `fm_` keys across all five Android resource sets.
+
+`FileManagementRenderingTest.kt` generated 84 host PNGs in `composeApp/build/reports/file-management/`. Inspected samples include `file-actions-320-1.0-ltr.png`, `classify-360-1.3-rtl.png`, `organize-360-1.3-rtl.png`, `clean-detail-900-1.0-ltr.png`, `analysis-320-1.0-ltr.png`, `suggestions-320-1.0-ltr.png` and `protected-360-1.0-ltr.png`. Visual review caught disabled contrast and reversed path punctuation on the selected volume card. The regenerated Classify RTL capture shows readable contrast and a leading slash. The host renderer uses English strings in RTL. It does not verify translated Arabic rendering or interactive native dialogs.
+
+`adb devices -l` returned no devices. No installation, device file changes, or emulator runs occurred. On a signer-matched physical build, verify manual recycle and restore, SD removal during verification, permission changes, cancellation, rename collisions, restart continuity, and Arabic layouts with generated fixtures. Compare five paired runs after warm-up for summary opening, directory entry, scrolling and rescan. Record frame p95, jank, allocation peaks and the write cost of the size index. The Android 20% summary latency target remains unverified.

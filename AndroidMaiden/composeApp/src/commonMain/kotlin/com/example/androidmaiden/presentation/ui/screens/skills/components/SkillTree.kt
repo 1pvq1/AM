@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.androidmaiden.domain.model.*
+import com.example.androidmaiden.presentation.ui.screens.skills.Feature
 import com.example.androidmaiden.presentation.ui.screens.skills.skillPlatformNotice
 import com.example.androidmaiden.presentation.ui.components.AppIconArtwork
 import com.example.androidmaiden.presentation.ui.theme.AppTheme
@@ -102,9 +103,10 @@ fun rememberSkillTreeState(): SkillTreeState {
 fun SkillTree(
     onNavigate: (Screen) -> Unit,
     modifier: Modifier = Modifier,
-    capabilities: PlatformCapabilities = PlatformCapabilities()
+    capabilities: PlatformCapabilities = PlatformCapabilities(),
+    music: Feature? = null
 ) {
-    val nodes = rememberSkillTreeNodes(capabilities)
+    val nodes = rememberSkillTreeNodes(capabilities, music)
     val state = rememberSkillTreeState()
 
     val transformState = rememberTransformableState { zoomChange, offsetChange, _ ->
@@ -162,7 +164,7 @@ fun SkillTree(
         )
 
         SkillNodeDetailCard(
-            selectedNode = state.selectedNode,
+            selectedNode = state.selectedNode?.takeIf { it in nodes },
             capabilities = capabilities,
             onDismiss = { state.selectedNode = null },
             onNavigate = onNavigate,
@@ -176,9 +178,13 @@ fun SkillTree(
 
 /** Builds the tree with locked styling for features unavailable on this platform. */
 @Composable
-private fun rememberSkillTreeNodes(capabilities: PlatformCapabilities): List<SkillTreeNode> {
-    return remember(capabilities) {
-        listOf(
+private fun rememberSkillTreeNodes(capabilities: PlatformCapabilities, music: Feature?): List<SkillTreeNode> {
+    return remember(capabilities, music) {
+        listOfNotNull(
+            music?.let {
+                SkillTreeNode("music", it.title, it.description, it.icon, 0.50f, 0.18f,
+                    SkillTreeColors.SoulLink, it.screen, true, "Soul Link")
+            },
             // Central Core
             SkillTreeNode(
                 id = "core",

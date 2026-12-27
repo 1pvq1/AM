@@ -50,6 +50,9 @@ class TierRouter(
     fun confirm(job: ModelManifest, choice: SwitchChoice, stop: Boolean) =
         library.confirm(job, choice, runtime() as ReplacementRuntime, stop)
 
+    fun rollback(job: ModelManifest, roles: Set<String>) =
+        library.rollback(job, roles, runtime() as ReplacementRuntime)
+
     /** Releases private storage while preserving the shared file. */
     fun reclaim(model: LocalAiModel, job: ModelManifest?) = library.reclaim(model, job, runtime())
 

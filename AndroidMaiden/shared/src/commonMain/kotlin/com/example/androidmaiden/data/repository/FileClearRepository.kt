@@ -11,11 +11,23 @@ import com.example.androidmaiden.data.local.*
 import com.example.androidmaiden.domain.service.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.uuid.Uuid
 
+internal enum class RecycleState {
+    Preparing, PayloadVerified, Trashed, Restoring, RestoreVerified, Restored, Purging, Purged, NeedsReview;
+
+    companion object {
+        fun decode(raw: String) = entries.firstOrNull { it.name == raw } ?: NeedsReview
+    }
+}
+
 enum class CleanupReason {
-    Duplicate, Empty, Temporary, ManagedDirectory, Apk, LargeMedia, PossibleAds, Stale, EmptyFile, OlderDownload, PossibleRemnant
+    Manual, Duplicate, Empty, Temporary, ManagedDirectory, Apk, LargeMedia, PossibleAds, Stale, EmptyFile, OlderDownload, PossibleRemnant
 }
 
 data class CleanupFinding(
@@ -60,6 +72,7 @@ class FileClearRepository(
     private val privacy: SettingsRepository? = null,
     private val indexer: FileIndexer? = null
 ) {
+    private val reviewLock = Mutex()
     val rules = dao.observeCleanupRules()
     val recycleBin = dao.observeRecycleBin()
     val legacyTrash = dao.getAllTrashEntries()
@@ -105,11 +118,18 @@ class FileClearRepository(
         return page(review, null, "", null, Int.MAX_VALUE, 0)
     }
 
-    suspend fun refreshReview(verifyDuplicates: Boolean): CleanReview = withContext(Dispatchers.Default) {
-        coordinator.exclusive { collectReview(verifyDuplicates) }
-    }
+    suspend fun refreshReview(verifyDuplicates: Boolean, progress: (Int) -> Unit = {}): CleanReview =
+        withContext(Dispatchers.Default) {
+            reviewLock.withLock { collectReview(verifyDuplicates, progress) }
+        }
 
-    private suspend fun collectReview(verifyDuplicates: Boolean): CleanReview {
+    private suspend fun collectReview(verifyDuplicates: Boolean, progress: (Int) -> Unit): CleanReview {
+        val revision = coordinator.snapshotRevision()
+        var checked = 0
+        fun advance() {
+            checked++
+            if (checked % 32 == 0) progress(checked)
+        }
         val days = downloadDays.first()
         val now = clock.nowMillis()
         val generation = id()
@@ -121,8 +141,7 @@ class FileClearRepository(
         val identities = mutableMapOf<String, String>()
         val unavailable = mutableSetOf<String>()
         val missed = mutableSetOf<String>()
-        val entries = mutableMapOf<String, FolderIndexEntry>()
-        val directoryStatus = mutableMapOf<String, FileScanDirectory>()
+        val incomplete = mutableSetOf<String>()
         for (root in roots) {
             val identity = if (root in mounted) attempt { storage.volumeAt(root) }.getOrNull() else null
             if (identity == null) {
@@ -130,49 +149,58 @@ class FileClearRepository(
                 continue
             }
             identities[root] = identity
-            val index = dao.folderIndex(root)
-            index.entries.associateByTo(entries) { it.path }
-            index.directories.associateByTo(directoryStatus) { it.path }
+            incomplete.addAll(dao.incompletePaths(root, "$root/", "${root}0"))
         }
         val rules = dao.cleanupRules()
         val result = linkedMapOf<String, CleanupFinding>()
         fun reason(entry: FolderIndexEntry) = reviewReason(entry, now, days, roots)
+        val evidence = mutableMapOf<String, CleanupFinding>()
         if (verifyDuplicates) {
-            for (finding in verifiedDuplicates(entries.values.toList(), rules, missed)) {
+            forEachDuplicate(identities.keys, rules, missed, ::advance) { finding ->
                 if (reason(finding.file) == null) result[finding.file.path] = finding
+                else evidence[finding.file.path] = finding
             }
         }
-        for (entry in entries.values) {
-            val candidate = if (entry.isDirectory) {
-                if (directoryStatus[entry.path]?.let { it.state == "Ready" && it.verifiedEntries == 0 } == true) {
-                    CleanupReason.Empty
-                } else null
-            } else reason(entry)
-            if (candidate == null || entry.path in result) continue
-            val inspected = inspectOrNull(entry.path)
-            if (inspected == null) {
-                missed.add(entry.path)
-                if (!entry.isDirectory) result[entry.path] = CleanupFinding(entry, candidate)
-                continue
+        for (root in identities.keys) {
+            var cursor = ""
+            while (true) {
+                val batch = dao.reviewCandidates("$root/", "${root}0", cursor, LargeBytes, now - days * DayMillis)
+                if (batch.isEmpty()) break
+                cursor = batch.last().path
+                for (entry in batch) {
+                    currentCoroutineContext().ensureActive()
+                    advance()
+                    val candidate = if (entry.isDirectory) CleanupReason.Empty else reason(entry)
+                    if (candidate == null || entry.path in result) continue
+                    val inspected = inspectOrNull(entry.path)
+                    if (inspected == null) {
+                        missed.add(entry.path)
+                        if (!entry.isDirectory) result[entry.path] = CleanupFinding(entry, candidate)
+                        continue
+                    }
+                    val file = inspected.identity.file
+                    if (file.isDirectory != entry.isDirectory || (!entry.isDirectory && file.size != entry.size) ||
+                        file.lastModified != entry.lastModified) {
+                        missed.add(entry.path)
+                        continue
+                    }
+                    val app = if (candidate == CleanupReason.Apk) {
+                        attempt { storage.contextFor(entry.path) }.onFailure { missed.add(entry.path) }.getOrNull() ?: inspected.app
+                    } else inspected.app
+                    val actual = when {
+                        candidate == CleanupReason.Empty && inspected.managedDirectory -> CleanupReason.ManagedDirectory
+                        candidate == CleanupReason.Stale && app != null && app.installed != true -> CleanupReason.PossibleRemnant
+                        else -> candidate
+                    }
+                    if (actual == CleanupReason.Empty && attempt {
+                            storage.emptyDirectory(entry.path, inspected.identity.stamp)
+                        }.onFailure { missed.add(entry.path) }.getOrNull() != true) continue
+                    val duplicate = evidence[entry.path]?.takeIf { it.reviewed?.identity?.stamp == inspected.identity.stamp }
+                    result[entry.path] = CleanupFinding(entry, actual, app, inspected,
+                        matchingRule(rules, entry.path, inspected.volume, app), keeper = duplicate?.keeper,
+                        keeperStamp = duplicate?.keeperStamp, keeperVolume = duplicate?.keeperVolume, sha256 = duplicate?.sha256)
+                }
             }
-            val file = inspected.identity.file
-            if (file.isDirectory != entry.isDirectory || (!entry.isDirectory && file.size != entry.size) ||
-                file.lastModified != entry.lastModified) {
-                missed.add(entry.path)
-                continue
-            }
-            val app = if (candidate == CleanupReason.Apk) {
-                attempt { storage.contextFor(entry.path) }.onFailure { missed.add(entry.path) }.getOrNull() ?: inspected.app
-            } else inspected.app
-            val actual = when {
-                candidate == CleanupReason.Empty && inspected.managedDirectory -> CleanupReason.ManagedDirectory
-                candidate == CleanupReason.Stale && app != null && app.installed != true -> CleanupReason.PossibleRemnant
-                else -> candidate
-            }
-            if (actual == CleanupReason.Empty && attempt {
-                    storage.emptyDirectory(entry.path, inspected.identity.stamp)
-                }.onFailure { missed.add(entry.path) }.getOrNull() != true) continue
-            result[entry.path] = CleanupFinding(entry, actual, app, inspected, matchingRule(rules, entry.path, inspected.volume, app))
         }
         val cache = attempt { storage.cacheFiles(now - 7 * DayMillis) }
         for (path in cache.getOrNull().orEmpty()) {
@@ -192,7 +220,6 @@ class FileClearRepository(
             val volume = item.reviewed?.volume ?: identities.entries.firstOrNull { path.startsWith(it.key + "/") }?.value.orEmpty()
             item.row(generation, volume)
         }
-        val incomplete = directoryStatus.values.filter { it.state !in setOf("Ready", "Missing") }.mapTo(hashSetOf()) { it.path }
         val issues = unavailable.size + missed.size + incomplete.size + volumes.count { it.state != "Ready" && it.path in mounted } +
             (if (cache.isFailure) 1 else 0)
         if (issues > 0 || mounted.isEmpty()) {
@@ -213,52 +240,89 @@ class FileClearRepository(
         }
         val review = CleanReview("all", generation, clock.nowMillis(), status, issues, days, verifyDuplicates,
             Json.encodeToString(previous.filterKeys { it in unavailable } + identities))
-        dao.publishCleanReview(review, rows.values.toList())
+        val published = rows.values.toList()
+        currentCoroutineContext().ensureActive()
+        coordinator.publishIfUnchanged(revision) {
+            check(storage.roots().toSet() == mounted.toSet() && identities.all { (path, id) -> storage.volumeAt(path) == id } &&
+                dao.cleanupRules() == rules && downloadDays.first() == days) { "Review scope changed. Refresh to try again." }
+            dao.publishCleanReview(review, published)
+        }
         return review
     }
 
     suspend fun duplicatesIn(scope: String): List<CleanupFinding> = withContext(Dispatchers.Default) {
-        verifiedDuplicates(dao.folderIndex(scope).entries, dao.cleanupRules())
+        val result = mutableListOf<CleanupFinding>()
+        forEachDuplicate(setOf(scope.trimEnd('/')), dao.cleanupRules(), mutableSetOf(), {}) { result.add(it) }
+        result
     }
 
-    private suspend fun verifiedDuplicates(entries: List<FolderIndexEntry>, rules: List<CleanupRule>, missed: MutableSet<String> = mutableSetOf()): List<CleanupFinding> {
-        val sizes = entries.filter { !it.isDirectory && it.size > 0 }.groupBy { it.size }.values
-        val duplicates = mutableListOf<CleanupFinding>()
-        for (group in sizes) {
-            if (group.size < 2) continue
-            val digests = linkedMapOf<String, MutableList<CleanupFinding>>()
-            for (entry in group.sortedBy { it.path }) {
-                val file = inspectOrNull(entry.path)
-                if (file == null) {
-                    missed.add(entry.path)
-                    continue
-                }
-                if (file.identity.file.isDirectory || file.identity.file.size != entry.size ||
-                    file.identity.file.lastModified != entry.lastModified) {
-                    missed.add(entry.path)
-                    continue
-                }
-                val stamp = file.identity.stamp
-                val hash = dao.cleanupFingerprint(file.volume, entry.path, stamp)?.sha256
-                    ?: attempt { storage.digest(entry.path, stamp) }.onFailure { missed.add(entry.path) }.getOrNull()?.also {
-                        dao.saveCleanupFingerprint(CleanupFingerprint(file.volume, entry.path, stamp, it))
-                    } ?: continue
-                val protection = matchingRule(rules, entry.path, file.volume, file.app)
-                digests.getOrPut(hash) { mutableListOf() }
-                    .add(CleanupFinding(entry, CleanupReason.Duplicate, file.app, file, protection, sha256 = hash))
-            }
-            for (matches in digests.values) {
-                val keeper = matches.firstOrNull { it.protection != null } ?: matches.first()
-                val original = requireNotNull(keeper.reviewed)
-                for (match in matches) {
-                    if (match.reviewed?.identity?.objectKey != original.identity.objectKey) {
-                        duplicates.add(match.copy(keeper = keeper.file.path, keeperStamp = original.identity.stamp,
-                            keeperVolume = original.volume))
+    private suspend fun forEachDuplicate(
+        roots: Set<String>, rules: List<CleanupRule>, missed: MutableSet<String>,
+        advance: () -> Unit, found: (CleanupFinding) -> Unit
+    ) {
+        var after = 0L
+        while (roots.isNotEmpty()) {
+            val sizes = dao.duplicateSizes(after)
+            if (sizes.isEmpty()) break
+            after = sizes.last()
+            var lastSize = 0L
+            var lastPath = ""
+            val group = mutableListOf<FolderIndexEntry>()
+            while (true) {
+                val page = dao.duplicateCandidates(sizes, lastSize, lastPath)
+                if (page.isEmpty()) break
+                for (entry in page) {
+                    if (entry.size != lastSize && group.isNotEmpty()) {
+                        verifyGroup(group, rules, missed, advance, found)
+                        group.clear()
                     }
+                    lastSize = entry.size
+                    lastPath = entry.path
+                    if (roots.any { root -> entry.path.startsWith("$root/") }) group.add(entry)
+                }
+            }
+            verifyGroup(group, rules, missed, advance, found)
+        }
+    }
+
+    private suspend fun verifyGroup(
+        group: List<FolderIndexEntry>, rules: List<CleanupRule>, missed: MutableSet<String>,
+        advance: () -> Unit, found: (CleanupFinding) -> Unit
+    ) {
+        if (group.size < 2) return
+        val digests = linkedMapOf<String, MutableList<CleanupFinding>>()
+        for (entry in group) {
+            currentCoroutineContext().ensureActive()
+            advance()
+            val file = inspectOrNull(entry.path)
+            if (file == null) {
+                missed.add(entry.path)
+                continue
+            }
+            if (file.identity.file.isDirectory || file.identity.file.size != entry.size ||
+                file.identity.file.lastModified != entry.lastModified) {
+                missed.add(entry.path)
+                continue
+            }
+            val stamp = file.identity.stamp
+            val hash = dao.cleanupFingerprint(file.volume, entry.path, stamp)?.sha256
+                ?: attempt { storage.digest(entry.path, stamp) }.onFailure { missed.add(entry.path) }.getOrNull()?.also {
+                    dao.saveCleanupFingerprint(CleanupFingerprint(file.volume, entry.path, stamp, it))
+                } ?: continue
+            val protection = matchingRule(rules, entry.path, file.volume, file.app)
+            digests.getOrPut(hash) { mutableListOf() }
+                .add(CleanupFinding(entry, CleanupReason.Duplicate, file.app, file, protection, sha256 = hash))
+        }
+        for (matches in digests.values) {
+            val keeper = matches.firstOrNull { it.protection != null } ?: matches.first()
+            val original = requireNotNull(keeper.reviewed)
+            for (match in matches) {
+                if (match.reviewed?.identity?.objectKey != original.identity.objectKey) {
+                    found(match.copy(keeper = keeper.file.path, keeperStamp = original.identity.stamp,
+                        keeperVolume = original.volume))
                 }
             }
         }
-        return duplicates
     }
 
     private fun reviewReason(entry: FolderIndexEntry, now: Long, days: Int, roots: List<String>): CleanupReason? {
@@ -279,7 +343,24 @@ class FileClearRepository(
         }
     }
 
+    internal suspend fun recycleFile(expected: FileIdentity): CleanupBatchResult = coordinator.exclusive {
+        check(privacy?.filesProtected() != true)
+        val file = expected.file
+        val source = requireNotNull(storage.inspect(file.path))
+        check(!file.isDirectory && !source.identity.file.isDirectory &&
+            source.identity.objectKey == expected.objectKey && source.identity.stamp == expected.stamp)
+        val entry = FolderIndexEntry(file.path, file.name, false, file.size, file.lastModified, false)
+        val app = storage.contextFor(file.path) ?: source.app
+        check(matchingRule(dao.cleanupRules(), file.path, source.volume, app) == null)
+        stageLocked(listOf(CleanupFinding(entry, CleanupReason.Manual, app, source)))
+    }
+
     suspend fun stage(findings: List<CleanupFinding>): CleanupBatchResult = coordinator.exclusive {
+        require(findings.none { it.reason == CleanupReason.Manual })
+        stageLocked(findings)
+    }
+
+    private suspend fun stageLocked(findings: List<CleanupFinding>): CleanupBatchResult {
         check(privacy?.filesProtected() != true) { "File protection active" }
         val selected = findings.mapTo(hashSetOf()) { it.file.path }
         val eligible = findings.distinctBy { it.file.path }
@@ -300,7 +381,7 @@ class FileClearRepository(
             }
             val entry = RecycleEntry(id(), source.volume, path, source.identity.file.name,
                 source.identity.file.size, source.identity.file.isDirectory, clock.nowMillis(),
-                "Preparing", finding.reason.name, null, source.identity.stamp,
+                RecycleState.Preparing.name, finding.reason.name, null, source.identity.stamp,
                 null, null, dao.tagIds(path).joinToString(","), item.id, finding.app?.packageName)
             dao.beginRecycleItem(entry, item)
             val result = attempt { stageItem(entry, item, source, finding, selected) }
@@ -311,7 +392,7 @@ class FileClearRepository(
                 issues[path] = issue
             }
         }
-        CleanupBatchResult(succeeded, issues)
+        return CleanupBatchResult(succeeded, issues)
     }
 
     private suspend fun stageItem(
@@ -324,24 +405,25 @@ class FileClearRepository(
         val payload = storage.stageInBin(source, entry.id)
         val expectedHash = if (entry.directory) "" else storage.digest(entry.path, source.identity.stamp)
         check(payload == RecyclePayload(expectedHash, entry.bytes, entry.directory)) { "Recycle Bin bytes could not be verified" }
-        val verified = entry.copy(state = "PayloadVerified", payloadSha256 = payload.sha256)
+        val verified = entry.copy(state = RecycleState.PayloadVerified.name, payloadSha256 = payload.sha256)
         dao.saveRecycleEntry(verified)
         revalidate(finding, selected)
         requirePayload(verified)
         storage.removeOriginal(source)
-        dao.finishRecycle(verified.copy(state = "Trashed"), item.copy(state = "Trashed"))
+        dao.finishRecycle(verified.copy(state = RecycleState.Trashed.name), item.copy(state = RecycleState.Trashed.name))
     }
 
     private suspend fun revalidate(finding: CleanupFinding, selected: Set<String>): CleanupFile {
         finding.generation?.let { check(dao.cleanReview()?.generation == it) { "Review has changed" } }
         val old = finding.reviewed ?: error("Review this item again")
-        check(finding.eligible) { finding.protection ?: "Review-only finding" }
+        check(finding.reason == CleanupReason.Manual || finding.eligible) { finding.protection ?: "Review-only finding" }
         val file = storage.inspect(finding.file.path) ?: error("Source is unavailable")
         check(file.volume == old.volume && file.identity.stamp == old.identity.stamp) { "Source changed" }
         val protected = matchingRule(dao.cleanupRules(), finding.file.path, file.volume, file.app)
         check(protected == null) { requireNotNull(protected) }
         val path = finding.file.path
         when (finding.reason) {
+            CleanupReason.Manual -> check(!file.identity.file.isDirectory)
             CleanupReason.Empty -> check(!file.managedDirectory && storage.emptyDirectory(path, file.identity.stamp)) {
                 "Folder changed or is managed by the system or an app"
             }
@@ -380,7 +462,7 @@ class FileClearRepository(
         if (binIds.isNotEmpty()) dao.saveOperation(operation)
         for (entryId in binIds) {
             val entry = dao.recycleEntry(entryId) ?: continue
-            if (entry.state != "Trashed" && entry.state != "NeedsReview") continue
+            if (entry.state != RecycleState.Trashed.name && entry.state != RecycleState.NeedsReview.name) continue
             val item = journalItem(operation, entry.path, entry.sourceStamp)
             val result = attempt {
                 check(storage.volumeAt(entry.path) == entry.volume) { "Storage volume changed" }
@@ -392,19 +474,19 @@ class FileClearRepository(
                 } else {
                     check(storage.inspect(entry.path) == null) { "Original path is occupied" }
                 }
-                val running = entry.copy(state = if (purge) "Purging" else "Restoring", issue = null, journalItemId = item.id)
+                val running = entry.copy(state = if (purge) RecycleState.Purging.name else RecycleState.Restoring.name, issue = null, journalItemId = item.id)
                 dao.beginRecycleItem(running, item)
                 if (purge) {
                     storage.purgeBin(entry.volume, entry.id, expected)
-                    dao.finishRecycle(running.copy(state = "Purged"), item.copy(state = "Purged"))
+                    dao.finishRecycle(running.copy(state = RecycleState.Purged.name), item.copy(state = RecycleState.Purged.name))
                 } else {
                     val restored = storage.restoreFromBin(entry.volume, entry.id, entry.path, expected)
-                    val verified = running.copy(state = "RestoreVerified", restoreStamp = restored.stamp)
+                    val verified = running.copy(state = RecycleState.RestoreVerified.name, restoreStamp = restored.stamp)
                     dao.saveRecycleEntry(verified)
                     val current = storage.inspect(entry.path)
                     check(current?.volume == entry.volume && current.identity.stamp == restored.stamp) { "Restored file changed" }
                     storage.purgeBin(entry.volume, entry.id, expected)
-                    dao.finishRecycle(verified.copy(state = "Restored"), item.copy(state = "Restored"),
+                    dao.finishRecycle(verified.copy(state = RecycleState.Restored.name), item.copy(state = RecycleState.Restored.name),
                         FileMetadata.fromDomain(restored.file))
                 }
             }
@@ -428,23 +510,23 @@ class FileClearRepository(
         for (entry in dao.pendingRecycleEntries()) {
             val item = dao.operationItem(entry.journalItemId) ?: continue
             val recovered = attempt {
-                when (entry.state) {
-                    "PayloadVerified" -> {
+                when (RecycleState.decode(entry.state)) {
+                    RecycleState.PayloadVerified -> {
                         requirePayload(entry)
                         check(storage.volumeAt(entry.path) == entry.volume)
                         check(storage.inspect(entry.path) == null)
-                        dao.finishRecycle(entry.copy(state = "Trashed"), item.copy(state = "Trashed"))
+                        dao.finishRecycle(entry.copy(state = RecycleState.Trashed.name), item.copy(state = RecycleState.Trashed.name))
                     }
-                    "RestoreVerified" -> {
+                    RecycleState.RestoreVerified -> {
                         check(storage.binPayload(entry.volume, entry.id) == null)
                         val restored = requireNotNull(storage.inspect(entry.path))
                         check(restored.volume == entry.volume && restored.identity.stamp == entry.restoreStamp)
-                        dao.finishRecycle(entry.copy(state = "Restored"), item.copy(state = "Restored"),
+                        dao.finishRecycle(entry.copy(state = RecycleState.Restored.name), item.copy(state = RecycleState.Restored.name),
                             FileMetadata.fromDomain(restored.identity.file))
                     }
-                    "Purging" -> {
+                    RecycleState.Purging -> {
                         check(storage.binPayload(entry.volume, entry.id) == null)
-                        dao.finishRecycle(entry.copy(state = "Purged"), item.copy(state = "Purged"))
+                        dao.finishRecycle(entry.copy(state = RecycleState.Purged.name), item.copy(state = RecycleState.Purged.name))
                     }
                     else -> error("Copy did not reach a verified checkpoint")
                 }
@@ -462,7 +544,7 @@ class FileClearRepository(
 
     private suspend fun recordFailure(entry: RecycleEntry, item: FileOperationItem, issue: String) {
         val current = dao.recycleEntry(entry.id) ?: entry
-        dao.finishRecycle(current.copy(state = "NeedsReview", issue = issue), item.copy(state = "NeedsReview", issue = issue))
+        dao.finishRecycle(current.copy(state = RecycleState.NeedsReview.name, issue = issue), item.copy(state = RecycleState.NeedsReview.name, issue = issue))
     }
 
     private fun matchingRule(rules: List<CleanupRule>, path: String, volume: String, app: FileAppContext?): String? =

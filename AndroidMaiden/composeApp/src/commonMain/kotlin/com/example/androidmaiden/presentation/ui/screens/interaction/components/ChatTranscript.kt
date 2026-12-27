@@ -147,7 +147,7 @@ private fun TranscriptMessage(
     val speech = if (!streaming && message.sender == Sender.CHARACTER) readingReply(workspace, message.id) else null
     if (text.isNotBlank() || message.hasImage) {
         if (display.anchoredParagraphs && message.sender == Sender.CHARACTER) {
-            AnchoredReply(text, streaming, display.richMarkdown, viewportTop, speech?.sentence, speech?.follow == true)
+            AnchoredReply(message, text, streaming, display.richMarkdown, viewportTop, speech?.sentence, speech?.follow == true)
         } else {
             ChatMessageBubble(
                 message.copy(message = text), isStreaming = streaming, richMarkdown = display.richMarkdown,
@@ -162,6 +162,7 @@ private fun TranscriptMessage(
 
 @Composable
 private fun AnchoredReply(
+    message: ChatMessage,
     text: String, streaming: Boolean, richMarkdown: Boolean, viewportTop: State<Float>,
     sentence: SpokenSentence?, follow: Boolean
 ) {
@@ -174,7 +175,7 @@ private fun AnchoredReply(
     }) {
         Column(Modifier.padding(start = ChatLayout.messageIndent, end = ChatSpacing.small)) {
             ChatAuthorLabel(companion = true)
-            MarkdownRenderer(text, isStreaming = streaming, richMarkdown = richMarkdown, spokenSentence = sentence, followSpeech = follow)
+            AudioReply(message) { MarkdownRenderer(text, isStreaming = streaming, richMarkdown = richMarkdown, spokenSentence = sentence, followSpeech = follow) }
         }
         Box(Modifier.graphicsLayer {
             translationY = (viewportTop.value - top.floatValue)

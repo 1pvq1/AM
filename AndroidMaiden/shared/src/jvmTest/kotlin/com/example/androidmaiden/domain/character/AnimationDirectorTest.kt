@@ -60,6 +60,20 @@ class AnimationDirectorTest {
     }
 
     @Test
+    fun aDeferredOrFrozenActionCannotAcquireAPlayableOrPlannedLayeredBinding() {
+        val wave = testManifest.actions.single { it.id == ActionId.Wave }
+        for (boundary in LayeredBoundary.entries) {
+            val excluded = wave.copy(layeredBoundary = boundary, bindings = emptyList())
+            fun catalog(action: ActionVariant) = ActionRegistry(testManifest.copy(actions = testManifest.actions - wave + action))
+            assertNull(catalog(excluded).forPreview()[CharacterBackend.LAYERED, wave.id])
+            assertFailsWith<IllegalArgumentException> { catalog(wave.copy(layeredBoundary = boundary)) }
+            assertFailsWith<IllegalArgumentException> {
+                catalog(excluded.copy(plannedFor = setOf(CharacterBackend.LAYERED)))
+            }
+        }
+    }
+
+    @Test
     fun plannedActionsCannotBeSelectedByInputsOrByTheIdleScheduler() = runTest {
         val scene = Scene(backgroundScope)
         val actions = testManifest.actions.filterNot { ActionTag.AMBIENT in it.tags } + plannedBow

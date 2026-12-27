@@ -102,6 +102,17 @@ class AttachmentStore(directory: String, private val processor: AttachmentProces
         }
     }
 
+    val companionFiles = CompanionFiles(root / "companion")
+
+    suspend fun playback(item: AttachmentMember): LocalTrack = withContext(Dispatchers.IO) {
+        require(item.kind == ChatAttachmentKind.AUDIO && item.key.matches(Regex("[0-9a-f-]{36}")))
+        val path = root / item.key
+        check(fs.metadataOrNull(path)?.size == item.size) { "Recording unavailable. Reattach the original." }
+        LocalTrack(path.toString(), item.name, "chat:" + item.key, sizeBytes = item.size)
+    }
+
+    fun trackWindows(track: LocalTrack) = processor.windows(track.path)
+
     fun windows(item: AttachmentMember) = processor.windows((root / item.key).toString())
 
     suspend fun collectOrphans(references: Set<String>) = withContext(Dispatchers.IO) {

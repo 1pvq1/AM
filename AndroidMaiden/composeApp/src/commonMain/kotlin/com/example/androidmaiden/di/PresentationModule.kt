@@ -11,6 +11,8 @@ import com.example.androidmaiden.presentation.ui.screens.fileSystem.FileScannerV
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.PersistentFileViewModel
 import com.example.androidmaiden.presentation.ui.screens.hardware.HardwareViewModel
 import com.example.androidmaiden.presentation.ui.screens.interaction.CharacterInteractionViewModel
+import com.example.androidmaiden.presentation.ui.screens.music.MusicPlayer
+import com.example.androidmaiden.presentation.ui.screens.music.MusicViewModel
 import com.example.androidmaiden.presentation.ui.screens.settings.SettingsViewModel
 import com.example.androidmaiden.presentation.ui.screens.settings.llm.AdvancedLlmSettingsViewModel
 import com.example.androidmaiden.presentation.ui.screens.settings.llm.LocalModelViewModel
@@ -23,6 +25,9 @@ import org.koin.dsl.module
 internal val presentationModule = module {
     single<CharacterActionCatalog> { BundledCharacterActionCatalog() }
     factory { PersistentFileViewModel(get(), get()) }
+    // Process lifetime. Never attach this instance to a navigation destination's ViewModelStore.
+    single { com.example.androidmaiden.presentation.ui.assistant.AssistantViewModel(get(), get(), get(), getOrNull(), get()) }
+    single { MusicViewModel(get(), get(), get<com.example.androidmaiden.data.repository.AttachmentStore>().companionFiles) { get<MusicPlayer>() } }
     factory { UsbTransferViewModel(get()) }
     factory { NavigationViewModel(getOrNull<PlatformCapabilities>() ?: PlatformCapabilities(), get()) }
     factory { FileScannerViewModel(get(), get(), getOrNull(), getOrNull()) }

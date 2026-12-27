@@ -15,7 +15,7 @@ Apple Silicon macOS · JDK 21
 
 The GitHub release distributes the Android APK. The earlier desktop builds were staged separately. The macOS package uses a positive major version for jpackage. About shows the product version. The preview also embeds it as `AndroidMaidenRelease`.
 
-From `AndroidMaiden/`, run `./scripts/deploy-macos.sh`. The script checks the launcher, helper signatures and permissions, privacy strings and runtime modules. It stages a versioned bundle and updates a symlink only after validation. Prereleases use **AndroidMaiden Preview.app** and `~/.androidmaiden-preview`. **AndroidMaiden.app** retains `~/.androidmaiden`. Both can read Gallery models in place. Quit previous builds and back up the destination profile before upgrading. Room upgrades are one way. The stable profile remains separate.
+Quit previous builds and back up the destination profile before upgrading. Room upgrades are one way. From `AndroidMaiden/`, run `./scripts/deploy-macos.sh`. The script checks the launcher, helper signatures and permissions, privacy strings and runtime modules. Verify that `readlink ~/Applications/AndroidMaiden.app` resolves to this checkout’s `composeApp/build/compose/binaries/main/app/AndroidMaiden.app`. Repeat with `./scripts/deploy-macos.sh --link-only` and check that the link stays unchanged and no staged bundle or preview launcher appears. Prereleases use `~/.androidmaiden-preview` and releases use `~/.androidmaiden`. Both can read Gallery models in place.
 
 ## v0.2.0 feature matrix
 

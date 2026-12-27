@@ -56,13 +56,14 @@ internal fun ClassifiedFiles(
     category: FileCategory,
     volume: String?,
     onBack: () -> Unit,
-    suggestions: ((String?) -> Unit)?
+    suggestions: ((ClassifyQuery) -> Unit)?
 ) {
     val workspace = LocalFileWorkspace.current
     var mode by remember { mutableStateOf(if (category.type in listOf("Images", "Videos", "APKs")) ViewMode.GRID else ViewMode.LIST) }
     var columns by remember { mutableIntStateOf(3) }
     val id = "browse_${category.type}_${volume.orEmpty()}"
     val repo = vm.repository
+    val cutoff by vm.recentSince.collectAsState()
     var query by remember { mutableStateOf<ClassifyQuery?>(null) }
     var initial by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf(false) }
@@ -73,7 +74,7 @@ internal fun ClassifiedFiles(
             val layout = settings["layout_$id"].orEmpty().split('|')
             mode = ViewMode.entries.find { it != ViewMode.TREE && it.name == layout.first() } ?: mode
             columns = layout.getOrNull(1)?.toIntOrNull()?.coerceIn(2, 4) ?: 3
-            val restored = restoreQuery(category.type, volume, settings[id], vm.recentSince)
+            val restored = restoreQuery(category.type, volume, settings[id], cutoff)
             initial = settings["position_$id"]?.takeIf { it.isNotEmpty() }?.let { repo.position(restored, it) } ?: 0
             query = restored
         } catch (e: Exception) {
@@ -81,7 +82,7 @@ internal fun ClassifiedFiles(
             error = true
         }
     }
-    val current = query
+    val current = query?.let { if (it.recentSince == null) it else it.copy(recentSince = cutoff) }
     if (error || current == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             if (error) Column {
@@ -93,9 +94,9 @@ internal fun ClassifiedFiles(
         return
     }
     val tags by remember(repo) { repo.getAllTags().catch { error = true } }.collectAsState(emptyList())
-    var groups by remember(current) { mutableStateOf<List<FileBucket>?>(null) }
-    var offset by remember(current) { mutableIntStateOf(windowStart(initial)) }
-    var page by remember(current) { mutableStateOf(0 to emptyList<FileItem>()) }
+    var groups by remember(query) { mutableStateOf<List<FileBucket>?>(null) }
+    var offset by remember(query) { mutableIntStateOf(windowStart(initial)) }
+    var page by remember(query) { mutableStateOf(0 to emptyList<FileItem>()) }
     LaunchedEffect(current) {
         try {
             repo.groups(current).collect { groups = it }
@@ -145,7 +146,6 @@ internal fun ClassifiedFiles(
     FilesListPage(category.name, page.second, onBack, category.subcategories,
         selectedSubcategoryId = current.subtype,
         onSelectSubcategory = { window.onQuery(current.copy(subtype = it)) },
-        onDelete = { vm.deleteFile(it.path) },
-        window = window, recentSince = vm.recentSince,
-        onSuggestions = suggestions?.let { show -> { show(current.subtype) } })
+        window = window, recentSince = cutoff,
+        onSuggestions = suggestions?.let { show -> { show(current) } })
 }

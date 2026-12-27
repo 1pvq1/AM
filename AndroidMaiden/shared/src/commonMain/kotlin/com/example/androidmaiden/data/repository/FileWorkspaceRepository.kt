@@ -56,7 +56,15 @@ class FileWorkspaceRepository(
 
     suspend fun refreshDirectory(path: String, force: Boolean = true) = indexer.refreshDirectory(path, force)
 
-    suspend fun checkStorageAccess() = indexer.checkAccess()
+    suspend fun checkStorageAccess() {
+        try {
+            indexer.checkAccess()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            _notice.value = "Could not check storage. Refresh to try again."
+        }
+    }
 
     suspend fun capability(path: String) = storage.capability(path)
 
@@ -80,6 +88,54 @@ class FileWorkspaceRepository(
             throw error
         } catch (error: Exception) {
             _notice.value = issue(error)
+        }
+    }
+
+    suspend fun reviewFile(path: String): FileIdentity {
+        check(privacy?.filesProtected() != true)
+        val source = requireNotNull(storage.identify(path))
+        require(!source.file.isDirectory && source.file.path == path)
+        requireWritable(path)
+        return source
+    }
+
+    // Use the same exclusive copy, verification, journal and Undo as a move.
+    fun rename(expected: FileIdentity, name: String) = launchOperation {
+        val file = expected.file
+        if (name.isBlank() || name != name.trim() || name in listOf(".", "..", file.name) ||
+            name.any { it == '/' || it == '\\' || it.isISOControl() }) {
+            _notice.value = "Choose a different file name without path separators"
+            return@launchOperation
+        }
+        val current = reviewFile(file.path)
+        if (current.stamp != expected.stamp || current.objectKey != expected.objectKey) {
+            _notice.value = "File changed. Refresh and try again."
+            return@launchOperation
+        }
+        val destination = child(file.parentPath, name)
+        val entry = FileTrayEntry(file.path, name, file.size, expected.stamp, clock.nowMillis(), null)
+        val review = review(file.parentPath, listOf(entry))
+        if (review.conflicts.isNotEmpty() || dao.tagIds(destination).isNotEmpty()) {
+            _notice.value = "Destination is occupied or unavailable"
+            return@launchOperation
+        }
+        val operation = FileOperation(Uuid.random().toString(), FileOperationKind.Move.name, clock.nowMillis())
+        val item = newItem(operation, entry, destination)
+        dao.beginOperation(operation, listOf(item))
+        runTransfer(operation, listOf(item), review, emptyMap())
+        _notice.value = dao.operationItem(item.id)?.issue ?: "File renamed. Undo in History."
+    }
+
+    fun recycle(expected: FileIdentity, cleanup: FileClearRepository) {
+        scope.launch {
+            try {
+                val outcome = cleanup.recycleFile(expected)
+                _notice.value = outcome.issues.values.firstOrNull() ?: "Moved to Recycle Bin"
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _notice.value = "File unavailable or protected. Refresh and try again."
+            }
         }
     }
 
@@ -409,11 +465,17 @@ class FileWorkspaceRepository(
     }
 
     private fun launchOperation(recovery: Boolean = false, action: suspend () -> Unit) {
-        if (!_busy.compareAndSet(false, true)) return
+        if (!_busy.compareAndSet(false, true)) {
+            _notice.value = "An operation is already running. Try again when it finishes."
+            return
+        }
         scope.launch {
             coordinator.exclusive {
                 try {
-                    if (!recovery && privacy?.filesProtected() == true) return@exclusive
+                    if (!recovery && privacy?.filesProtected() == true) {
+                        _notice.value = "File protection active"
+                        return@exclusive
+                    }
                     action()
                 } catch (error: CancellationException) {
                     throw error

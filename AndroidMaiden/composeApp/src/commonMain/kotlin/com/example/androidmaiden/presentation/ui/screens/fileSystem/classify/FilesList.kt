@@ -1,5 +1,7 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.classify
 
+import com.example.androidmaiden.platform.stringResource
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.FileMutationActions
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.LocalFileActions
 import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import com.example.androidmaiden.presentation.privacy.ProtectionHint
@@ -35,20 +37,9 @@ import kotlin.time.*
 /**
  * Internal state management for actions in FilesListPage.
  */
-private class FileActionState(
-    initialFile: FileItem? = null,
-    initialShowDelete: Boolean = false,
-    initialShowRename: Boolean = false
-) {
-    var file by mutableStateOf(initialFile)
-    var showDelete by mutableStateOf(initialShowDelete)
-    var showRename by mutableStateOf(initialShowRename)
-    
-    fun clear() {
-        file = null
-        showDelete = false
-        showRename = false
-    }
+private class FileActionState {
+    var file by mutableStateOf<FileItem?>(null)
+    fun clear() { file = null }
 }
 
 /**
@@ -61,8 +52,6 @@ private class FileActionState(
  * @param subcategories List of calculated [SubcategoryInfo] filters.
  * @param selectedSubcategoryId Currently active subcategory ID.
  * @param onSelectSubcategory Callback when selecting a subcategory filter.
- * @param onDelete Callback when requesting file deletion.
- * @param onRename Callback when requesting file rename.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalTime::class, ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
@@ -73,8 +62,6 @@ internal fun FilesListPage(
     subcategories: List<SubcategoryInfo> = emptyList(),
     selectedSubcategoryId: String? = null,
     onSelectSubcategory: (String?) -> Unit = {},
-    onDelete: (FileItem) -> Unit = {},
-    onRename: (FileItem, String) -> Unit = { _, _ -> },
     window: BrowseWindow? = null,
     recentSince: Long = 0,
     onSuggestions: (() -> Unit)? = null
@@ -181,7 +168,7 @@ internal fun FilesListPage(
                     )
                 }
             } else {
-                key(window?.query) {
+                key(window?.query?.let { it.copy(recentSince = it.recentSince?.let { 0L }) }) {
                     FileCellFactory(
                         window = window,
                         viewMode = viewMode,
@@ -209,106 +196,40 @@ internal fun FilesListPage(
     
     // 2. Actions Bottom Sheet
     actionState.file?.let { file ->
-        if (!actionState.showDelete && !actionState.showRename) {
-            ModalBottomSheet(
-                onDismissRequest = { actionState.file = null }
-            ) {
-                Column(modifier = Modifier.fillMaxWidth().padding(bottom = 32.dp)) {
-                    ListItem(
-                        headlineContent = { Text(LocalPrivacy.current.name(file.path, file.name, file.isDirectory), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        supportingContent = { Text(formatWorkspaceSize(file.size)) },
-                        leadingContent = { 
-                            Icon(
-                                imageVector = if (file.isDirectory) Icons.Default.Folder else Icons.AutoMirrored.Filled.InsertDriveFile,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            ) 
-                        }
-                    )
-                    HorizontalDivider()
-                    if (stage != null && !file.isDirectory) {
-                        ListItem(headlineContent = { Text("Stage file") },
-                            modifier = Modifier.clickable { stage(file.path); actionState.file = null })
+        ModalBottomSheet(
+            onDismissRequest = { actionState.file = null }
+        ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(bottom = 32.dp)) {
+                ListItem(
+                    headlineContent = { Text(LocalPrivacy.current.name(file.path, file.name, file.isDirectory), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    supportingContent = { Text(formatWorkspaceSize(file.size)) },
+                    leadingContent = {
+                        Icon(
+                            imageVector = if (file.isDirectory) Icons.Default.Folder else Icons.AutoMirrored.Filled.InsertDriveFile,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
                     }
-                    val actions = LocalFileActions.current
-                    if (!protected && actions != null && !file.isDirectory) {
-                        ListItem(headlineContent = { Text("Open with…") },
-                            modifier = Modifier.clickable { actions.open(file); actionState.file = null })
-                    }
-                    if (protected) ProtectionHint() else ListItem(
-                        headlineContent = { Text("Rename") },
-                        leadingContent = { Icon(Icons.Default.Edit, null) },
-                        modifier = Modifier.clickable { actionState.showRename = true }
-                    )
-                    if (!protected) ListItem(
-                        headlineContent = { Text("Delete", color = MaterialTheme.colorScheme.error) },
-                        leadingContent = { Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error) },
-                        modifier = Modifier.clickable { actionState.showDelete = true }
-                    )
+                )
+                HorizontalDivider()
+                if (stage != null && !file.isDirectory) {
+                    ListItem(headlineContent = { Text(stringResource("fm_stage_file")) },
+                        modifier = Modifier.clickable { stage(file.path); actionState.file = null })
+                }
+                val actions = LocalFileActions.current
+                if (!protected && actions != null && !file.isDirectory) {
+                    ListItem(headlineContent = { Text(stringResource("fm_open_with")) },
+                        modifier = Modifier.clickable { actions.open(file); actionState.file = null })
+                }
+                if (protected) ProtectionHint()
+                else if (!file.isDirectory) FileMutationActions(file.path, file.size, file.lastModified) {
+                    actionState.clear()
                 }
             }
         }
     }
     
-    // 3. Delete Dialog
-    if (!protected && actionState.showDelete) {
-        AlertDialog(
-            onDismissRequest = { actionState.showDelete = false },
-            title = { Text("Delete File?") },
-            text = { Text("Are you sure you want to delete '${actionState.file?.name}'? This action cannot be undone.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        actionState.file?.let { onDelete(it) }
-                        actionState.clear()
-                    },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text("Delete")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { actionState.showDelete = false }) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
-    
-    // 4. Rename Dialog
-    if (!protected && actionState.showRename) {
-        var newName by remember { mutableStateOf(actionState.file?.name ?: "") }
-        AlertDialog(
-            onDismissRequest = { actionState.showRename = false },
-            title = { Text("Rename File") },
-            text = {
-                OutlinedTextField(
-                    value = newName,
-                    onValueChange = { newName = it },
-                    label = { Text("New Name") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        if (newName.isNotBlank() && newName != actionState.file?.name) {
-                            actionState.file?.let { onRename(it, newName) }
-                        }
-                        actionState.clear()
-                    }
-                ) {
-                    Text("Rename")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { actionState.showRename = false }) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
+
 }
 
 // --- Previews ---
@@ -359,7 +280,6 @@ fun FileListPageArchivesPreview() {
 @Composable
 private fun BrowseControls(window: BrowseWindow, recentSince: Long, subtypes: List<SubcategoryInfo>) {
     val q = window.query
-    var menu by remember { mutableStateOf(false) }
     var filters by remember { mutableStateOf(false) }
     val count = listOf(q.subtype != null, q.tag != null, q.fileType != null, q.large,
         q.recentSince != null && q.category != "RecentFiles").count { it }
@@ -368,29 +288,10 @@ private fun BrowseControls(window: BrowseWindow, recentSince: Long, subtypes: Li
         horizontalArrangement = Arrangement.spacedBy(AppSpacing.small),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box {
-            AssistChip(onClick = { menu = true },
-                label = { Text(q.order.name.lowercase().replaceFirstChar { it.uppercase() }) },
-                trailingIcon = {
-                    Icon(if (q.descending) Icons.Default.ArrowDownward else Icons.Default.ArrowUpward,
-                        if (q.descending) "Sort descending" else "Sort ascending", Modifier.size(18.dp))
-                })
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                FileOrder.entries.forEach { order ->
-                    DropdownMenuItem(
-                        text = { Text("Sort by " + order.name.lowercase()) },
-                        leadingIcon = { RadioButton(selected = order == q.order, onClick = null) },
-                        onClick = {
-                            menu = false
-                            if (order != q.order) window.onQuery(q.copy(order = order, descending = order != FileOrder.NAME))
-                        }
-                    )
-                }
-                HorizontalDivider()
-                DropdownMenuItem(text = { Text(if (q.descending) "Switch to ascending" else "Switch to descending") },
-                    onClick = { menu = false; window.onQuery(q.copy(descending = !q.descending)) })
-            }
-        }
+        FileSortMenu(FileOrder.entries, q.order, q.descending,
+            label = { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } },
+            onOrder = { window.onQuery(q.copy(order = it, descending = it != FileOrder.NAME)) },
+            onReverse = { window.onQuery(q.copy(descending = !q.descending)) })
         FilterChip(
             selected = count > 0, onClick = { filters = true },
             leadingIcon = { Icon(Icons.Default.Tune, null, Modifier.size(18.dp)) },
@@ -463,6 +364,37 @@ private fun <T> FilterChoices(
         choices.forEach { (key, label) ->
             FilterChip(selected = key == active, onClick = { select(key.takeUnless { it == active }) },
                 label = { Text(label) })
+        }
+    }
+}
+
+@Composable
+internal fun <T> FileSortMenu(
+    choices: List<T>,
+    current: T,
+    descending: Boolean,
+    label: @Composable (T) -> String,
+    onOrder: (T) -> Unit,
+    onReverse: () -> Unit
+) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        AssistChip(onClick = { menu = true }, label = { Text(label(current)) }, trailingIcon = {
+            Icon(if (descending) Icons.Default.ArrowDownward else Icons.Default.ArrowUpward,
+                stringResource(if (descending) "sort_descending" else "sort_ascending"), Modifier.size(18.dp))
+        })
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            choices.forEach { order ->
+                DropdownMenuItem(text = { Text(label(order)) },
+                    leadingIcon = { RadioButton(selected = order == current, onClick = null) },
+                    onClick = {
+                        menu = false
+                        if (order != current) onOrder(order)
+                    })
+            }
+            HorizontalDivider()
+            DropdownMenuItem(text = { Text(stringResource(if (descending) "sort_ascending" else "sort_descending")) },
+                onClick = { menu = false; onReverse() })
         }
     }
 }

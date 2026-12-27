@@ -105,7 +105,7 @@ internal class SharedModelStorage(private val context: Context, private val loca
                 val n = stream.read(buffer)
                 if (n < 0) break
                 count += n
-                check(count <= part.size)
+                if (count > part.size) throw IntegrityFailure("Shared file exceeds its published size.")
                 hash.update(buffer, 0, n)
                 output?.write(buffer, 0, n)
             }
@@ -124,10 +124,11 @@ internal class SharedModelStorage(private val context: Context, private val loca
             for (part in job.files) {
                 val target = File(path).resolveSibling(part.name)
                 target.parentFile!!.mkdirs()
+                if (target.exists()) continue // Local verification below checks every retained sidecar.
                 val temp = File.createTempFile("restore", ".part", target.parentFile)
                 try {
                     temp.outputStream().use { verify(checkNotNull(folder.findFile(part.name)), part, it) }
-                    check(temp.renameTo(target))
+                    check(!target.exists() && temp.renameTo(target))
                 } finally { temp.delete() }
             }
         }

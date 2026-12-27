@@ -113,6 +113,12 @@ private fun HeadingCell(content: AnnotatedString, level: Int, range: TextRange?,
 
 @Composable
 private fun CodeBlockCell(code: String, language: String?, isComplete: Boolean) {
+    if (language?.trim()?.lowercase() in setOf("lyrics", "lrc")) {
+        com.example.androidmaiden.presentation.ui.screens.music.LyricReader(remember(code) {
+            com.example.androidmaiden.presentation.ui.screens.music.MusicLyrics(code, null)
+        })
+        return
+    }
     var expanded by remember { mutableStateOf(true) }
     val clipboard = LocalClipboardManager.current
     Column(

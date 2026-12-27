@@ -13,10 +13,10 @@ import android.graphics.Matrix
 import android.media.ExifInterface
 import java.io.ByteArrayOutputStream
 
-internal class MobileAttachmentProcessor : AttachmentProcessor {
+internal class MobileAttachmentProcessor(private val context: android.content.Context? = null) : AttachmentProcessor {
     override fun windows(path: String) = flow {
         val windows = PcmWindows { emit(it) }
-        decodeAndroidPcm(path) { windows.append(it, it.size) }
+        decodeAndroidPcm(path, context) { windows.append(it, it.size) }
         windows.finish()
     }.flowOn(Dispatchers.IO).buffer(0)
 
@@ -31,7 +31,7 @@ internal class MobileAttachmentProcessor : AttachmentProcessor {
             level = maxOf(level, frame.level)
             for (i in bands.indices) bands[i] = maxOf(bands[i], frame.bands[i])
         }
-        decodeAndroidPcm(path) { bytes ->
+        decodeAndroidPcm(path, context) { bytes ->
             val data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
             while (data.hasRemaining()) {
                 samples[(count % samples.size).toInt()] = data.short

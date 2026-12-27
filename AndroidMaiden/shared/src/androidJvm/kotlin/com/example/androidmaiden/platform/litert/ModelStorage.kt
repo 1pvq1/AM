@@ -104,10 +104,12 @@ internal class ModelStorage(
     /** Distinguishes externally trusted imports from managed models by canonical path. */
     override suspend fun fingerprint(path: String, records: List<ModelManifest>): String? {
         val file = File(path).canonicalFile
-        if (!(file.extension.equals("litertlm", true) && file.isFile && file.inputStream().use {
+        check(file.isFile && file.canRead()) { "File unavailable. Reconnect storage and check again." }
+        require(file.extension.equals("litertlm", true)) { "Select a LiteRT-LM file." }
+        if (!file.inputStream().use {
             val header = ByteArray(8)
             it.read(header) == 8 && header.decodeToString() == "LITERTLM"
-        })) throw IntegrityFailure("Select a complete LiteRT-LM bundle.")
+        }) throw IntegrityFailure("Invalid LiteRT-LM file header. Restore a known good copy.")
         if (!file.path.startsWith(root.canonicalPath + File.separator) &&
             "/.androidmaiden-models/" !in file.path) return digest(file)
         val job = records.find { it.phase == Transfer.Ready && !it.corrupt && !it.copyRemoved &&
@@ -119,7 +121,8 @@ internal class ModelStorage(
 
     /** Enforces size and cryptographic integrity for every constituent. */
     private suspend fun verify(file: File, part: Artifact) {
-        if (!file.isFile || file.length() != part.size || digest(file) != part.sha256)
+        check(file.isFile && file.canRead()) { "Cannot read ${part.name}. Reconnect storage and retry verification." }
+        if (file.length() != part.size || digest(file) != part.sha256)
             throw IntegrityFailure("Size or SHA-256 mismatch for " + part.name + ". Re-download the model.")
     }
 
@@ -151,7 +154,7 @@ internal class ModelStorage(
                     checkpoint(job.copy(files = parts.toList(), phase = Transfer.Downloading))
                 }
             }
-            val source = if (file.exists()) file else temp
+            val source = if (checking || file.exists()) file else temp
             checkpoint(job.copy(files = parts.toList(), phase = Transfer.Verifying))
             verify(source, part)
             if (part.name == job.entry) {

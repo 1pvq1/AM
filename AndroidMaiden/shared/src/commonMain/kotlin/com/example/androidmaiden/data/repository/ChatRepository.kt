@@ -6,6 +6,7 @@ import com.example.androidmaiden.domain.model.*
 import com.example.androidmaiden.domain.service.*
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.withLock
 
 class ChatRepository(private val dao: ChatDao, private val clock: TimeProvider, val files: AttachmentStore? = null) {
     fun getAllSessions() = dao.getAllSessions().distinctUntilChanged()
@@ -46,6 +47,9 @@ class ChatRepository(private val dao: ChatDao, private val clock: TimeProvider, 
     )
 
     suspend fun message(session: String, id: Long) = dao.getMessage(session, id)
+
+    suspend fun startProjectTurn(id: String, project: ChatFolder, question: String, continuing: Boolean) =
+        dao.startProjectTurn(id, project, question, shortChatTitle(question), clock.nowMillis(), continuing)
 
     suspend fun startAttempt(draft: ChatDraft, editId: Long? = null, replyTo: Long? = null,
         retainedDraft: ChatDraft? = null) =
@@ -89,7 +93,33 @@ class ChatRepository(private val dao: ChatDao, private val clock: TimeProvider, 
             recovery.unlock()
         }
     }
-    suspend fun deleteSession(id: String) = dao.deleteSession(id)
+    private var prepared = false
+
+    // The original overlay stored a single journal. Import each screen visit atomically.
+    // Stable IDs let a retry link a committed thread after an interrupted journal write.
+    suspend fun prepareProjectHistory(folder: ChatFolder, projects: Map<String, String>) = recovery.withLock {
+        if (prepared) return@withLock
+        dao.consolidateProjects(folder)
+        val journal = files?.companionFiles ?: return@withLock
+        val groups = journal.history().filter { it.sessionId == null }
+            .groupBy { it.screen.substringBefore(" · ") to it.boundary }
+        val links = mutableMapOf<String, String>()
+        // Legacy entries have no timestamp. Preserve journal order at import time.
+        var time = clock.nowMillis() - groups.size
+        for ((origin, turns) in groups) {
+            val prefix = projects[origin.first] ?: continue
+            val id = prefix + "legacy:" + trackKey(origin.second)
+            dao.importProjectThread(id, folder, shortChatTitle(turns.first().question), ++time, turns)
+            turns.forEach { links[it.id] = id }
+        }
+        if (links.isNotEmpty()) journal.linkSessions(links)
+        prepared = true
+    }
+
+    suspend fun deleteSession(id: String) {
+        dao.deleteSession(id)
+        if (id.startsWith("assistant:")) files?.companionFiles?.removeSession(id)
+    }
     suspend fun renameSession(id: String, title: String) = dao.renameChat(id, title)
     suspend fun togglePinSession(id: String) = dao.togglePin(id)
     suspend fun saveFolder(folder: ChatFolder) = dao.saveFolder(folder)

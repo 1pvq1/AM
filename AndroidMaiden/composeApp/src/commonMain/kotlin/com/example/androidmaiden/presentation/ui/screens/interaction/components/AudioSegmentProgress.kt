@@ -26,6 +26,8 @@ import com.example.androidmaiden.presentation.ui.screens.interaction.*
 import com.example.androidmaiden.presentation.ui.theme.core.*
 import kotlinx.coroutines.delay
 
+private val timingAnnotation = Regex("""(?im)^\s*(?:\[(?:song|(?:window:)?\d{1,4}:[0-5]\d(?:[.:]\d{1,3})?)]|```(?:lyrics|lrc)?)[ \t]*""")
+
 internal fun segmentTime(millis: Long): String {
     val seconds = millis / 1000
     return "${(seconds / 60).toString().padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}"
@@ -43,7 +45,7 @@ internal fun TurnIndicator(turn: ChatTurnProgress, limited: Boolean = limitVoice
         TurnPhase.LOADING -> stringResource("turn_load", turn.model?.takeIf { display.model && !LocalPrivacy.current.active } ?: stringResource("audio_model"))
         TurnPhase.SEGMENTS -> stringResource(when (audio?.intent) {
             AudioIntent.TRANSLATE -> "turn_translate"
-            AudioIntent.TRANSCRIBE -> "turn_transcribe"
+            AudioIntent.TRANSCRIBE, AudioIntent.LYRICS, AudioIntent.SPEECH -> "turn_transcribe"
             else -> "turn_audio"
         })
         TurnPhase.ASSEMBLING -> stringResource("turn_assemble")
@@ -83,6 +85,7 @@ internal fun AudioSegmentProgress(
     state: AudioProcessingState, limited: Boolean, initiallyFollowing: Boolean = true
 ) {
     val list = rememberLazyListState()
+    val diagnostics = LocalDeveloperDisplay.current.developer
     var follow by remember { mutableStateOf(initiallyFollowing) }
     val active = state.active?.index
     val manual = remember {
@@ -122,7 +125,11 @@ internal fun AudioSegmentProgress(
                 horizontalArrangement = Arrangement.spacedBy(ChatSpacing.small)) {
                 Text(start?.let(::segmentTime) ?: "—", Modifier.width(ChatLayout.segmentTime), color = color,
                     style = MaterialTheme.typography.labelMedium.withTabularFigures())
-                Text(row?.text?.takeIf { it.isNotBlank() } ?: stringResource(when (status) {
+                val words = remember(row?.text, diagnostics, state.intent) {
+                    if (diagnostics || state.intent == AudioIntent.ASK) row?.text
+                    else row?.text?.replace(timingAnnotation, "")?.trim()
+                }
+                Text(words?.takeIf { it.isNotBlank() } ?: stringResource(when (status) {
                     SegmentStatus.DONE -> "turn_silence"
                     SegmentStatus.ACTIVE -> "turn_process"
                     SegmentStatus.INTERRUPTED -> "turn_partial"

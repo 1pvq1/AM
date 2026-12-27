@@ -29,9 +29,10 @@ private val paintedCrops = AvatarCrops(
     Rect(325f, 170f, 716f, 557f)
 )
 private val layeredCrops = AvatarCrops(
-    Rect(16f, 10f, 504f, 1006f),
-    Rect(54f, 10f, 480f, 430f),
-    Rect(146f, 6f, 395f, 281f)
+    // Clearance includes the turning fingers halfway through a double wave, before the hands rise.
+    Rect(0f, 1f, 540f, 1006f),
+    Rect(10f, 1f, 530f, 476f),
+    Rect(146f, 1f, 395f, 281f)
 )
 private val layeredEyeLine = Offset(270f, 154f)
 

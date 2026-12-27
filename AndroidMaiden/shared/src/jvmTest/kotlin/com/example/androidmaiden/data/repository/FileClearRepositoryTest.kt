@@ -22,6 +22,50 @@ import kotlin.test.*
 
 class FileClearRepositoryTest {
     @Test
+    fun manualRecycleRejectsStaleAndProtectedFilesAndRestoresTags() = fixture {
+        val path = "/primary/source.txt"
+        file(path, "original")
+        val stale = storage.files.getValue(path).identity
+        file(path, "replacement")
+        assertFails { repository.recycleFile(stale) }
+        val current = storage.files.getValue(path).identity
+        assertTrue(repository.addPathRule(path))
+        assertFails { repository.recycleFile(current) }
+        repository.removeRule(dao.cleanupRules().single().id)
+        dao.insertTag(Tag(1, "Tag", "#ffffff"))
+        dao.addExistingTags(path, listOf(1L))
+        assertEquals(1, repository.recycleFile(current).succeeded)
+        assertNull(dao.metadata(path))
+        assertEquals(1, repository.restore(setOf(dao.observeRecycleBin().first().single().id)).succeeded)
+        assertEquals(listOf(1L), dao.tagIds(path))
+        assertEquals("replacement", storage.contents[path])
+    }
+
+    @Test
+    fun duplicateEvidenceDoesNotAuthorizeReviewOnlyFiles() = fixture {
+        file("/primary/a.apk", "same")
+        file("/primary/b.apk", "same")
+        val findings = repository.findings(true)
+        assertEquals(2, findings.size)
+        val match = findings.single { it.keeper != null }
+        assertEquals(CleanupReason.Apk, match.reason)
+        assertFalse(match.eligible)
+        assertEquals(0, repository.stage(listOf(match)).succeeded)
+    }
+
+    @Test
+    fun concurrentChangeDuringDigestKeepsPreviousGeneration() = fixture {
+        file("/primary/a.txt", "same")
+        file("/primary/b.txt", "same")
+        val previous = repository.refreshReview(false)
+        storage.onDigest = { coordinator.exclusive { } }
+        assertFailsWith<IllegalStateException> { repository.refreshReview(true) }
+        assertEquals(previous, repository.savedReview())
+        storage.onDigest = {}
+        assertEquals(1, repository.findings(true).size)
+    }
+
+    @Test
     fun savedAndEmptyReviewsSurviveClosingRoomWithoutCleanup() = runBlocking {
         val folder = createTempDirectory("clean-review").toFile()
         fun open() = Room.databaseBuilder<AppDatabase>(folder.resolve("review.db").path, factory = ::AppDatabase_Impl)
@@ -311,7 +355,8 @@ class FileClearRepositoryTest {
 
     private class Fixture(val dao: FileMetadataDao) {
         val storage = FakeStorage()
-        val repository = FileClearRepository(dao, storage, SystemTimeProvider(), FileStorageCoordinator())
+        val coordinator = FileStorageCoordinator()
+        val repository = FileClearRepository(dao, storage, SystemTimeProvider(), coordinator)
 
         suspend fun file(path: String, contents: String = "", directory: Boolean = false, app: String? = null) {
             val record = storage.write(path, contents, directory, app)
@@ -351,7 +396,9 @@ class FileClearRepositoryTest {
         override suspend fun emptyDirectory(path: String, expected: String): Boolean =
             files[path]?.identity?.stamp == expected && files.keys.none { it.startsWith("$path/") }
 
+        var onDigest: suspend () -> Unit = {}
         override suspend fun digest(path: String, expected: String): String {
+            onDigest()
             check(files[path]?.identity?.stamp == expected)
             return MessageDigest.getInstance("SHA-256").digest(contents.getValue(path).encodeToByteArray()).toHexString()
         }

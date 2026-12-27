@@ -17,6 +17,29 @@ import kotlin.test.*
 
 class ChatPersistenceTest {
     @Test
+    fun consolidationPreservesChatsAndCustomFoldersAcrossRepeatedStartup() = runBlocking {
+        withDatabase { dao ->
+            val target = ChatFolder("project:default", "project_default")
+            val custom = ChatFolder("manual", "Music")
+            val previous = listOf("files", "music", "tasks", "hardware", "theme", "settings", "home", "skills")
+            dao.saveFolder(custom)
+            dao.upsertSession(ChatSession("manual", "Mine", 1, folderId = custom.id))
+            dao.upsertSession(ChatSession("loose", "Loose", 2))
+            previous.forEachIndexed { index, name ->
+                val folder = ChatFolder("project:$name", name)
+                dao.saveFolder(folder)
+                dao.upsertSession(ChatSession(name, name, 3, folderId = folder.id, archived = index == 1))
+            }
+            repeat(2) { dao.consolidateProjects(target) }
+            assertEquals(setOf(target, custom), dao.observeFolders().first().toSet())
+            for (name in previous) assertEquals(target.id, dao.getSessionById(name)?.folderId)
+            assertTrue(requireNotNull(dao.getSessionById("music")).archived)
+            assertEquals(custom.id, dao.getSessionById("manual")?.folderId)
+            assertNull(requireNotNull(dao.getSessionById("loose")).folderId)
+        }
+    }
+
+    @Test
     fun savedAudioSegmentsAreScopedToTheReplyVersionAndSurviveRestart() = runBlocking {
         val folder = createTempDirectory("audio-versions").toFile()
         val file = folder.resolve("db")

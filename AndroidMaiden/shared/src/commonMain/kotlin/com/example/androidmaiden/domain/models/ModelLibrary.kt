@@ -28,7 +28,7 @@ data class Catalog(
     val issues: Map<String, SourceIssue> = emptyMap()
 )
 
-data class Review(val model: LocalAiModel, val digest: String, val changed: Boolean)
+data class Review(val model: LocalAiModel, val digest: String, val changed: Boolean, val previous: String? = null)
 
 /** Coordinates discovery, explicit trust and a single persistent transfer queue across screens. */
 class ModelLibrary(
@@ -37,6 +37,8 @@ class ModelLibrary(
     private val schedule: (() -> Unit)? = null
 ) {
     val versions = ModelVersions(prefs, files, scope)
+    val selectedId = prefs.data.map { it[ModelBindings.selected] }
+        .stateIn(scope, SharingStarted.WhileSubscribed(), null)
     private val imports = MutableStateFlow<ImportSource?>(null)
     val importPrompt = imports.asStateFlow()
     private val permission = MutableStateFlow<ModelManifest?>(null)
@@ -52,17 +54,18 @@ class ModelLibrary(
     val catalog = screen.asStateFlow()
     private val pending = MutableStateFlow<Review?>(null)
     val review = pending.asStateFlow()
-    private val checked = MutableStateFlow<Set<String>>(emptySet())
-    val checkedModels = checked.asStateFlow()
+    private val checks = MutableStateFlow<Map<String, ModelIntegrity>>(emptyMap())
+    val integrity = checks.asStateFlow()
+    private val fingerprintLock = Mutex()
+    private fun mark(id: String, state: ModelIntegrity) {
+        checks.update { it + (id to state) }
+    }
     private val serial = Mutex()
     private val commands = Mutex()
     private var active: Pair<String, Job>? = null
     private val restoredPaths = MutableStateFlow<Map<String, String>>(emptyMap())
     private val restored = scope.async(Dispatchers.IO) {
         val snapshot = prefs.data.first()
-        fingerprints.value = snapshot.asMap().mapNotNull { (key, value) ->
-            if (key.name.startsWith("trusted.") && value is String) key.name.removePrefix("trusted.") to value else null
-        }.toMap()
         for (row in dao.records()) {
             var job = runCatching {
                 json.decodeFromString<ModelManifest>(row.manifest).also { it.validate() }
@@ -116,9 +119,15 @@ class ModelLibrary(
 
     /** Checks versions on management entry, independently of the search selection. */
     fun checkUpdates(force: Boolean = false) = scope.launch(Dispatchers.IO) {
-        restored.await()
-        versions.refresh(jobs.value.filter { it.phase == Transfer.Ready }, force)
-        matchSources()
+        try {
+            restored.await()
+            versions.refresh(jobs.value.filter { it.phase == Transfer.Ready }, force)
+            matchSources()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            screen.update { it.copy(notice = "Update check unavailable. Check storage and try again.") }
+        }
     }
 
     /** Checks the destination before persisting it. */
@@ -183,7 +192,7 @@ class ModelLibrary(
 
     /** Resolves only intact, published versions to their registered locations. */
     fun installed(job: ModelManifest, models: List<LocalAiModel>): LocalAiModel? {
-        if (job.copyRemoved || job.corrupt || job.phase != Transfer.Ready || !job.files.all { it.verified }) return null
+        if (job.phase != Transfer.Ready || job.integrity != ModelIntegrity.Verified) return null
         val path = restoredPaths.value[job.id]
         return models.firstOrNull { it.isAvailable && it.path == path }
     }
@@ -219,11 +228,11 @@ class ModelLibrary(
         commands.withLock {
             val p = prefs.data.first()
             check(repository.activeModel.first()?.id != model.id && model.id !in
-                listOf(p[ModelBindings.fast], p[ModelBindings.quality])) { "Switch models and unassign this copy first." }
+                listOf(p[ModelBindings.selected], p[ModelBindings.fast], p[ModelBindings.quality])) { "Switch models and unassign this copy first." }
             check(runtime.status.value.backend == null) { "Unload the runtime first." }
             if (job == null) check(files.removeImport(model.path)) { "Cannot remove this import." }
             else {
-                check(job.rootId.startsWith("content:") && files.installedPath(job) == model.path)
+                check(job in jobs.value && job.phase == Transfer.Ready && job.rootId.startsWith("content:") && files.installedPath(job) == model.path)
                 check(files.remove(job)) { "Cannot remove the private copy." }
                 save(job.copy(copyRemoved = true))
             }
@@ -252,59 +261,81 @@ class ModelLibrary(
     fun change(job: ModelManifest, phase: Transfer, verify: Boolean = false, reset: Boolean = false,
                replace: String? = null) =
         scope.launch(Dispatchers.IO) {
-            restored.await()
-            commands.withLock {
-                val prior = ledger.value.find { it.id == job.id }
-                if (prior?.phase == Transfer.StagedReady) return@withLock
-                val matching = jobs.value.filter { it.phase == Transfer.Ready && it.modelId == job.modelId && !it.copyRemoved }
-                val selected = repository.activeModel.first()?.id
-                val old = matching.find { it.installedAt == selected } ?: matching.lastOrNull()
-                val source = replace ?: old?.let { files.installedPath(it) }
-                    ?: versions.links.value.entries.firstOrNull { it.value == job.modelId }?.key
-                if (reset && prior?.phase == Transfer.Ready) {
-                    val targetRoot = versions.destination()
-                    if (targetRoot.startsWith("content:") && job.rootId != targetRoot) {
-                        permission.value = prior.copy(rootId = targetRoot)
-                        return@withLock
-                    }
-                    val repair = prior.copy(instance = kotlin.random.Random.nextLong().toString(),
-                        rootId = targetRoot.ifBlank { prior.rootId }, installedAt = null, copyRemoved = false,
-                        replaces = files.installedPath(prior), phase = Transfer.Queued, verifyOnly = false,
-                        corrupt = false, issue = null, files = prior.files.map { it.copy(bytes = 0, verified = false, validator = null) })
-                    save(repair)
-                    wake()
-                    return@withLock
-                }
-                if (prior?.phase == Transfer.Ready && !verify && !reset) return@withLock
-                if (phase == Transfer.Queued && prior?.phase in listOf(Transfer.Downloading, Transfer.Verifying, Transfer.Queued)) return@withLock
-                active?.takeIf { it.first == job.id }?.second?.cancelAndJoin()
-                val current = ledger.value.find { it.id == job.id } ?: job
-                if (phase == Transfer.Cancelled && current.verifyOnly) {
-                    save(current.copy(phase = Transfer.Ready, verifyOnly = false, issue = "Verification cancelled. Check again before use."))
-                    return@withLock
-                }
-                val clear = reset || phase == Transfer.Cancelled
-                if (clear) files.discard(current)
-                val fresh = prior == null || prior.phase == Transfer.Cancelled
-                val target = if (fresh) versions.destination() else current.rootId
-                if (fresh && phase == Transfer.Queued) {
-                    val blocker = runCatching { files.destination(target).blocker(job.total) }
-                        .getOrElse { "Reconnect or choose a writable download folder." }
-                    if (blocker != null) {
-                        screen.update { it.copy(notice = blocker) }
-                        return@withLock
-                    }
-                }
-                if (fresh && files.sharedStorage && (target.isEmpty() || target.startsWith("content:") && target != job.rootId))
-                    return@withLock
-                if (fresh && phase == Transfer.Queued) prefs.edit { it.remove(ModelBindings.receipt(current.id)) }
-                save(current.copy(phase = phase, issue = null,
-                    rootId = target,
-                    replaces = if (fresh) source else current.replaces, verifyOnly = !clear && (verify || current.verifyOnly),
-                    files = if (!clear) current.files else current.files.map { it.copy(bytes = 0, verified = false, validator = null) }))
-                if (phase == Transfer.Queued) wake()
+            try {
+                enqueue(job, phase, verify, reset, replace)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                screen.update { it.copy(notice = e.message ?: "Cannot update the transfer. Check storage and retry.") }
             }
         }
+
+    private suspend fun enqueue(job: ModelManifest, phase: Transfer, verify: Boolean, reset: Boolean, replace: String?) {
+        restored.await()
+        commands.withLock {
+            val prior = ledger.value.find { it.id == job.id }
+            if (prior?.phase == Transfer.StagedReady) return@withLock
+            val matching = jobs.value.filter { it.phase == Transfer.Ready && it.modelId == job.modelId && !it.copyRemoved }
+            val selected = repository.activeModel.first()?.id
+            val old = matching.find { it.installedAt == selected } ?: matching.lastOrNull()
+            val source = replace ?: old?.installedAt
+                ?: versions.links.value.entries.firstOrNull { it.value == job.modelId }?.key
+            if (reset && prior?.phase == Transfer.Ready) {
+                if (jobs.value.any { it.replaces == prior.installedAt && it.phase !in
+                        setOf(Transfer.Ready, Transfer.Cancelled) }) {
+                    screen.update { it.copy(notice = "A replacement already exists. Resume or cancel it in Downloads.") }
+                    return@withLock
+                }
+                val targetRoot = versions.destination()
+                if (targetRoot.startsWith("content:") && job.rootId != targetRoot) {
+                    permission.value = prior.copy(rootId = targetRoot)
+                    return@withLock
+                }
+                val repair = prior.copy(instance = kotlin.random.Random.nextLong().toString(),
+                    rootId = targetRoot.ifBlank { prior.rootId }, installedAt = null, copyRemoved = false,
+                    replaces = prior.installedAt ?: files.installedPath(prior), verificationInterrupted = false, phase = Transfer.Queued, verifyOnly = false,
+                    corrupt = false, issue = null, files = prior.files.map { it.copy(bytes = 0, verified = false, validator = null) })
+                save(repair)
+                wake()
+                return@withLock
+            }
+            if (prior?.phase == Transfer.Ready && !verify && !reset) return@withLock
+            if (phase == Transfer.Queued && prior?.phase in listOf(Transfer.Downloading, Transfer.Verifying, Transfer.Queued)) return@withLock
+            active?.takeIf { it.first == job.id }?.second?.cancelAndJoin()
+            val current = ledger.value.find { it.id == job.id } ?: job
+            // Completion can win a race with Pause or Cancel while the writer is joining.
+            if (current.phase == Transfer.StagedReady ||
+                current.phase == Transfer.Ready && phase != Transfer.Queued) return@withLock
+            if (phase == Transfer.Cancelled && current.verifyOnly) {
+                save(current.copy(phase = Transfer.Ready, verifyOnly = false, verificationInterrupted = true, issue = "Verification cancelled. Check again before use."))
+                return@withLock
+            }
+            if (current.verifyOnly && reset) {
+                screen.update { it.copy(notice = "Cancel verification before downloading a separate repair.") }
+                return@withLock
+            }
+            val clear = reset || phase == Transfer.Cancelled
+            if (clear) files.discard(current)
+            val fresh = prior == null || prior.phase == Transfer.Cancelled
+            val target = if (fresh) versions.destination() else current.rootId
+            if (fresh && phase == Transfer.Queued) {
+                val blocker = runCatching { files.destination(target).blocker(job.total) }
+                    .getOrElse { "Reconnect or choose a writable download folder." }
+                if (blocker != null) {
+                    screen.update { it.copy(notice = blocker) }
+                    return@withLock
+                }
+            }
+            if (fresh && files.sharedStorage && (target.isEmpty() || target.startsWith("content:") && target != job.rootId))
+                return@withLock
+            if (fresh && phase == Transfer.Queued) prefs.edit { it.remove(ModelBindings.receipt(current.id)) }
+            save(current.copy(phase = phase, verificationInterrupted = false, issue = null, corrupt = !clear && current.corrupt,
+                rootId = target,
+                replaces = if (fresh) source else current.replaces, verifyOnly = !clear && (verify || current.verifyOnly),
+                files = if (!clear) current.files else current.files.map { it.copy(bytes = 0, verified = false, validator = null) }))
+            if (phase == Transfer.Queued) wake()
+        }
+    }
 
     /** Drains one queue even when multiple platform wakeups overlap. */
     suspend fun drain() = withContext(Dispatchers.IO) {
@@ -329,6 +360,7 @@ class ModelLibrary(
                             if (row.verifyOnly && row.copyRemoved) {
                                 publish(staged.copy(replaces = null), path, SwitchChoice(false, false, false))
                             } else if (row.verifyOnly) {
+                                restoredPaths.update { it + (row.id to path) }
                                 save(staged.copy(phase = Transfer.Ready))
                             } else if (row.replaces != null) {
                                 save(staged)
@@ -345,7 +377,7 @@ class ModelLibrary(
                             val latest = jobs.value.first { it.id == row.id }
                             val mismatch = e is IntegrityFailure
                             save(latest.copy(phase = if (row.verifyOnly) Transfer.Ready else Transfer.Failed,
-                                corrupt = mismatch || row.corrupt, issue = e.message ?: "Download interrupted. Retry to resume."))
+                                verifyOnly = false, corrupt = mismatch || row.corrupt, issue = e.message ?: "Download interrupted. Retry to resume."))
                         }
                     }.also { active = row.id to it }
                 }
@@ -354,23 +386,44 @@ class ModelLibrary(
         }
     }
 
-    /** Prevents unverified managed files or changed imports from reaching native code. */
-    suspend fun authorize(model: LocalAiModel) {
+    /** An import must still match its approved digest. A managed file must match its entire manifest. */
+    suspend fun authorize(model: LocalAiModel) = fingerprintLock.withLock {
         restored.await()
-        val digest = try {
-            files.fingerprint(model.path, jobs.value)
-        } catch (e: IntegrityFailure) {
-            jobs.value.find { it.phase == Transfer.Ready && files.installedPath(it) == model.path }?.let {
-                save(it.copy(corrupt = true, issue = e.message))
+        val managed = jobs.value.find { it.installedAt == model.path && it.phase != Transfer.Cancelled }
+        if (managed != null) check(managed.phase == Transfer.Ready && managed.integrity == ModelIntegrity.Verified) {
+            "Re-verify or repair this managed version in Downloads."
+        }
+        mark(model.id, ModelIntegrity.Checking)
+        fingerprints.update { it - model.id }
+        pending.update { it?.takeUnless { review -> review.model.id == model.id } }
+        try {
+            val digest = files.fingerprint(model.path, jobs.value)
+            if (managed != null) {
+                check(digest == null) { "Managed source unavailable. Reconnect storage and verify again." }
+                fingerprints.update { it + (model.id to managed.hash) }
+            } else {
+                checkNotNull(digest) { "Source unavailable. Rescan and retry." }
+                fingerprints.update { it + (model.id to digest) }
+                val prior = prefs.data.first()[stringPreferencesKey("trusted." + model.id)]
+                if (digest != prior) {
+                    pending.value = Review(model, digest, prior != null, prior)
+                    mark(model.id, if (prior == null) ModelIntegrity.AwaitingTrust else ModelIntegrity.Changed)
+                    error("Review the SHA-256 fingerprint in model settings before loading.")
+                }
+            }
+            mark(model.id, ModelIntegrity.Verified)
+        } catch (e: CancellationException) {
+            mark(model.id, ModelIntegrity.Interrupted)
+            throw e
+        } catch (e: Exception) {
+            if (checks.value[model.id] == ModelIntegrity.Checking) {
+                val mismatch = e is IntegrityFailure
+                mark(model.id, if (mismatch) ModelIntegrity.Corrupted else ModelIntegrity.Unavailable)
+                if (managed != null && jobs.value.contains(managed)) {
+                    save(managed.copy(corrupt = mismatch, issue = e.message ?: "Verification unavailable. Try again."))
+                }
             }
             throw e
-        } ?: return
-        fingerprints.update { it + (model.id to digest) }
-        val prior = prefs.data.first()[stringPreferencesKey("trusted." + model.id)]
-        if (digest != prior) {
-            checked.update { it - model.id }
-            pending.value = Review(model, digest, prior != null)
-            error("Review the SHA-256 fingerprint in model settings before loading.")
         }
     }
 
@@ -379,34 +432,52 @@ class ModelLibrary(
         val known = catalog.value.bundles + versions.releases.value.values.flatMap { it.builds }
         for ((id, digest) in fingerprints.value) {
             val exact = known.filter { it.hash == digest }.distinctBy { it.modelId }.singleOrNull() ?: continue
-            if (versions.links.value[id] == null && id !in restoredPaths.value.values) versions.link(id, exact, automatic = true)
+            if (id !in restoredPaths.value.values && versions.sourceDigests.value[id] != digest) {
+                versions.link(id, exact, automatic = true)
+            }
         }
     }
 
-    /** Computes a fingerprint without loading an engine. */
+    /** Recheck all managed sidecars through the resumable queue. */
     fun review(model: LocalAiModel) = request {
-        checked.update { it - model.id }
-        if (model.id in restoredPaths.value.values) {
-            authorize(model)
-            fingerprints.update { it + (model.id to jobs.value.first { row -> row.installedAt == model.path }.hash) }
+        restored.await()
+        val managed = jobs.value.find { it.installedAt == model.path && it.phase == Transfer.Ready }
+        if (managed != null) {
+            change(managed, Transfer.Queued, verify = true).join()
         } else {
             try {
                 authorize(model)
+                screen.update { it.copy(notice = "Fingerprint verified for " + model.name) }
             } finally {
                 matchSources()
             }
         }
-        checked.update { it + model.id }
-        screen.update { it.copy(notice = "Verified " + model.name) }
     }
 
-    /** Only approves the exact digest the user reviewed. */
+    /** Re-read the file immediately before saving trust. A stale review can never approve new bytes. */
     fun trust(item: Review) = request {
-        check(item == pending.value)
-        prefs.edit { it[stringPreferencesKey("trusted." + item.model.id)] = item.digest }
-        checked.update { it + item.model.id }
-        pending.value = null
-        screen.update { it.copy(notice = "Fingerprint saved. Retry the request.") }
+        fingerprintLock.withLock {
+            check(item == pending.value) { "Review the current fingerprint first." }
+            val id = item.model.id
+            mark(id, ModelIntegrity.Checking)
+            try {
+                val digest = files.fingerprint(item.model.path, jobs.value)
+                check(digest == item.digest) { "File changed during review. Check the new fingerprint." }
+                prefs.edit { it[stringPreferencesKey("trusted." + id)] = item.digest }
+                mark(id, ModelIntegrity.Verified)
+                screen.update { it.copy(notice = "Fingerprint saved. Retry the request.") }
+            } catch (e: Exception) {
+                fingerprints.update { it - id }
+                mark(id, when (e) {
+                    is CancellationException -> ModelIntegrity.Interrupted
+                    is IntegrityFailure -> ModelIntegrity.Corrupted
+                    else -> ModelIntegrity.Unavailable
+                })
+                throw e
+            } finally {
+                pending.value = null
+            }
+        }
     }
 
     /** Writes bindings before exposing the model, so current selection never flickers. */
@@ -433,14 +504,16 @@ class ModelLibrary(
     fun confirm(job: ModelManifest, choice: SwitchChoice, runtime: ReplacementRuntime, stop: Boolean) =
         scope.launch(Dispatchers.IO) {
             commands.withLock {
-                if (jobs.value.none { it == job && it.phase == Transfer.StagedReady }) return@withLock
+                if (job.corrupt || jobs.value.none { it == job && it.phase == Transfer.StagedReady }) return@withLock
                 /** Exposes progress to all open views. */
                 fun status(phase: AtomicSwapState, note: String = "") {
                     switching.update { it + (job.id to SwitchStatus(phase, note)) }
                 }
                 status(AtomicSwapState.WaitingForIdle)
                 try {
-                    val old = checkNotNull(repository.availableModels.first().find { it.id == job.replaces }) {
+                    val old = checkNotNull(repository.availableModels.first().find { it.id == job.replaces }
+                        ?: jobs.value.find { it.phase == Transfer.Ready && it.installedAt == job.replaces }
+                            ?.let { LocalAiModel(checkNotNull(job.replaces), it.entry, job.replaces, isAvailable = false) }) {
                         "Reconnect the original model and rescan."
                     }
                     val path = checkNotNull(files.installedPath(job))
@@ -450,7 +523,14 @@ class ModelLibrary(
                     if (stop) runtime.stopCurrent()
                     runtime.replace(old, candidate, {
                         status(AtomicSwapState.Validating)
-                        files.fingerprint(path, listOf(job.copy(phase = Transfer.Ready)))
+                        try {
+                            check(files.fingerprint(path, listOf(job.copy(phase = Transfer.Ready))) == null) {
+                                "Cannot verify the managed replacement."
+                            }
+                        } catch (e: IntegrityFailure) {
+                            save(job.copy(corrupt = true, issue = e.message))
+                            throw e
+                        }
                     }) {
                         status(AtomicSwapState.Committing)
                         withContext(NonCancellable) { publish(job, path, choice) }
@@ -464,6 +544,53 @@ class ModelLibrary(
                 }
             }
         }
+
+    /** Only offer the bindings actually moved by this activation and still pointing to it. */
+    val rollbackRoles = combine(prefs.data, jobs) { values, rows ->
+        rows.filter { it.phase == Transfer.Ready && it.replaces != null }.associate { row ->
+            val moved = values[ModelBindings.moved(row.id)].orEmpty()
+            val keys = listOf(ModelBindings.selected, ModelBindings.fast, ModelBindings.quality)
+            row.id to keys.filter { it.name in moved && values[it] == row.installedAt }.map { it.name }.toSet()
+        }
+    }.stateIn(scope, SharingStarted.WhileSubscribed(), emptyMap())
+
+    /** Run the same native trial as an update, preserving both versions and their independent profiles. */
+    fun rollback(job: ModelManifest, roles: Set<String>, runtime: ReplacementRuntime) = scope.launch(Dispatchers.IO) {
+        commands.withLock {
+            fun status(phase: AtomicSwapState, message: String = "") {
+                switching.update { it + (job.id to SwitchStatus(phase, message)) }
+            }
+            status(AtomicSwapState.WaitingForIdle)
+            var committed = false
+            try {
+                check(job in jobs.value && job.phase == Transfer.Ready && roles.isNotEmpty()) {
+                    "Version changed. Review the rollback again."
+                }
+                val models = repository.availableModels.first()
+                val previous = checkNotNull(models.find { it.id == job.replaces && it.isAvailable }) {
+                    "Reconnect the previous file or restore its runtime copy, then rescan."
+                }
+                // Restore with the retained model's own profile, even if the new one was edited.
+                runtime.replace(previous, previous, {
+                    status(AtomicSwapState.Validating)
+                    authorize(previous)
+                }) {
+                    status(AtomicSwapState.Committing)
+                    withContext(NonCancellable) {
+                        prefs.edit { ModelBindings.rollback(it, job, previous.id, roles) }
+                        committed = true
+                    }
+                }
+                repository.discoverLocalModels()
+                status(AtomicSwapState.Restored, "Previous version restored. Both files retained.")
+            } catch (e: Exception) {
+                if (committed) status(AtomicSwapState.Restored, "Rollback saved. Rescan to refresh the model list.")
+                else status(AtomicSwapState.RolledBack, "Rollback stopped. Assignments unchanged. " +
+                    (e.message ?: "Check the previous model and retry."))
+                if (e is CancellationException) throw e
+            }
+        }
+    }
 
     /** Cancelling a pending choice removes only the unpublished candidate. */
     fun reject(job: ModelManifest) = scope.launch(Dispatchers.IO) {

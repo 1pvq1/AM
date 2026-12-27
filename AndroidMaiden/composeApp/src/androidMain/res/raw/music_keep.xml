@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Common Compose code resolves these localized names dynamically via stringResource. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@string/music_*,@string/sort_ascending,@string/sort_descending,@string/settings_music_background*,@string/settings_mini_player*" />

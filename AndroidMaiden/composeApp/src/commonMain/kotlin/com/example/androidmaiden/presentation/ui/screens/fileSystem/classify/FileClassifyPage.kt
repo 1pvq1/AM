@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.classify
 
+import com.example.androidmaiden.data.repository.ScanPhase
 import com.example.androidmaiden.presentation.ui.components.LocalNavigation
 import androidx.compose.runtime.*
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.components.LocalFileHeaderPosition
@@ -7,6 +8,8 @@ import com.example.androidmaiden.presentation.ui.screens.settings.SettingsViewMo
 import androidx.compose.runtime.saveable.rememberSaveable
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.catch
+import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.domain.model.FileItem
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
@@ -41,7 +44,11 @@ fun FileClassifyPage(onBack: () -> Unit = {}) {
     val selectedCategory by vm.selectedCategory.collectAsState()
     val searchQuery by vm.searchQuery.collectAsState()
 
-    val storageLocationInfo by vm.storageLocationInfo.collectAsState()
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        vm.resumeBrowsing()
+    }
+    val volumeError by vm.volumeError.collectAsState()
+    val phase by vm.repository.scanPhase.collectAsState()
     val storageLocations by vm.storageLocations.collectAsState()
     val selectedStoragePath by vm.selectedStoragePath.collectAsState()
 
@@ -68,12 +75,15 @@ fun FileClassifyPage(onBack: () -> Unit = {}) {
     }
 
     val settledSearch by remember(vm) { snapshotFlow { searchQuery }.debounce(250) }.collectAsState("")
-    val searchPageSize = 100
-    var searchLimit by key(settledSearch, selectedStoragePath) { rememberSaveable { mutableIntStateOf(searchPageSize) } }
+    val searchPageSize = BrowsePageSize
+    var searchOffset by key(settledSearch, selectedStoragePath) { rememberSaveable { mutableIntStateOf(0) } }
+    var searchRetry by remember(settledSearch, selectedStoragePath) { mutableIntStateOf(0) }
+    var searchFailure by remember(settledSearch, selectedStoragePath, searchRetry) { mutableStateOf(false) }
     val searchResults = if (isSearchActive && settledSearch.length >= 2) {
         key(settledSearch, selectedStoragePath) {
-            val rows by remember(vm, searchLimit) {
-                vm.page(selectedStoragePath, null, null, settledSearch, "NAME", searchLimit + 1)
+            val rows by remember(vm, searchOffset, searchRetry) {
+                vm.page(selectedStoragePath, null, null, settledSearch, "NAME", searchPageSize + 1, searchOffset)
+                    .catch { searchFailure = true }
             }.collectAsState(emptyList())
             rows
         }
@@ -90,11 +100,11 @@ fun FileClassifyPage(onBack: () -> Unit = {}) {
                 viewMode = viewMode,
                 selectedCategory = categories.firstOrNull { it.type == (restoredCategory ?: selectedCategory?.type) },
                 searchQuery = searchQuery,
-                searchResults = searchResults.take(searchLimit),
+                searchResults = searchResults.take(searchPageSize),
                 isSearchActive = isSearchActive,
                 storageLocations = storageLocations,
                 selectedStoragePath = selectedStoragePath,
-                storageLocationInfo = storageLocationInfo,
+                storageLocationInfo = storageLocations.firstOrNull(),
                 onBack = onBack,
                 onSync = { vm.startSync() },
                 onToggleView = {
@@ -123,7 +133,6 @@ fun FileClassifyPage(onBack: () -> Unit = {}) {
                     vm.selectStorageLocation(storage.path)
                     save("classify_volume", storage.path)
                 },
-                onDeleteFile = { vm.deleteFile(it.path) },
                 categoryContent = { category ->
                     key(category.type, selectedStoragePath) {
                         if (category.type == "Apps") {
@@ -139,19 +148,28 @@ fun FileClassifyPage(onBack: () -> Unit = {}) {
                                     vm.selectCategory(null)
                                     save("classify_category", "")
                                 },
-                                suggestions = openRules?.let { open -> { subtype ->
-                                    open(SuggestionScope(selectedStoragePath, category.type, subcategory = subtype), false)
+                                suggestions = openRules?.let { open -> { query ->
+                                    open(SuggestionScope(query), false)
                                 } }
                             )
                         }
                     }
                 },
-                onMoreSearchResults = if (searchResults.size > searchLimit) ({ searchLimit += searchPageSize }) else null,
+                onMoreSearchResults = if (searchResults.size > searchPageSize) ({ searchOffset += searchPageSize }) else null,
+                onPreviousSearchResults = if (searchOffset > 0) ({ searchOffset -= searchPageSize }) else null,
                 statusContent = {
-                    FileContentStatus(fileContentState(scan?.state, categories.sumOf { it.count ?: 0 }, isSyncing),
-                        scan?.state, scan?.lastSuccessfulAt, requestAccess = access,
+                    val status = when {
+                        volumeError || phase == ScanPhase.Failed -> "Error"
+                        phase == ScanPhase.Interrupted -> "Interrupted"
+                        phase == ScanPhase.Unavailable -> "Unavailable"
+                        else -> scan?.state
+                    }
+                    FileContentStatus(fileContentState(status, categories.sumOf { it.count ?: 0 }, isSyncing),
+                        status, scan?.lastSuccessfulAt, requestAccess = access,
                         attemptAt = scan?.finishedAt, scope = scan?.path)
-                    if (openRules != null && isSearchActive && settledSearch.length >= 2) {
+                    if (searchFailure) {
+                        TextButton({ searchRetry++ }) { Text(stringResource("catalog_retry")) }
+                    } else if (openRules != null && isSearchActive && settledSearch == searchQuery && settledSearch.length >= 2) {
                         TextButton(onClick = { openRules(SuggestionScope(selectedStoragePath, search = settledSearch), false) }) {
                             Text("Suggestions")
                         }

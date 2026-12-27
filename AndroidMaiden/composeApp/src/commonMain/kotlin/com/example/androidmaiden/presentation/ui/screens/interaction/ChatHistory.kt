@@ -84,7 +84,9 @@ fun ChatHistoryDrawerContent(
     closeButtonModifier: Modifier = Modifier
 ) {
     val workspace = LocalChatWorkspace.current
-    val folders = workspace?.folders?.collectAsState()?.value.orEmpty()
+    val folders = workspace?.folders?.collectAsState()?.value.orEmpty().map {
+        if (it.id.startsWith("project:")) it.copy(name = stringResource(it.name)) else it
+    }
     var filter by rememberSaveable { mutableStateOf("all") }
     var query by rememberSaveable { mutableStateOf("") }
     var selected by remember { mutableStateOf(setOf<String>()) }
@@ -143,7 +145,7 @@ fun ChatHistoryDrawerContent(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AdaptiveActionButton(Icons.Default.CreateNewFolder, "New folder",
                     onClick = { folderEditor = ChatFolder("", "") })
-                if (folder != null) {
+                if (folder != null && !folder.id.startsWith("project:")) {
                     Box {
                         var managing by remember(folder.id) { mutableStateOf(false) }
                         AdaptiveActionButton(Icons.Default.MoreVert, "Manage", tooltip = folder.name,

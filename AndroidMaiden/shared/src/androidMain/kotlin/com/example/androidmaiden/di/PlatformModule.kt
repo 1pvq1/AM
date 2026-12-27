@@ -27,7 +27,8 @@ import org.koin.dsl.module
  * Android-specific dependency injection module.
  */
 val platformModule = module {
-    single { com.example.androidmaiden.data.repository.AttachmentStore(androidContext().filesDir.resolve("chat-media").absolutePath, com.example.androidmaiden.platform.MobileAttachmentProcessor()) }
+    single<MusicFolders> { AndroidMusicFolders(androidContext()) }
+    single { com.example.androidmaiden.data.repository.AttachmentStore(androidContext().filesDir.resolve("chat-media").absolutePath, com.example.androidmaiden.platform.MobileAttachmentProcessor(androidContext())) }
     single<SttEngine> { AndroidSttEngine(androidContext()) }
     single<SpeechEngine> { AndroidSpeechEngine(androidContext()) }
     single { PlatformCapabilities(deviceFileManagement = true) }

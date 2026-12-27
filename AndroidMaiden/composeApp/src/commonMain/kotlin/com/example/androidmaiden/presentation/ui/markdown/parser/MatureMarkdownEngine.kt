@@ -24,6 +24,14 @@ class MatureMarkdownEngine : MarkdownEngine {
                 currentMarkdown.append(line).append("\n")
                 if (trimmed.startsWith(fence) && trimmed.dropWhile { it == fence.first() }.isBlank()) codeFence = null
                 i++
+            } else if (trimmed.trimEnd().lowercase() in setOf("```lyrics", "```lrc", "~~~lyrics", "~~~lrc")) {
+                if (currentMarkdown.isNotBlank()) nodes.add(MarkdownNode.RichText(currentMarkdown.toString().trimEnd()))
+                currentMarkdown.clear()
+                val delimiter = trimmed.take(3)
+                val start = ++i
+                while (i < lines.size && lines[i].trim() != delimiter) i++
+                nodes.add(MarkdownNode.CodeBlock(lines.subList(start, i).joinToString("\n"), trimmed.drop(3).trim(), i < lines.size))
+                if (i < lines.size) i++
             } else if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
                 codeFence = trimmed.takeWhile { it == trimmed.first() }
                 currentMarkdown.append(line).append("\n")

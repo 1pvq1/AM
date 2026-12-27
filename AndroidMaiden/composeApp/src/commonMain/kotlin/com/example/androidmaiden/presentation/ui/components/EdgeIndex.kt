@@ -1,10 +1,11 @@
 package com.example.androidmaiden.presentation.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -13,6 +14,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.presentation.ui.theme.core.AppSpacing
 import com.example.androidmaiden.presentation.ui.theme.core.withTabularFigures
@@ -28,6 +30,7 @@ fun <T> BoxScope.EdgeIndex(
     active: Int,
     scrolling: Boolean,
     description: String,
+    handleWidth: Dp = 48.dp,
     onJump: (T) -> Unit
 ) {
     if (anchors.size < 2) return
@@ -46,6 +49,7 @@ fun <T> BoxScope.EdgeIndex(
         }
     }
     val expanded = visible || focused || drag != null
+    val opacity by animateFloatAsState(if (expanded) 1f else .35f, label = "Index visibility")
     val colors = MaterialTheme.colorScheme
     fun move(index: Int) = jump(anchors[index.coerceIn(anchors.indices)].target)
     BoxWithConstraints(Modifier.align(Alignment.CenterEnd).fillMaxHeight(.84f)) {
@@ -57,12 +61,13 @@ fun <T> BoxScope.EdgeIndex(
                 Modifier.align(Alignment.TopEnd).offset(y = y).padding(end = 52.dp),
                 shape = MaterialTheme.shapes.large, color = colors.primaryContainer
             ) {
-                Text(anchor.fullLabel, Modifier.padding(AppSpacing.medium),
+                Text(anchor.fullLabel, Modifier.padding(AppSpacing.medium), maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleSmall.withTabularFigures())
             }
         }
         Box(
-            Modifier.align(Alignment.TopEnd).offset(y = y).size(48.dp)
+            Modifier.align(Alignment.TopEnd).offset(y = y).size(handleWidth, 48.dp)
                 .semantics {
                     contentDescription = description
                     stateDescription = anchor.fullLabel
@@ -107,9 +112,14 @@ fun <T> BoxScope.EdgeIndex(
                     }
                 }, contentAlignment = Alignment.CenterEnd
         ) {
-            Surface(shape = CircleShape, color = if (expanded) colors.primary else colors.outlineVariant) {
-                if (expanded) Text(anchor.shortLabel, Modifier.padding(AppSpacing.small),
-                    style = MaterialTheme.typography.labelMedium.withTabularFigures())
+            // A long numeric anchor may draw inward without expanding the drag target over row actions.
+            Surface(Modifier.wrapContentWidth(Alignment.End, unbounded = true).alpha(opacity),
+                shape = MaterialTheme.shapes.extraLarge,
+                color = if (expanded) colors.primary else colors.outlineVariant) {
+                if (expanded) Text(anchor.shortLabel, Modifier.padding(
+                    horizontal = if (handleWidth < 48.dp) AppSpacing.tiny else AppSpacing.small,
+                    vertical = AppSpacing.small
+                ), maxLines = 1, style = MaterialTheme.typography.labelMedium.withTabularFigures())
                 else Spacer(Modifier.size(AppSpacing.small, AppSpacing.section))
             }
         }

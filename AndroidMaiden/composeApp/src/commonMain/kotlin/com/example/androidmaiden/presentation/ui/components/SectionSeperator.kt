@@ -91,6 +91,8 @@ fun StickySectionHeader(
                 Text(
                     text = title,
                     modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.labelLarge.withTabularFigures().copy(
                         fontWeight = FontWeight.Black,
                         letterSpacing = 1.2.sp,

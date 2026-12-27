@@ -18,6 +18,7 @@ import com.example.androidmaiden.platform.documentsDirectory
 import org.koin.dsl.module
 
 val platformModule = module {
+    single<com.example.androidmaiden.domain.service.MusicFolders> { com.example.androidmaiden.platform.IosMusicFolders() }
     single { com.example.androidmaiden.data.repository.AttachmentStore(com.example.androidmaiden.platform.documentsDirectory() + "/chat-media", com.example.androidmaiden.platform.MobileAttachmentProcessor()) }
     single<SttEngine> { IosSttEngine() }
     single<SpeechEngine> { IosSpeechEngine() }

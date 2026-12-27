@@ -47,6 +47,7 @@ class FileRepositoryTest {
             scanner.finished.send(Result.failure(IllegalStateException("scan failed")))
             runCurrent()
             assertFalse(repository.isSyncing.value)
+            assertEquals(ScanPhase.Failed, repository.scanPhase.value)
 
             repository.startIncrementalSync()
             runCurrent()
@@ -119,16 +120,12 @@ class FileRepositoryTest {
         var calls = 0
             private set
 
-        override suspend fun syncRoot() {
+        override suspend fun syncRoot(): com.example.androidmaiden.domain.service.FileAccess {
             calls++
             finished.receive().getOrThrow()
+            return com.example.androidmaiden.domain.service.FileAccess.Ready
         }
 
-        override suspend fun stopSync() = Unit
-        override fun getScannedPath() = "/test"
-        override suspend fun deleteFile(path: String) = error("Unexpected delete")
-        override suspend fun renameFile(oldPath: String, newName: String) = error("Unexpected rename")
-        override suspend fun moveFile(sourcePath: String, targetPath: String) = error("Unexpected move")
     }
 
     private val fileProvider = TestFileProvider()

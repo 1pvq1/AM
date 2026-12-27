@@ -38,8 +38,6 @@ import kotlin.time.ExperimentalTime
  * @param onSortOrderChange Callback when the sort order is changed.
  * @param onHiddenFilterModeChange Callback when the hidden files filter mode is changed.
  * @param onNavigateToStackIndex Callback to navigate to a specific index in the path stack.
- * @param onDeleteNode Callback to delete a file system node.
- * @param onRenameNode Callback to rename a file system node.
  */
 @ExperimentalTime
 @Composable
@@ -63,8 +61,6 @@ fun FileAnalysisCoordinator(
     onSortOrderChange: (SortOrder) -> Unit,
     onHiddenFilterModeChange: (HiddenFilterMode) -> Unit = {},
     onNavigateToStackIndex: (Int) -> Unit,
-    onDeleteNode: (FileSysNode) -> Unit,
-    onRenameNode: (FileSysNode, String) -> Unit,
     statusContent: @Composable () -> Unit = {},
     onShowSummary: (() -> Unit)? = null
 ) {
@@ -87,8 +83,6 @@ fun FileAnalysisCoordinator(
         onSortOrderChange = onSortOrderChange,
         onHiddenFilterModeChange = onHiddenFilterModeChange,
         onNavigateToStackIndex = onNavigateToStackIndex,
-        onDeleteNode = onDeleteNode,
-        onRenameNode = onRenameNode,
         statusContent = statusContent,
         onShowSummary = onShowSummary
     )
@@ -170,8 +164,6 @@ fun FileAnalysisCoordinatorCompactPreview() {
                 onSortOrderChange = {},
                 onHiddenFilterModeChange = {},
                 onNavigateToStackIndex = {},
-                onDeleteNode = {},
-                onRenameNode = { _, _ -> }
             )
         }
     }
@@ -214,8 +206,6 @@ fun FileAnalysisCoordinatorMediumPreview() {
                 onSortOrderChange = {},
                 onHiddenFilterModeChange = {},
                 onNavigateToStackIndex = {},
-                onDeleteNode = {},
-                onRenameNode = { _, _ -> }
             )
         }
     }
@@ -258,8 +248,6 @@ fun FileAnalysisCoordinatorExpandedPreview() {
                 onSortOrderChange = {},
                 onHiddenFilterModeChange = {},
                 onNavigateToStackIndex = {},
-                onDeleteNode = {},
-                onRenameNode = { _, _ -> }
             )
         }
     }

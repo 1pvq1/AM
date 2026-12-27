@@ -8,6 +8,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.FileMutationActions
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.LocalStageFile
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,7 +22,6 @@ import com.example.androidmaiden.presentation.ui.features.panel.*
 import com.example.androidmaiden.domain.filesystem.SortMode
 import com.example.androidmaiden.domain.filesystem.SortOrder
 import com.example.androidmaiden.domain.filesystem.sortedChildren
-import com.example.androidmaiden.presentation.ui.screens.fileSystem.analyze.components.*
 import com.example.androidmaiden.presentation.ui.theme.AppTheme
 import com.example.androidmaiden.domain.model.AppThemeType
 import com.example.androidmaiden.domain.model.ThemeMode
@@ -55,8 +55,6 @@ import kotlin.time.ExperimentalTime
  * @param onSortOrderChange Callback when the sort order is changed.
  * @param onHiddenFilterModeChange Callback when the hidden files filter mode is changed.
  * @param onNavigateToStackIndex Callback to navigate to a specific index in the path stack.
- * @param onDeleteNode Callback to delete a file system node.
- * @param onRenameNode Callback to rename a file system node.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalTime::class, ExperimentalFoundationApi::class)
 @Composable
@@ -79,15 +77,11 @@ fun FileAnalysisContent(
     onSortOrderChange: (SortOrder) -> Unit,
     onHiddenFilterModeChange: (HiddenFilterMode) -> Unit = {},
     onNavigateToStackIndex: (Int) -> Unit,
-    onDeleteNode: (FileSysNode) -> Unit,
-    onRenameNode: (FileSysNode, String) -> Unit,
     statusContent: @Composable () -> Unit = {},
     onShowSummary: (() -> Unit)? = null
 ) {
     // --- Interaction State ---
     var selectedNode by remember { mutableStateOf<FileSysNode?>(null) }
-    var showDeleteDialog by remember { mutableStateOf(false) }
-    var showRenameDialog by remember { mutableStateOf(false) }
     var showStatsPopUp by remember { mutableStateOf(false) }
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -208,7 +202,10 @@ fun FileAnalysisContent(
         ModalBottomSheet(onDismissRequest = { selectedNode = null }) {
             val path = node.path
             if (!useMock && node.isFile && path != null && stage != null) {
-                TextButton(onClick = { stage(path); selectedNode = null }) { Text("Stage file") }
+                TextButton(onClick = { stage(path); selectedNode = null }) { Text(stringResource("fm_stage_file")) }
+            }
+            if (!useMock && node.isFile && path != null) {
+                FileMutationActions(path, node.size, node.lastModified) { selectedNode = null }
             }
             FileActionSheetContent(
                 node = node,
@@ -216,37 +213,11 @@ fun FileAnalysisContent(
                     if (node.isFolder) onNavigateTo(node)
                     selectedNode = null
                 },
-                onRenameClick = { showRenameDialog = true },
-                onDeleteClick = { showDeleteDialog = true }
             )
         }
     }
 
-    // 3. Delete Confirmation Dialog
-    if (!LocalPrivacy.current.active && showDeleteDialog && selectedNode != null) {
-        DeleteConfirmDialog(
-            node = selectedNode!!,
-            onConfirm = {
-                onDeleteNode(selectedNode!!)
-                showDeleteDialog = false
-                selectedNode = null
-            },
-            onDismiss = { showDeleteDialog = false }
-        )
-    }
 
-    // 4. Rename Action Dialog
-    if (!LocalPrivacy.current.active && showRenameDialog && selectedNode != null) {
-        RenameDialog(
-            node = selectedNode!!,
-            onConfirm = { newName ->
-                onRenameNode(selectedNode!!, newName)
-                showRenameDialog = false
-                selectedNode = null
-            },
-            onDismiss = { showRenameDialog = false }
-        )
-    }
 }
 
 /**
@@ -282,8 +253,6 @@ fun FileAnalysisContentLightPreview() {
                 onSortOrderChange = {},
                 onHiddenFilterModeChange = {},
                 onNavigateToStackIndex = {},
-                onDeleteNode = {},
-                onRenameNode = { _, _ -> }
             )
         }
     }

@@ -29,6 +29,7 @@ data class ModelManifest(
     val verifyOnly: Boolean = false,
     val rootId: String = "", val instance: String = "", val replaces: String? = null,
     val corrupt: Boolean = false, val copyRemoved: Boolean = false, val installedAt: String? = null,
+    val verificationInterrupted: Boolean = false,
     @Transient val bytesPerSecond: Long = 0,
     @Transient val elapsedSeconds: Long = 0
 ) {

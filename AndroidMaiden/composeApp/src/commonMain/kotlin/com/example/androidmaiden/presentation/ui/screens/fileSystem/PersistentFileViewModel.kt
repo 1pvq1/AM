@@ -15,7 +15,7 @@ import com.example.androidmaiden.presentation.ui.features.fileSys.ViewMode
 import com.example.androidmaiden.presentation.viewmodel.BaseViewModel
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
-import kotlin.time.Duration.Companion.days
+import com.example.androidmaiden.data.local.RECENT_WINDOW_MS
 
 /**
  * Data class for basic storage usage statistics.
@@ -48,29 +48,27 @@ class PersistentFileViewModel(
      */
     val isSyncing: StateFlow<Boolean> = repository.isSyncing
 
-    /**
-     * Flow of detected storage location metrics (Internal Storage vs External SD Card).
-     */
-    val storageLocationInfo: StateFlow<StorageLocationInfo> = flow {
-        emit(repository.getStorageLocationInfo())
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = repository.getStorageLocationInfo()
-    )
+    private val refresh = MutableStateFlow(0)
+    private val _volumeError = MutableStateFlow(false)
+    val volumeError = _volumeError.asStateFlow()
+    val storageLocations = refresh.map {
+        try {
+            val locations = withContext(Dispatchers.Default) { repository.getStorageLocations() }
+            _volumeError.value = false
+            locations
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            _volumeError.value = true
+            null
+        }
+    }.filterNotNull().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    /**
-     * Flow of all detected storage locations (Internal Storage, External SD Card, USB, etc.).
-     */
-    val storageLocations: StateFlow<List<StorageLocationInfo>> = flow {
-        emit(repository.getStorageLocations())
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = repository.getStorageLocations()
-    )
+    private val _selectedStoragePath = MutableStateFlow<String?>(repository.getScannedPath())
 
-    private val _selectedStoragePath = MutableStateFlow<String?>(null)
+    fun resumeBrowsing() {
+        refresh.update { it + 1 }
+    }
 
     /**
      * Actively selected storage location path. Defaults to primary internal storage path when null.
@@ -96,16 +94,24 @@ class PersistentFileViewModel(
         }
     }
 
-    internal val recentSince = timeProvider.nowMillis() - 7.days.inWholeMilliseconds
+    @OptIn(ExperimentalCoroutinesApi::class)
+    internal val recentSince = refresh.flatMapLatest {
+        flow {
+            while (true) {
+                emit(timeProvider.nowMillis() - RECENT_WINDOW_MS)
+                delay(60_000)
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), timeProvider.nowMillis() - RECENT_WINDOW_MS)
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val categories: StateFlow<List<FileCategory>> = selectedStoragePath
-        .flatMapLatest { repository.categoryTotals(it, recentSince) }
+    val categories: StateFlow<List<FileCategory>> = combine(selectedStoragePath, recentSince) { path, since -> path to since }
+        .flatMapLatest { (path, since) -> repository.categoryTotals(path, since) }
         .map(::processTotals)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), initialCategories)
 
-    fun page(volume: String?, category: String?, subcategory: String?, search: String, sort: String, limit: Int) =
-        repository.classifyPage(volume, category, subcategory, recentSince, search, sort, limit)
+    fun page(volume: String?, category: String?, subcategory: String?, search: String, sort: String, limit: Int, offset: Int) =
+        repository.classifyPage(volume, category, subcategory, recentSince.value, search, sort, limit, offset)
 
     private val _searchQuery = MutableStateFlow("")
 
@@ -148,7 +154,7 @@ class PersistentFileViewModel(
      * @param path Root path of the storage volume.
      */
     fun selectStorageLocation(path: String?) {
-        _selectedStoragePath.value = path
+        _selectedStoragePath.value = path ?: repository.getScannedPath()
     }
 
     /**
@@ -169,25 +175,8 @@ class PersistentFileViewModel(
      * Triggers an incremental sync via the repository.
      */
     fun startSync() {
+        resumeBrowsing()
         repository.startIncrementalSync()
-    }
-
-    /**
-     * Deletes a file by its path.
-     */
-    fun deleteFile(path: String) {
-        viewModelScope.launch {
-            repository.deleteFile(path)
-        }
-    }
-
-    /**
-     * Renames a file.
-     */
-    fun renameFile(oldPath: String, newName: String) {
-        viewModelScope.launch {
-            repository.renameFile(oldPath, newName)
-        }
     }
 
     private fun processTotals(totals: List<FileCategoryTotals>): List<FileCategory> {

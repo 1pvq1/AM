@@ -25,6 +25,15 @@ internal fun CharacterInteractionScreen(
     onFullScreenChange: (Boolean) -> Unit = {},
     appContentPadding: PaddingValues = PaddingValues(0.dp)
 ) {
+    val music = com.example.androidmaiden.presentation.ui.screens.music.LocalMusic.current
+    DisposableEffect(music, viewModel) {
+        music?.beforeChatPlayback = viewModel::endVoice
+        viewModel.pauseMusic = music?.let { it::pause }
+        onDispose {
+            music?.beforeChatPlayback = null
+            viewModel.pauseMusic = null
+        }
+    }
     val local = viewModel.selectedProvider?.id == "on_device"
     if (local) {
         LifecycleStartEffect(viewModel) {

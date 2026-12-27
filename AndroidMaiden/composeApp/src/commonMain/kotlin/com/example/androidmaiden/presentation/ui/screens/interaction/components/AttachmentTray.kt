@@ -38,8 +38,12 @@ internal fun DropNotice() {
 
 @Composable
 internal fun AudioActions(selected: String?, enabled: Boolean, select: (AudioIntent) -> Unit) {
-    AdaptiveActionButton(Icons.Default.Subtitles, stringResource("media_transcribe"),
+    AdaptiveActionButton(Icons.Default.Subtitles, stringResource("media_transcribe") + " · " + stringResource("lyrics_auto"),
         onClick = { select(AudioIntent.TRANSCRIBE) }, enabled = enabled, prominent = selected == AudioIntent.TRANSCRIBE.name)
+    AdaptiveActionButton(Icons.Default.MusicNote, stringResource("lyrics_song"),
+        onClick = { select(AudioIntent.LYRICS) }, enabled = enabled, prominent = selected == AudioIntent.LYRICS.name)
+    AdaptiveActionButton(Icons.Default.RecordVoiceOver, stringResource("lyrics_speech"),
+        onClick = { select(AudioIntent.SPEECH) }, enabled = enabled, prominent = selected == AudioIntent.SPEECH.name)
     AdaptiveActionButton(Icons.Default.Translate, stringResource("media_translate"),
         onClick = { select(AudioIntent.TRANSLATE) }, enabled = enabled, prominent = selected == AudioIntent.TRANSLATE.name)
     AdaptiveActionButton(Icons.Default.Forum, stringResource("media_ask"),

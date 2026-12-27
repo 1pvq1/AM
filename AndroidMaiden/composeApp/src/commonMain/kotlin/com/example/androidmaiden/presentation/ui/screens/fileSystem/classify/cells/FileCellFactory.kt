@@ -29,17 +29,19 @@ internal fun sections(groups: List<FileBucket>): List<Section> {
     }
 }
 
+internal fun sizeBucketLabel(key: String) = when (key) {
+    "3" -> "≥ 1 GiB"
+    "2" -> "500 MiB – <1 GiB"
+    "1" -> "100 – <500 MiB"
+    else -> "< 100 MiB"
+}
+
 private fun Section.anchor(order: FileOrder, protected: Boolean): IndexAnchor<Int> {
     val key = bucket.label
     val label = when (order) {
         FileOrder.NAME -> if (protected) "Files" else key
         FileOrder.DATE -> key
-        FileOrder.SIZE -> when (key) {
-            "3" -> "≥ 1 GiB"
-            "2" -> "500 MiB – <1 GiB"
-            "1" -> "100 – <500 MiB"
-            else -> "< 100 MiB"
-        }
+        FileOrder.SIZE -> sizeBucketLabel(key)
     }
     val short = when (order) {
         FileOrder.SIZE -> listOf("<100", "100", "500", "1G")[key.toInt()]

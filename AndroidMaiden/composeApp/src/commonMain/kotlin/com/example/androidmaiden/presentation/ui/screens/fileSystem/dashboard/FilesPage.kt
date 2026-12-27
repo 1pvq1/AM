@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.dashboard
 
+import com.example.androidmaiden.data.repository.ScanPhase
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
@@ -33,7 +34,16 @@ fun FilesPage(onNavigate: (Screen) -> Unit) {
 
     val volumes by vm.repository.scanVolumes.collectAsState(initial = emptyList())
     val syncing by vm.isSyncing.collectAsState()
-    val primary = volumes.firstOrNull { it.path == vm.repository.getScannedPath() }
+    val phase by vm.repository.scanPhase.collectAsState()
+    val status = when {
+        phase == ScanPhase.Failed -> "Error"
+        phase == ScanPhase.Interrupted -> "Interrupted"
+        phase == ScanPhase.Unavailable -> "Unavailable"
+        volumes.isEmpty() -> null
+        volumes.size == 1 -> volumes.single().state
+        volumes.any { it.state != "Ready" } -> "Partial"
+        else -> "Ready"
+    }
     val requestAccess = LocalRequestFileAccess.current
     FilesAdaptiveCoordinator(
         windowSizeClass = windowSizeClass,
@@ -42,9 +52,9 @@ fun FilesPage(onNavigate: (Screen) -> Unit) {
         onNavigate = onNavigate,
         statusContent = {
             FileContentStatus(
-                fileContentState(primary?.state, storageStats.fileCount, syncing),
-                primary?.state, primary?.lastSuccessfulAt, vm::startSync, requestAccess,
-                attemptAt = primary?.finishedAt, scope = primary?.path ?: vm.repository.getScannedPath()
+                fileContentState(status, storageStats.fileCount, syncing),
+                status, volumes.map { it.lastSuccessfulAt ?: 0L }.minOrNull()?.takeIf { it > 0 }, vm::startSync, requestAccess,
+                attemptAt = volumes.mapNotNull { it.finishedAt }.maxOrNull(), scope = null
             )
         }
     )

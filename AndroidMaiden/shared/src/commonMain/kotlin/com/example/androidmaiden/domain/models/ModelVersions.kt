@@ -10,7 +10,7 @@ import kotlinx.serialization.*
 import kotlinx.serialization.json.*
 import kotlin.time.*
 
-enum class AtomicSwapState { PendingUserConfirmation, WaitingForIdle, Validating, Committing, Active, RolledBack }
+enum class AtomicSwapState { PendingUserConfirmation, WaitingForIdle, Validating, Committing, Active, RolledBack, Restored }
 data class SwitchChoice(val active: Boolean, val fast: Boolean, val quality: Boolean, val remove: Boolean = false)
 data class SwitchStatus(val phase: AtomicSwapState, val message: String = "")
 @Serializable
@@ -27,6 +27,25 @@ internal object ModelBindings {
     /** A receipt lets Room finish publication after a crash following the DataStore commit. */
     fun receipt(id: String) = booleanPreferencesKey("published.$id")
 
+    fun moved(id: String) = stringSetPreferencesKey("model.moved.$id")
+
+    /** Never undo a role assigned independently after activation, or replace the old profile. */
+    fun rollback(p: MutablePreferences, job: ModelManifest, previous: String, expected: Set<String>) {
+        val moved = p[moved(job.id)].orEmpty()
+        val roles = listOf(selected, fast, quality).filter { it.name in moved && p[it] == job.installedAt }
+        check(roles.isNotEmpty() && roles.map { it.name }.toSet() == expected) {
+            "Assignments changed. Review rollback again."
+        }
+        for (key in roles) {
+            if (key != selected) {
+                val other = if (key == fast) quality else fast
+                check(p[other] != previous) { "The previous model now has another role. Review assignments first." }
+            }
+            p[key] = previous
+        }
+        p.remove(ModelBindings.moved(job.id))
+    }
+
     /** Keeps all unrelated assignments and the manual override intact. */
     fun commit(p: MutablePreferences, job: ModelManifest, path: String, active: String?, choice: SwitchChoice) {
         val old = job.replaces
@@ -39,6 +58,9 @@ internal object ModelBindings {
                     check(existing == old) { "Selection changed. Review the replacement again." }
                     p[key] = path
                 } else check(!choice.remove || existing != old) { "A selection still needs the previous version." }
+            }
+            if (!choice.remove) {
+                p[moved(job.id)] = roles.filter { it.second }.map { it.first.name }.toSet()
             }
             p[config]?.let { encoded ->
                 val settings = Json.decodeFromString<LocalModelConfiguration>(encoded)
@@ -62,6 +84,9 @@ class ModelVersions internal constructor(
     private val guard = Mutex()
     private val json = Json { ignoreUnknownKeys = true }
     private val linksKey = stringPreferencesKey("model.sources")
+    private val baselinesKey = stringPreferencesKey("model.sourceDigests")
+    val sourceDigests = prefs.data.map { decode(it[baselinesKey]) }
+        .stateIn(scope, SharingStarted.Eagerly, emptyMap())
     private val destinationKey = stringPreferencesKey("model.destination")
     val root = prefs.data.map { it[destinationKey] ?: files.suggestedRoot }
         .stateIn(scope, SharingStarted.Eagerly, files.suggestedRoot)
@@ -92,7 +117,10 @@ class ModelVersions internal constructor(
         artifact.validate()
         prefs.edit {
             val existing = decode(it[linksKey])
-            if (!automatic || id !in existing) it[linksKey] = json.encodeToString(existing + (id to artifact.modelId))
+            if (!automatic || id !in existing || existing[id] == artifact.modelId) {
+                it[linksKey] = json.encodeToString(existing + (id to artifact.modelId))
+                it[baselinesKey] = json.encodeToString(decode(it[baselinesKey]) + (id to artifact.hash))
+            }
         }
     }
 

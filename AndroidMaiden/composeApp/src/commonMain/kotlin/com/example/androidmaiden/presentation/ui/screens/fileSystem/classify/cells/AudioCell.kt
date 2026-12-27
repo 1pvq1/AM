@@ -95,15 +95,8 @@ fun AudioCell(
             }
         }
     } else {
-        ListItem(
-            headlineContent = {
-                Text(
-                    text = LocalPrivacy.current.name(file.path, file.name, file.isDirectory),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    fontWeight = FontWeight.Medium
-                )
-            },
+        AudioListRow(
+            name = LocalPrivacy.current.name(file.path, file.name, file.isDirectory),
             supportingContent = {
                 val author = file.artist ?: subcategory.displayName
                 val album = file.album ?: ""
@@ -136,4 +129,26 @@ fun AudioCell(
             modifier = modifier
         )
     }
+}
+
+@Composable
+internal fun AudioListRow(
+    name: String,
+    modifier: Modifier,
+    leadingContent: (@Composable () -> Unit)?,
+    supportingContent: @Composable () -> Unit,
+    trailingContent: @Composable () -> Unit,
+    selected: Boolean = false
+) {
+    ListItem(
+        modifier = modifier,
+        headlineContent = {
+            Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+        },
+        supportingContent = supportingContent,
+        leadingContent = leadingContent,
+        trailingContent = trailingContent,
+        colors = ListItemDefaults.colors(containerColor = if (selected) MaterialTheme.colorScheme.secondaryContainer
+            else MaterialTheme.colorScheme.surface)
+    )
 }

@@ -1,44 +1,102 @@
-# Repository Guidelines
+# Repository guidelines
 
-> Kotlin Multiplatform
+**MUST** means required. **MUST NOT** means prohibited. **SHOULD** means the default unless there is a stated reason to depart. **MAY** means optional. **WHEN** specifies when a rule applies. Follow direct instructions within their stated scope.
 
-## Project Structure
+## 1. Project architecture
 
-The Gradle project lives in `AndroidMaiden/`. `composeApp` owns Compose UI, ViewModels, navigation, and app entry points. `shared` owns domain logic, persistence, networking, and platform services, with no Compose UI dependency. `server` contains the Ktor app, and `iosApp` contains the Xcode host.
+Paths start at the repository root unless a section names a different base. The Kotlin Multiplatform project lives in `AndroidMaiden/`. [Documentation index](Docs/README.md)
 
-In KMP modules, put common Kotlin code in `src/commonMain/kotlin` and platform adapters in `androidMain`, `jvmMain`, or `iosMain`. Put shared Compose assets in `composeApp/src/commonMain/composeResources` and Android resources in `composeApp/src/androidMain/res`. Store editable and review-only artwork in the Git-ignored `Private/Artwork/` directory. [Documentation index](Docs/README.md)
+| Module | Responsibility |
+| --- | --- |
+| `composeApp` | Compose UI, ViewModels, navigation and app entry points |
+| `shared` | Domain logic, persistence, networking and platform services. This module MUST NOT depend on Compose UI. |
+| `server` | Ktor application |
+| `iosApp` | Xcode host |
 
-## Build, Test, and Run
+Within each KMP module, put common Kotlin in `src/commonMain/kotlin/` and platform adapters in `src/androidMain/kotlin/`, `src/jvmMain/kotlin/` or `src/iosMain/kotlin/`. Under `AndroidMaiden/composeApp/src/`, put shared Compose assets in `commonMain/composeResources/` and Android resources in `androidMain/res/`.
 
-Use JDK 21 and run Gradle from `AndroidMaiden/`. Set up the Android SDK for Android builds. [KMP build and run guide](AndroidMaiden/README.md)
+## 2. Development lifecycle
 
-## Coding Style
+The project is in rapid development before store release. Distribution is limited to internal builds and GitHub Releases. Prioritize fast iteration, modularity and clear state contracts. Avoid premature store compliance work, complex release pipelines and multi-channel abstractions. Engineering, data, migration and UI safeguards apply at every stage.
 
-Follow the official Kotlin style with four-space indentation. Use PascalCase for types and single-type filenames, camelCase for functions and variables, and names such as `TodoViewModel` and `TodoUiState`. Keep screen state with its feature. Expose immutable UI state through read-only `StateFlow` and inject shared interfaces through constructors. [Coding guidelines](Docs/architecture/Coding_Guidelines.md)
+| WHEN | Required checks |
+| --- | --- |
+| Developing or testing locally | Run the affected checks in section 7. Local builds alone do not trigger distribution checks. |
+| Preparing a GitHub release | Verify version consistency, artifact hashes, target ABI compatibility and signing before distribution. |
+| Implementing or running self-update | Verify the downloaded version, hash, ABI and signing compatibility before replacement. Protect existing data with backup, interruption recovery and rollback. |
+| Entering formal store distribution | Review store policy, distribution channels, signing boundaries, downgrade protection and migration safeguards. |
 
-## UI/UX Design Guidance
+Apply every row that matches the activity. Publishing a GitHub release does not by itself start the store phase.
 
-For UI design, implementation, refinement, or visual review, read `Private/UI-UX/ui-ux-global-charter.md` first. Skip these guides for non-UI work.
+## 3. Engineering standards
 
-In the same directory, read each affected module’s `<module>-ui-ux-charter.md` (e.g. `home`, `chat`, `settings`), then relevant `<module>-*.md` specifications. Include all affected modules for shared components and connected workflows. If any private guide is missing, use the available guidance, repository rules, shared theme, and established UI patterns.
+- Extend existing modules, state models and contracts incrementally. Do not rewrite working subsystems unnecessarily or add unrequested dependencies.
+- Follow [Kotlin coding guidelines](Docs/architecture/Coding_Guidelines.md) and official Kotlin style. Use four spaces, PascalCase for types and single-type filenames, and camelCase for functions and variables.
+- Keep screen state with its feature, for example `TodoViewModel` and `TodoUiState`. Model mutually exclusive states explicitly. Expose immutable UI state through read-only `StateFlow` and inject shared interfaces through constructors.
 
-## Testing and UI Verification
+## 4. Data and operational safety
 
-Use `kotlin.test` in `commonTest` for portable behavior and `jvmTest` for JVM checks, including Room migrations. Use Ktor’s `testApplication` for server routes in `server/src/test`. Mirror the source package and use `<Subject>Test` classes with descriptive test names. Run affected suites and compile affected platform targets when the host toolchain supports them.
+- Every asynchronous operation MUST expose failure and interruption states with a safe retry, recovery or rollback path. This includes network probes, downloads, hash verification, model loading and switching, and file operations.
+- Distinguish an available update, a pending or unavailable fingerprint check, and a confirmed mismatch or corruption. Missing verification alone does not establish corruption.
+- Agents **MUST NOT** silently overwrite or delete usable models or user data. Validate a replacement before switching, preserve a recovery path and obtain any required explicit confirmation before destructive changes. If validation fails or work stops midway, keep the last usable version recoverable.
 
-Verify UI on the current host OS by default. **Never boot, deploy to, or run UI or instrumented tests on Android emulators (AVDs), iOS Simulators, or other heavy virtualized mobile environments unless the user explicitly requests it.** Android assembly and iOS compilation are allowed as build-only checks.
+## 5. UI and UX standards
 
-- **Headless JVM first.** After any UI code change, run the configured Gradle screenshot task to render affected `@Preview` composables, run UI assertions, and produce PNGs. Use Robolectric + Roborazzi, Compose Preview Screenshot Testing, or the configured JVM equivalent.
-- **Host Compose Desktop.** Use `./gradlew :composeApp:run` or Compose Hot Reload for interactive or full-screen review. Until a screenshot task is configured, run `./gradlew :composeApp:jvmTest` and capture PNGs of the affected states in the Desktop app.
-- **Optional browser E2E.** Use `wasmJs` with headless Playwright/Chromium when configured. Web targets are currently disabled.
+**WHEN** designing, implementing, refining or visually reviewing UI, read the following in order under `Private/UI-UX/`. Skip UI guides for unrelated work.
 
-Open the PNGs and check alignment, text truncation, spacing, and visual consistency before finishing. Report any affected state that the host cannot render as blocked.
+1. Read `ui-ux-global-charter.md` first for the shared baseline.
+2. Read each affected `<module>-ui-ux-charter.md`, including all modules touched by shared controls or connected workflows. Examples include `home`, `chat`, `settings` and `file`.
+3. Read relevant `<module>-*.md` specifications. Apply the most specific layout guidance while retaining global safeguards.
 
-## Commits and Pull Requests
+If a private guide is missing, proceed with the available guides, repository rules, shared theme and established UI patterns.
 
-Use short, descriptive commit subjects such as “Standardize the coordinator files,” consistent with recent history. In pull requests, summarize the behavior change, list the platforms and checks verified, link relevant issues, and include screenshots for visible UI changes.
+Use centralized design tokens and tabular numerals (`tnum`) for live metrics, sizes, speeds and counts. Keep critical text readable on narrow screens without clipping labels mid-word. Balance spacing and avoid unnecessary nested surfaces or large empty gaps.
 
+Keep editable and review-only artwork in Git-ignored `Private/Artwork/`. For Companion art authoring, rigging, export or visual QA, use `$am-character-artwork` when installed. See the [character artwork guide](Docs/features/character/CharacterArtwork.md).
 
-## Artwork Guidance
+## 6. Documentation and charter governance
 
-For Companion art authoring, rigging, export, or visual QA, use `$am-character-artwork` when installed. [Character artwork guide](Docs/features/character/CharacterArtwork.md)
+- When consulting, drafting or updating UI charters or specifications, follow `Private/UI-UX/README.md` and `Private/UI-UX/CHARTER_AUTHORING_RULES.md`. The missing-guide fallback in section 5 applies.
+- Keep rules, state contracts and acceptance checks in charters and specifications. Put human tutorials, detailed rationale and how-to guides in `Docs/guides/`. Use the repository's capitalized `Docs/` path.
+- Stage experimental rules in `Private/UI-UX/patch-drafts/`. Verify them on the affected screens, remove duplication with higher layers and merge only new rules into the appropriate global charter, module charter or feature specification. Retire the merged draft by deleting it or archiving it outside active guidance.
+
+## 7. Build and verification
+
+Run Gradle from `AndroidMaiden/` with JDK 21. The Android app targets Java 11 bytecode. Android builds require the Android SDK. See the [KMP build and run guide](AndroidMaiden/README.md).
+
+Run affected suites and compile affected targets where the host toolchain supports them. For documentation-only changes, check the changed instructions, paths, links and diff. Choose checks by scope.
+
+| Change | Checks |
+| --- | --- |
+| Portable Kotlin and JVM behavior | Use `kotlin.test` in `commonTest` and JVM checks in `jvmTest`, including Room migrations. Run `./gradlew :shared:jvmTest` or `./gradlew :composeApp:jvmTest`, or both when affected. |
+| Ktor routes | Use `testApplication` in `server/src/test/` and run `./gradlew :server:test`. |
+| Android | Build and lint with `./gradlew :composeApp:assembleDebug :composeApp:lintDebug`. |
+| iOS | Compile with `./gradlew :composeApp:compileKotlinIosArm64` on a supported host. |
+
+Mirror source packages in tests. Use `<Subject>Test` classes and descriptive test names.
+
+### UI changes
+
+Verify on the current host OS by default. Agents **MUST NOT** boot, deploy to or run UI or instrumented tests on Android emulators (AVDs), iOS Simulators or other heavy virtualized mobile environments unless the user explicitly requests it. Android assembly and iOS compilation are allowed as build-only checks.
+
+1. **Headless JVM first.** After UI code changes, render the affected states, run UI assertions and produce PNGs. Current Compose rendering tests run under `./gradlew :composeApp:jvmTest`. If a dedicated Gradle screenshot task is configured, run it for affected `@Preview` composables using the configured renderer, such as Robolectric with Roborazzi or Compose Preview Screenshot Testing.
+2. **Desktop fallback.** For uncovered states, capture PNGs in Compose Desktop using `./gradlew :composeApp:run` or Compose Hot Reload. Use Desktop for interactive or full-screen review.
+3. **Inspect the PNGs.** Open them and check alignment, spacing, text wrapping, clipping and visual consistency. Record any state the host cannot render as blocked, with the reason.
+4. **Optional browser checks.** Web targets are currently disabled. When `wasmJs` is configured, you **MAY** run end-to-end checks with Playwright and headless Chromium.
+
+## 8. Android device testing
+
+**WHEN** using ADB, you **SHOULD** use the actual application as the acceptance target. A physical device check supplements host verification.
+
+1. **Identify the target.** Confirm the device serial, Android user or profile, installed package and intended activity. The current default is `com.example.androidmaiden/.MainActivity`. Verify the actual build and resolved activity before launch. Check the foreground package and activity before interaction and capture. Stop and recheck if the target changes unexpectedly.
+2. **Protect the installation.** Verify signing compatibility before replacing an installed build. If the signatures differ, stop and report the mismatch. Do not uninstall the app or clear its data as a workaround.
+3. **Set repeatable conditions.** Record the starting language, settings, permissions and fixtures. Establish the required state deliberately and restore authorized temporary changes. Do not wipe preferences or reset language without an explicit request.
+4. **Capture evidence.** Crop ordinary screenshots to app content, excluding system status and navigation or gesture bars. Only assess system chrome when edge-to-edge or system-bar behavior is explicitly in scope. Retain the relevant bars in that evidence.
+
+A justified isolated QA package **MAY** supplement a specific check. Identify its package, purpose, fixtures and limitations separately. Its results cannot establish acceptance for the installed application. Never interact with an unintended duplicate or temporary variant.
+
+## 9. Delivery requirements
+
+- Report exact commands and checks, results, blocked or skipped checks and relevant environment or toolchain limits. Map the acceptance checklist to the files changed. Distinguish build success, host rendering and device evidence.
+- Use short, descriptive commit subjects consistent with recent history, such as “Standardize the coordinator files.”
+- In pull requests, summarize behavior changes, list verified platforms and checks, link relevant issues and include screenshots for visible UI changes.

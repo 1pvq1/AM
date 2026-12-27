@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.example.androidmaiden.data.repository.SuggestionScope
+import com.example.androidmaiden.data.local.StorageScope
 import com.example.androidmaiden.presentation.ui.theme.core.AppSpacing
 import com.example.androidmaiden.domain.service.FileAccess
 import com.example.androidmaiden.domain.service.DirectoryIssue
@@ -39,24 +40,6 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
-private data class TagQuery(
-    val includes: Set<Long> = emptySet(),
-    val excludes: Set<Long> = emptySet(),
-    val untagged: Boolean = false
-) {
-    val active get() = untagged || includes.isNotEmpty() || excludes.isNotEmpty()
-
-    fun encode() = "${includes.joinToString(",")}|${excludes.joinToString(",")}|$untagged"
-
-    companion object {
-        fun decode(value: String?): TagQuery {
-            val parts = value.orEmpty().split('|')
-            fun ids(index: Int) = parts.getOrNull(index).orEmpty().split(',').mapNotNull(String::toLongOrNull).toSet()
-            return TagQuery(ids(0), ids(1), parts.getOrNull(2) == "true")
-        }
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, kotlinx.coroutines.FlowPreview::class)
 @Composable
 fun FileOrganizePage(onBack: () -> Unit) {
@@ -67,7 +50,8 @@ fun FileOrganizePage(onBack: () -> Unit) {
     val repository: FileRepository = koinInject()
     val scope = rememberCoroutineScope()
     val settings by workspace.settings.collectAsState(initial = null)
-    val tags by remember(repository) { repository.getAllTags() }.collectAsState(initial = emptyList())
+    val vm = org.koin.compose.viewmodel.koinViewModel<FileOrganizeViewModel>()
+    val tags by vm.allTags.collectAsState()
     val staged by workspace.tray.collectAsState(initial = emptyList())
     val stagedPaths = remember(staged) { staged.mapTo(hashSetOf()) { it.path } }
     val folder = settings?.get("organize_folder") ?: repository.getScannedPath()
@@ -97,16 +81,17 @@ fun FileOrganizePage(onBack: () -> Unit) {
     val everywhere = allStorage && global
     LaunchedEffect(searching, filter.active) { if (!searching && !filter.active) allStorage = false }
     val scopeRoot = if (global && !everywhere) root else null
-    val pageSize = 100
-    val queryKey = listOf(folder, global, query, filter, scopeRoot)
-    var limit by rememberSaveable(queryKey) { mutableIntStateOf(pageSize) }
-    val indexed by key(queryKey, limit) {
-        remember {
-            repository.organizePage(folder.takeUnless { global }, query, filter.includes, filter.excludes,
-                filter.untagged, limit + 1, scopeRoot)
-        }.collectAsState(initial = emptyList())
-    }
-    val listState = key(queryKey) { rememberLazyListState() }
+    val queryKey = OrganizeQuery(when {
+        !global -> StorageScope.Folder(folder)
+        everywhere -> StorageScope.All
+        else -> StorageScope.Volume(root)
+    }, query, filter)
+    var offset by rememberSaveable(queryKey) { mutableIntStateOf(0) }
+    val current by vm.state.collectAsState()
+    val page = current.takeIf { it.query == queryKey } ?: OrganizePage()
+    val indexed = page.rows
+    LaunchedEffect(queryKey, offset) { vm.browse(queryKey, offset) }
+    val listState = key(queryKey, page.offset) { rememberLazyListState() }
     var readAccess by remember(folder) { mutableStateOf<FileAccess?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     fun closeSearch() {
@@ -230,9 +215,14 @@ fun FileOrganizePage(onBack: () -> Unit) {
                         selecting = selecting, toggleSelect = { selecting = !selecting }
                     )
                     if (readOnly) Text("Read-only storage", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (global && indexed.isEmpty() && readAccess == FileAccess.Ready && !refreshing) Text("No matching indexed files", style = MaterialTheme.typography.bodySmall)
+                    when (page.phase) {
+                        PagePhase.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                        PagePhase.Failed -> TextButton({ vm.browse(queryKey, offset) }) { Text(stringResource("catalog_retry")) }
+                        PagePhase.Ready -> Unit
+                    }
+                    if (page.phase == PagePhase.Ready && global && indexed.isEmpty() && readAccess == FileAccess.Ready && !refreshing) Text(stringResource("fm_no_matches"), style = MaterialTheme.typography.bodySmall)
                 }
-                items(indexed.take(limit), key = { it.file.path }) { row ->
+                items(indexed.take(BrowsePageSize), key = { it.file.path }) { row ->
                     val file = row.file
                     val already = file.path in stagedPaths
                     val toggleStage: (() -> Unit)? = stage?.let { add ->
@@ -255,8 +245,11 @@ fun FileOrganizePage(onBack: () -> Unit) {
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                 }
-                if (indexed.size > limit) item(key = "more-organize-files") {
-                    TextButton(onClick = { limit += pageSize }) { Text("Load more files") }
+                if (page.phase == PagePhase.Ready) item(key = "organize-pages") {
+                    FilePageControls(
+                        if (offset > 0) ({ offset -= BrowsePageSize }) else null,
+                        if (indexed.size > BrowsePageSize) ({ offset += BrowsePageSize }) else null
+                    )
                 }
             }
         }
@@ -411,7 +404,7 @@ internal fun OrganizedFileRow(
         trailingContent = if (file.isDirectory || onStage == null) null else {
             {
                 if (selecting) Checkbox(checked = staged, onCheckedChange = { onStage() })
-                else TextButton(enabled = !staged, onClick = onStage) { Text(if (staged) "Staged" else "Stage") }
+                else TextButton(enabled = !staged, onClick = onStage) { Text(if (staged) "Staged" else stringResource("fm_stage_file")) }
             }
         },
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),

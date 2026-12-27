@@ -232,7 +232,7 @@ fun ChatInput(
                     AttachmentTray(items, compatible || preparing, !isSending, workspace::removeFile,
                         workspace::retryPreparation, { item, intent ->
                             workspace.chooseAudio(item, intent, when (intent) {
-                                AudioIntent.TRANSCRIBE -> transcribe
+                                AudioIntent.TRANSCRIBE, AudioIntent.SPEECH, AudioIntent.LYRICS -> transcribe
                                 AudioIntent.TRANSLATE -> translate
                                 AudioIntent.ASK -> audioQuestion
                             })

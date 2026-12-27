@@ -92,7 +92,8 @@ enum class CharacterBackend { PIXEL_ATLAS, ILLUSTRATION_FRAMES, LAYERED, RIVE, C
 
 @Serializable
 enum class LayeredPose {
-    NEUTRAL, WAVE, SHY, WAVE_RIGHT, WAVE_BOTH;
+    NEUTRAL, WAVE, SHY, WAVE_RIGHT, WAVE_BOTH,
+    SMILE, CURIOUS, SLEEPY, POUT, SPARKLE, SURPRISE, DAYDREAM, HEAD_PAT, INSPECT_TEA;
 
     val isWave: Boolean get() = this == WAVE || this == WAVE_RIGHT || this == WAVE_BOTH
 }
@@ -155,7 +156,8 @@ sealed interface RendererBinding {
         val pose: LayeredPose,
         override val timing: MotionTiming,
         override val entryPose: PoseId,
-        override val exitPose: PoseId
+        override val exitPose: PoseId,
+        val previewOnly: Boolean = false
     ) : RendererBinding {
         override val backend get() = CharacterBackend.LAYERED
     }
@@ -190,6 +192,12 @@ sealed interface RendererBinding {
 }
 
 @Serializable
+enum class LayeredBoundary {
+    FROZEN,
+    @SerialName("Deferred_2D_Transition") DEFERRED_2D_TRANSITION
+}
+
+@Serializable
 data class ActionVariant(
     val id: ActionId,
     val label: String,
@@ -201,7 +209,8 @@ data class ActionVariant(
     val cooldownMs: Int = 0,
     val interruptible: Boolean = true,
     val labelResource: String? = null,
-    val plannedFor: Set<CharacterBackend> = emptySet()
+    val plannedFor: Set<CharacterBackend> = emptySet(),
+    val layeredBoundary: LayeredBoundary? = null
 )
 
 @Serializable
@@ -220,7 +229,9 @@ data class BoundAction(val variant: ActionVariant, val binding: RendererBinding)
 }
 
 /** Validates the catalog and exposes only authored bindings to playback callers. */
-class ActionRegistry(manifest: ActionManifest) {
+class ActionRegistry(private val manifest: ActionManifest, private val preview: Boolean = false) {
+    fun forPreview(): ActionRegistry = if (preview) this else ActionRegistry(manifest, preview = true)
+
     private val byBackend: Map<CharacterBackend, Map<ActionId, BoundAction>>
     private val planned = manifest.actions.filter { it.plannedFor.isNotEmpty() }
 
@@ -231,7 +242,13 @@ class ActionRegistry(manifest: ActionManifest) {
         val actions = manifest.actions.flatMap { variant ->
             require(variant.label.isNotBlank() && variant.description.isNotBlank())
             require(variant.weight in 1..1_000 && variant.cooldownMs in 0..600_000)
-            require(variant.bindings.isNotEmpty() || variant.plannedFor.isNotEmpty()) {
+            if (variant.layeredBoundary != null) {
+                require(CharacterBackend.LAYERED !in variant.plannedFor &&
+                    variant.bindings.none { it is RendererBinding.Layered }) {
+                    "Excluded layered action cannot be scheduled or planned: ${variant.id}"
+                }
+            }
+            require(variant.bindings.isNotEmpty() || variant.plannedFor.isNotEmpty() || variant.layeredBoundary != null) {
                 "Missing playable or planned renderer for ${variant.id}"
             }
             require(variant.bindings.distinctBy { it.backend }.size == variant.bindings.size) {
@@ -253,7 +270,8 @@ class ActionRegistry(manifest: ActionManifest) {
                 BoundAction(variant, binding)
             }
         }
-        byBackend = actions.groupBy { it.binding.backend }.mapValues { (_, bindings) -> bindings.associateBy { it.id } }
+        byBackend = actions.filter { preview || (it.binding as? RendererBinding.Layered)?.previewOnly != true }
+            .groupBy { it.binding.backend }.mapValues { (_, bindings) -> bindings.associateBy { it.id } }
         byBackend.forEach { (backend, bindings) ->
             val neutral = requireNotNull(bindings[ActionId.Idle]?.binding) { "Missing neutral action for $backend" }
             when (neutral) {

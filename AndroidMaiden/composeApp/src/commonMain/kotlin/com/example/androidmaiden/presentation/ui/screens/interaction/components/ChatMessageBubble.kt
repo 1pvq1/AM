@@ -28,7 +28,8 @@ fun ChatMessageBubble(
     isStreaming: Boolean = false,
     richMarkdown: Boolean = false,
     spokenSentence: SpokenSentence? = null,
-    followSpeech: Boolean = false
+    followSpeech: Boolean = false,
+    compact: Boolean = false
 ) {
     val outgoing = chatMessage.sender == Sender.USER
     val colors = MaterialTheme.colorScheme
@@ -37,13 +38,13 @@ fun ChatMessageBubble(
         horizontalArrangement = Arrangement.spacedBy(ChatSpacing.small, if (outgoing) Alignment.End else Alignment.Start),
         verticalAlignment = Alignment.Top
     ) {
-        if (!outgoing) ChatAvatarBadge(companion = true)
+        if (!compact && !outgoing) ChatAvatarBadge(companion = true)
         Column(
             modifier = Modifier.widthIn(max = if (outgoing) ChatLayout.promptBubbleWidth else ChatLayout.bubbleWidth)
                 .weight(1f, fill = false),
             horizontalAlignment = if (outgoing) Alignment.End else Alignment.Start
         ) {
-            ChatAuthorLabel(companion = !outgoing)
+            if (!compact) ChatAuthorLabel(companion = !outgoing)
             Surface(
                 shape = MaterialTheme.shapes.large,
                 color = if (outgoing) colors.chatOutgoing else colors.chatIncoming,
@@ -54,7 +55,8 @@ fun ChatMessageBubble(
                     Modifier.padding(horizontal = ChatSpacing.large, vertical = ChatSpacing.medium),
                     verticalArrangement = Arrangement.spacedBy(ChatSpacing.small)
                 ) {
-                    if (chatMessage.hasImage) {
+                    if (outgoing && chatMessage.audioIntent != null) SentAudio(chatMessage.id)
+                    else if (chatMessage.hasImage) {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(ChatSpacing.small),
                             verticalAlignment = Alignment.CenterVertically
@@ -65,15 +67,16 @@ fun ChatMessageBubble(
                         }
                     }
                     if (chatMessage.message.isNotBlank()) {
-                        MarkdownRenderer(
+                        val prose: @Composable () -> Unit = { MarkdownRenderer(
                             chatMessage.message, isStreaming && !outgoing, richMarkdown = richMarkdown,
                             spokenSentence = spokenSentence, followSpeech = followSpeech
-                        )
+                        ) }
+                        if (outgoing || isStreaming) prose() else AudioReply(chatMessage, prose)
                     }
                 }
             }
         }
-        if (outgoing) ChatAvatarBadge(companion = false)
+        if (!compact && outgoing) ChatAvatarBadge(companion = false)
     }
 }
 

@@ -14,6 +14,10 @@ import com.example.androidmaiden.presentation.ui.screens.fileSystem.formatFileNu
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.formatFileCount
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.formatWorkspaceSize
 import kotlinx.coroutines.CancellationException
+import com.example.androidmaiden.presentation.ui.screens.fileSystem.FilePageControls
+import androidx.compose.foundation.lazy.rememberLazyListState
+import kotlinx.coroutines.flow.conflate
+import com.example.androidmaiden.platform.stringResource
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -29,14 +33,16 @@ internal fun AnalysisFolderSheet(
     var query by remember(path) { mutableStateOf<FolderQuery?>(null) }
     var results by remember(path) { mutableStateOf<List<FolderQueryResult>?>(null) }
     var error by remember(path) { mutableStateOf<String?>(null) }
-    LaunchedEffect(path, query) {
+    var offset by remember(path, query) { mutableIntStateOf(0) }
+    var retry by remember(path) { mutableIntStateOf(0) }
+    LaunchedEffect(path, query, offset, retry) {
         error = null
         try {
             val selected = query
-            if (selected == null) summary = diagnostics.summarize(path)
+            if (selected == null) diagnostics.changes.conflate().collect { summary = diagnostics.summarize(path) }
             else {
                 results = null
-                results = diagnostics.query(path, selected)
+                results = diagnostics.query(path, selected, offset)
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -47,6 +53,7 @@ internal fun AnalysisFolderSheet(
     ModalBottomSheet(onDismissRequest = onDismiss) {
         LazyColumn(
             Modifier.fillMaxWidth().heightIn(max = 560.dp),
+            state = key(path, query, offset) { rememberLazyListState() },
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -65,12 +72,15 @@ internal fun AnalysisFolderSheet(
                     }
                 }
             }
-            if (error != null) item { Text(LocalPrivacy.current.detail(requireNotNull(error)), color = MaterialTheme.colorScheme.error) }
+            if (error != null) item {
+                Text(LocalPrivacy.current.detail(requireNotNull(error)), color = MaterialTheme.colorScheme.error)
+                TextButton({ retry++ }) { Text(stringResource("catalog_retry")) }
+            }
             else if (query != null) {
-                val current = results
+                val current = if (query == FolderQuery.Duplicates) results else results?.take(100)
                 when {
                     current == null -> item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-                    current.isEmpty() -> item { Text("No matching indexed files") }
+                    current.isEmpty() -> item { Text(stringResource("fm_no_matches")) }
                     else -> items(current, key = { it.entry.path }) { result ->
                         ListItem(
                             headlineContent = { Text(LocalPrivacy.current.name(result.entry.path, result.entry.name)) },
@@ -83,11 +93,17 @@ internal fun AnalysisFolderSheet(
                             trailingContent = {
                                 Column {
                                     TextButton(onClick = { onJump(result.entry.path.substringBeforeLast('/')) }) { Text("Open folder") }
-                                    onStage?.let { stage -> TextButton(onClick = { stage(result.entry.path) }) { Text("Stage") } }
+                                    onStage?.let { stage -> TextButton(onClick = { stage(result.entry.path) }) { Text(stringResource("fm_stage_file")) } }
                                 }
                             }
                         )
                     }
+                }
+                if (query != FolderQuery.Duplicates) item {
+                    FilePageControls(
+                        if (offset > 0) ({ offset -= 100 }) else null,
+                        if ((results?.size ?: 0) > 100) ({ offset += 100 }) else null
+                    )
                 }
             } else {
                 val value = summary
@@ -103,7 +119,7 @@ internal fun AnalysisFolderSheet(
                                 style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")) },
                             trailingContent = {
                                 if (entry.isDirectory) TextButton(onClick = { onJump(entry.path) }) { Text("Open") }
-                                else onStage?.let { stage -> TextButton(onClick = { stage(entry.path) }) { Text("Stage") } }
+                                else onStage?.let { stage -> TextButton(onClick = { stage(entry.path) }) { Text(stringResource("fm_stage_file")) } }
                             }
                         )
                     }

@@ -12,6 +12,7 @@ import com.example.androidmaiden.data.local.*
 import com.example.androidmaiden.domain.model.*
 import com.example.androidmaiden.domain.models.*
 import com.example.androidmaiden.domain.service.*
+import com.example.androidmaiden.presentation.ui.assistant.prepareProjects
 import com.example.androidmaiden.domain.repository.*
 import com.example.androidmaiden.presentation.viewmodel.BaseViewModel
 import kotlinx.coroutines.*
@@ -43,6 +44,7 @@ class CharacterInteractionViewModel(
     val router: TierRouter? = null
 ) : BaseViewModel() {
     
+    internal var pauseMusic: (() -> Unit)? = null
     internal val readAloud = ReplyReadAloud(viewModelScope, speechEngine)
     internal val voicePreferences = settingsRepository.voicePreferences
         .stateIn(viewModelScope, SharingStarted.Eagerly, VoicePreferences())
@@ -70,6 +72,7 @@ class CharacterInteractionViewModel(
         val reply = SpokenReply(currentSessionId, message.id)
         speechHandoff?.cancel()
         speechHandoff = viewModelScope.launch {
+            pauseMusic?.invoke()
             voice.yieldToPlayback()
             if (currentSessionId == reply.sessionId && !isSending) {
                 readAloud.toggle(reply, message.message, displaySettings.value.richMarkdown, speechEngineId.value)
@@ -83,6 +86,7 @@ class CharacterInteractionViewModel(
         if (isSending || editMessage != null || attachmentProgress != null || !voice.canRecord) return
         cancelPendingSend()
         speechHandoff?.cancel()
+        pauseMusic?.invoke()
         voice.start(SttAudioSource.MicrophoneStream, SttOptions(recording = true))
     }
 
@@ -92,6 +96,7 @@ class CharacterInteractionViewModel(
         speechHandoff?.cancel()
         val preferences = voicePreferences.value
         if (preferences.engine == "off") return
+        pauseMusic?.invoke()
         voice.start(SttAudioSource.MicrophoneStream, SttOptions(preferences.language.ifBlank { null }))
     }
 
@@ -182,6 +187,14 @@ class CharacterInteractionViewModel(
     val liveReply = _liveReply.asStateFlow()
     private val _progress = MutableStateFlow<ChatTurnProgress?>(null)
     val progress = _progress.asStateFlow()
+    internal suspend fun recording(session: String, prompt: Long): com.example.androidmaiden.domain.service.LocalTrack? {
+        if (settingsRepository.filesProtected()) return null
+        val message = chatRepository.message(session, prompt) ?: return null
+        val item = chatRepository.members(session, message.attachmentId).firstOrNull { it.kind == ChatAttachmentKind.AUDIO }
+            ?: return null
+        return chatRepository.files?.playback(item)
+    }
+
     internal suspend fun savedSegments(replyId: Long) = chatRepository.segments(replyId)
     internal val encoderStatus get() = localInference?.status
     private val _metrics = MutableStateFlow(ChatTurnMetrics())
@@ -277,6 +290,8 @@ class CharacterInteractionViewModel(
                 initialized.complete(Unit)
             }
         }
+
+        runChatCommand { chatRepository.prepareProjects() }
 
         viewModelScope.launch {
             for (signal in draftWrites) {
@@ -989,7 +1004,8 @@ class CharacterInteractionViewModel(
                 }
                     .filter { it.message.isNotBlank() || it.parts.isNotEmpty() }
                 val request = LlmTurnRequest(
-                    started.prompt.message, historical, tools, providerId, modelId,
+                    if (intent != null && !available.segmentedAudio) lyricPrompt(intent, started.prompt.message)
+                    else started.prompt.message, historical, tools, providerId, modelId,
                     parts = input.filterNot { it.kind == ChatAttachmentKind.AUDIO && available.segmentedAudio }
                         .map { checkNotNull(it.part) }, reportUsage = true
                 )

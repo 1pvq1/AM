@@ -85,7 +85,18 @@ class SvgAvatarTest {
         )
         for (backend in listOf(CharacterBackend.PIXEL_ATLAS, CharacterBackend.LAYERED)) {
             val planned = registry.plannedActions(backend).map { it.id }
-            assertEquals(if (backend == CharacterBackend.LAYERED) 36 else 34, planned.size + registry.actions(backend).size)
+            if (backend == CharacterBackend.PIXEL_ATLAS) assertEquals(34, planned.size + registry.actions(backend).size)
+            else {
+                val preview = registry.forPreview().actions(backend)
+                assertEquals(14, preview.size)
+                assertEquals(16, planned.size)
+                assertTrue(preview.containsAll(layered))
+                assertTrue(planned.none { it.category == ActionCategory.LOCOMOTION })
+                (preview - layered.toSet()).forEach {
+                    assertTrue((it.binding as RendererBinding.Layered).previewOnly)
+                    assertNull(registry[backend, it.id])
+                }
+            }
             assertTrue(planned.containsAll(retired))
             planned.forEach { assertNull(registry[backend, it]) }
         }
@@ -124,6 +135,9 @@ class SvgAvatarTest {
         val zoom = mutableStateOf(0f)
         val stage = Size(520f, 640f)
         for (vector in listOf(false, true)) {
+            // Readiness is checked against the full-body camera for each renderer.
+            zoom.value = 0f
+            frame.value = CharacterRenderState()
             val scene = ImageComposeScene(stage.width.toInt(), stage.height.toInt(), density = Density(1f)) {
                 val modifier = Modifier.fillMaxSize()
                 if (vector) SvgAvatar(bound.value, { frame.value }, zoom.value, modifier)

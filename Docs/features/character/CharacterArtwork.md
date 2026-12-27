@@ -25,6 +25,8 @@ The built-in ImageGen editor used AM’s existing portrait as the reference. The
 
 ## Detailed Illustration rig
 
+The [L1 and L2 motion catalog](LayeredMotion.md) records the current playback limits, preview-only actions and deferred transitions. The [motion v001 pack](../../../Private/Artwork/companion/detailed-illustration/2-5d/registered-layers/motion-v001/README.md) contains the registered grip, joint repairs, ribbon layers and motion proofs.
+
 The `am_detailed_*.png` layers share a 512 × 1024 transparent stage. The ground anchor is (263, 993) and the neck pivot is (275, 215). The head contains the open eye whites and lash contours, with separate layers for the irises and closed lids. Rear hair sits behind the body, and fringe moves over the face. Compose applies pointer tracking and animation to the registered layers.
 
 The source is FineArts `CHR-PIXEL-MAID-001`, `representations/2d/appearance/style-studies/authoring/panel-crops/v001/CHR-PIXEL-MAID-001--style-studies--detailed-illustration--v001.png`. Its SHA-256 is `5e768c4170c68591f1328e8c94a9b93bdee6976d46f434dea787ba48178956eb`. The adjacent `panels.json` records `review-required`. The derived assets are for local development. External distribution requires artwork clearance.
@@ -47,7 +49,7 @@ Choose **2.5D → Detailed Illustration (SVG)** in ThemeMatching or **Detailed I
 
 The [editable SVG rig](../../../AndroidMaiden/composeApp/src/commonMain/composeResources/files/detailed-avatar.svg) traces the raster layers into paths on the same 512 × 1024 canvas. Open it in a vector editor to edit shape and fill. Keep the named layer groups and canvas registration so Compose can move the parts with the existing pivots. The bundled format uses flat named groups, solid hexadecimal fills, SVG path commands, and optional path translations. The blink and wave groups are hidden in a static SVG viewer. The app shows them when the animation calls for them.
 
-To regenerate the vector paths from the PNG rig, run [trace-detailed-avatar.py](../../../AndroidMaiden/scripts/trace-detailed-avatar.py) with Python, Pillow, and [VTracer 0.6.15](https://github.com/visioncortex/vtracer). Rebuild AM to see edits to the bundled SVG.
+To regenerate the vector paths from the PNG rig, run [trace-detailed-avatar.py](../../../AndroidMaiden/scripts/trace-detailed-avatar.py) with Python, Pillow, and [VTracer 0.6.15](https://github.com/visioncortex/vtracer). A full trace loses the eight hand-drawn `neutral-*` paths. Preserve and restore those paths in the head and iris groups before rebuilding. The two renderers share a packed PNG for the timed expressions, partial lid backing, garment repairs, cuffs and tea grip. Re-export that atlas when updating these details.
 
 ### Articulated Wave
 
@@ -59,7 +61,7 @@ The local [Wave v002 art pack](../../../Private/Artwork/companion/detailed-illus
 
 ### Expression history
 
-The original nose-based fit widened eye spacing relative to the neutral rig.
+The original nose-based fit widened eye spacing relative to the neutral rig. Both held and timed expressions use the corrected [per-eye registrations](../../../Private/Artwork/companion/detailed-illustration/2-5d/registered-layers/expressions-v001/EyeRegistration.md). Keep the 52.3 px center spacing and the painted differences in aperture height.
 
 ## Local authoring workspace
 

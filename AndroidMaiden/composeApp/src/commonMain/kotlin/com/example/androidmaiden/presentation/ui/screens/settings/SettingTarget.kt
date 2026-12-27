@@ -1,6 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.settings
 
-import com.example.androidmaiden.presentation.ui.screens.fileSystem.LocalFileActions
+import com.example.androidmaiden.presentation.ui.screens.music.LocalMusic
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.foundation.focusable
@@ -30,7 +30,9 @@ internal enum class SettingTarget(val section: SettingsSection, val label: Strin
     DYNAMIC_COLOR(APPEARANCE, "settings_appearance_dynamic_color", "settings_appearance_dynamic_color_desc"),
     BUTTONS(APPEARANCE, "settings_appearance_button_style", "settings_appearance_button_style_both",
         "settings_appearance_button_style_icon_only", "settings_appearance_button_style_text_only"),
-    MINI_PLAYER(APPEARANCE, "settings_mini_player", "settings_mini_player_summary"),
+    MUSIC_PANEL(DEVELOPER, "music_panel", "music_overlay", "music_split", "music_title"),
+    MUSIC_BACKGROUND(DEVELOPER, "settings_music_background", "settings_music_background_summary", "music_title"),
+    MINI_PLAYER(DEVELOPER, "settings_mini_player", "settings_mini_player_summary"),
     IMMERSIVE(APPEARANCE, "settings_immersive_display", "settings_immersive_display_summary"),
     APP_ICON(APPEARANCE, "settings_app_icon"),
     CONTROLS(APPEARANCE, "settings_controls", "settings_controls_summary", "settings_file_header_position"),
@@ -76,12 +78,12 @@ internal enum class SettingTarget(val section: SettingsSection, val label: Strin
 
 @Composable
 internal fun searchSettings(words: List<String>): List<SettingsEntry> {
-    val playback = LocalFileActions.current != null
+    val playback = LocalMusic.current != null
     val immersive = LocalImmersiveDisplay.current != null
     val icons = LocalAppIconSelection.current != null
     return SettingTarget.entries.filter {
         when (it) {
-            SettingTarget.MINI_PLAYER -> playback
+            SettingTarget.MINI_PLAYER, SettingTarget.MUSIC_BACKGROUND, SettingTarget.MUSIC_PANEL -> playback
             SettingTarget.IMMERSIVE -> immersive
             SettingTarget.APP_ICON -> icons
             else -> true

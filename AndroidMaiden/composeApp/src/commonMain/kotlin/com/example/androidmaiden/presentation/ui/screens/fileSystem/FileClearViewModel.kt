@@ -21,6 +21,8 @@ data class CleanupUiState(
     val review: CleanReview? = null,
     val totals: List<CleanTotal> = emptyList(),
     val busy: Boolean = true,
+    val checks: Int? = null,
+    val interrupted: Boolean = false,
     val outcome: CleanupBatchResult? = null,
     val error: String? = null,
     val availableVolumes: Set<String> = emptySet()
@@ -35,6 +37,11 @@ class FileClearViewModel(private val repository: FileClearRepository) : BaseView
     val legacy = repository.legacyTrash
     private var verifiedDuplicates = false
     private var accessCheck: Job? = null
+    private var discovery: Job? = null
+
+    fun cancelReview() {
+        discovery?.cancel()
+    }
 
     init {
         viewModelScope.launch {
@@ -108,7 +115,23 @@ class FileClearViewModel(private val repository: FileClearRepository) : BaseView
         _state.value = _state.value.copy(outcome = repository.purge(ids))
     }
 
-    private suspend fun reload() = show(repository.refreshReview(verifiedDuplicates))
+    private suspend fun reload() {
+        discovery = kotlinx.coroutines.currentCoroutineContext()[Job]
+        _state.update { it.copy(checks = 0) }
+        try {
+            val review = repository.refreshReview(verifiedDuplicates) { count ->
+                _state.update { it.copy(checks = count) }
+            }
+            discovery = null
+            show(review)
+        } catch (cancelled: CancellationException) {
+            _state.update { it.copy(interrupted = true) }
+            throw cancelled
+        } finally {
+            discovery = null
+            _state.update { it.copy(checks = null) }
+        }
+    }
 
     private suspend fun show(review: CleanReview) {
         verifiedDuplicates = review.duplicates
@@ -119,7 +142,7 @@ class FileClearViewModel(private val repository: FileClearRepository) : BaseView
 
     private fun run(action: suspend () -> Unit) {
         if (!_state.value.busy) {
-            _state.value = _state.value.copy(busy = true, outcome = null, error = null)
+            _state.value = _state.value.copy(busy = true, outcome = null, error = null, interrupted = false)
             viewModelScope.launch { update(action) }
         }
     }

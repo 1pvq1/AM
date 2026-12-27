@@ -192,10 +192,16 @@ fun VirtualChatView(
                                         .padding(horizontal = ChatSpacing.large, vertical = ChatSpacing.medium)
                                 ) {
                                     CompositionLocalProvider(LocalSpokenTextViewport provides speechViewport) {
-                                        MarkdownRenderer(
+                                        val prose: @Composable () -> Unit = { MarkdownRenderer(
                                             latestReply, isStreaming = live != null, richMarkdown = display.richMarkdown,
                                             spokenSentence = speech?.sentence, followSpeech = speech?.follow == true
-                                        )
+                                        ) }
+                                        if (saved != null && live == null && saved.audioIntent != null) {
+                                            Column {
+                                                saved.parentId?.let { SentAudio(it) }
+                                                AudioReply(saved, prose)
+                                            }
+                                        } else prose()
                                     }
                                 }
                             }

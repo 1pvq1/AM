@@ -43,6 +43,8 @@ fun FileAnalysisPage(
 
     // --- ViewModel & Data ---
     val useMock = vm.useMock
+    val assistantFolder = com.example.androidmaiden.presentation.ui.assistant.LocalAssistantFolder.current
+    SideEffect { assistantFolder?.value = vm.activeDirectory?.takeUnless { useMock } }
     val stats = vm.folderStats
     val isLoading by vm.isLoading.collectAsState()
     val loadError by vm.error.collectAsState()
@@ -76,19 +78,21 @@ fun FileAnalysisPage(
                 onSortOrderChange = { sortOrder = it },
                 onHiddenFilterModeChange = { vm.updateHiddenFilterMode(it) },
                 onNavigateToStackIndex = { vm.navigateToStackIndex(it) },
-                onDeleteNode = { vm.deleteNode(it) },
-                onRenameNode = { node, newName -> vm.renameNode(node, newName) },
                 onShowSummary = if (useMock) null else ({ summaryPath = vm.activeDirectory }),
                 statusContent = {
                     if (!useMock) {
                         val status = vm.directoryStatus
                         val path = vm.activeDirectory
                         val run = scanRuns.filter { it.scope == path }.maxByOrNull { it.startedAt }
+                        val coverage = run?.state?.takeIf {
+                            it in setOf("Error", "Interrupted", "Partial") &&
+                                (run.finishedAt ?: 0L) >= (status?.lastAttemptAt ?: 0L)
+                        } ?: status?.state
                         val state = if (run?.state == "Running") FileContentState.Scanning
-                            else fileContentState(status?.state, vm.currentDirectory?.children?.size ?: 0,
+                            else fileContentState(coverage, vm.currentDirectory?.children?.size ?: 0,
                                 isLoading, status?.verifiedEntries)
                         FileContentStatus(state,
-                            status?.state, status?.lastSuccessfulAt, vm::startSync, LocalRequestFileAccess.current,
+                            coverage, status?.lastSuccessfulAt, vm::startSync, LocalRequestFileAccess.current,
                             attemptAt = status?.lastAttemptAt ?: run?.finishedAt, scope = path,
                             reason = if (run?.state == "Interrupted") "Interrupted" else status?.reason)
                     }

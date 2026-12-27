@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.components
 
+import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.LocalStageFile
 
@@ -35,15 +36,17 @@ import kotlin.time.Instant
 fun SearchResultsView(
     results: List<FileItem>,
     onMore: (() -> Unit)? = null,
+    onPrevious: (() -> Unit)? = null,
     onFileClick: (FileItem) -> Unit
 ) {
     val stage = LocalStageFile.current
-    if (results.isEmpty()) {
+    if (results.isEmpty() && onPrevious == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("No results found", color = MaterialTheme.colorScheme.outline)
+            Text(stringResource("fm_no_matches"), color = MaterialTheme.colorScheme.outline)
         }
     } else {
-        LazyColumn(contentPadding = PaddingValues(16.dp)) {
+        val state = key(results.firstOrNull()?.path) { rememberLazyListState() }
+        LazyColumn(state = state, contentPadding = PaddingValues(16.dp)) {
             items(results, key = { it.path }) { file ->
                 ListItem(
                     headlineContent = { Text(LocalPrivacy.current.name(file.path, file.name, file.isDirectory)) },
@@ -55,15 +58,13 @@ fun SearchResultsView(
                         )
                     },
                     trailingContent = if (stage != null && !file.isDirectory) {
-                        { TextButton(onClick = { stage(file.path) }) { Text("Stage") } }
+                        { TextButton(onClick = { stage(file.path) }) { Text(stringResource("fm_stage_file")) } }
                     } else null,
                     modifier = Modifier.fillMaxWidth().clickable { onFileClick(file) }
                 )
                 HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
             }
-            if (onMore != null) item(key = "more-search-results") {
-                TextButton(onClick = onMore) { Text("Load more files") }
-            }
+            item { com.example.androidmaiden.presentation.ui.screens.fileSystem.FilePageControls(onPrevious, onMore) }
         }
     }
 }

@@ -5,7 +5,6 @@ import com.example.androidmaiden.domain.model.AvatarGaze
 import com.example.androidmaiden.domain.model.AvatarPhase
 import com.example.androidmaiden.domain.model.CharacterPlayback
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
@@ -24,7 +23,13 @@ import kotlinx.coroutines.selects.select
 
 enum class ActionSource { AMBIENT, AGENT, MANUAL, PREVIEW }
 
-data class BaseLayer(val breathing: Float = 0f, val microSway: Float = 0f)
+data class BaseLayer(
+    val breathing: Float = 0f,
+    val microSway: Float = 0f,
+    val hairSwing: Float = 0f,
+    val ribbonSwing: Float = 0f,
+    val skirtSwing: Float = 0f
+)
 
 data class BodyTrack(
     val action: ActionId = ActionId.Idle,
@@ -134,6 +139,12 @@ class AnimationDirector(
         val timing get() = selection.action.binding.timing
         val playhead = CharacterPlayback(timing.durationMs, selection.loop)
         var exitMs: Double? = null
+        val recoveryMs = when ((selection.action.binding as? RendererBinding.Layered)?.pose) {
+            LayeredPose.INSPECT_TEA -> timing.exitMs.toDouble()
+            null -> INTERRUPT_EXIT_MS
+            else -> if (selection.source == ActionSource.PREVIEW) timing.exitMs.coerceIn(140, 360).toDouble()
+                else INTERRUPT_EXIT_MS
+        }
     }
 
     private val requests = Channel<Request>(Channel.BUFFERED)
@@ -213,7 +224,7 @@ class AnimationDirector(
     private fun reduce(input: CharacterInput): CharacterInputResult {
         when (input) {
             is CharacterInput.SetRegistry -> {
-                mutableRegistry.value = input.registry
+                mutableRegistry.value = if (preview) input.registry?.forPreview() else input.registry
                 lastLayeredWave = null
                 previewSelection = null
                 active = null
@@ -265,8 +276,7 @@ class AnimationDirector(
                     if (preview && input.loop) {
                         previewSelection = null
                         pending = null
-                        idleMotionMs = 0.0
-                        if (playing && activeLayeredWave()) beginExit() else active = null
+                        if (recoverLayeredPreview()) beginExit() else active = null
                     } else stopAction()
                 } else {
                     val action = find(input.action) ?: return CharacterInputResult.UNSUPPORTED
@@ -274,7 +284,7 @@ class AnimationDirector(
                         pending = null
                         val selection = Selection(action, ActionSource.PREVIEW, loop = true)
                         previewSelection = selection
-                        if (playing && activeLayeredWave()) beginExit() else start(selection)
+                        if (recoverLayeredPreview()) beginExit() else start(selection)
                     } else {
                         return request(Selection(action, ActionSource.MANUAL))
                     }
@@ -353,9 +363,13 @@ class AnimationDirector(
         }
     }
 
+    // A selection made while paused queues the recovery. The clock resumes from the visible pose.
+    private fun recoverLayeredPreview(): Boolean = active?.selection?.action?.binding is RendererBinding.Layered
+
     private fun stopAction() {
+        previewSelection = null
         pending = null
-        if (preview && !playing) active = null else beginExit()
+        if (preview && !playing && !recoverLayeredPreview()) active = null else beginExit()
     }
 
     private fun beginExit() {
@@ -403,9 +417,9 @@ class AnimationDirector(
             if (current.playhead.isComplete) finishAction()
         } else {
             current.exitMs = exiting + delta
-            if (exiting + delta >= INTERRUPT_EXIT_MS) {
+            if (exiting + delta >= current.recoveryMs) {
                 finishAction()
-                active?.playhead?.advance(exiting + delta - INTERRUPT_EXIT_MS)
+                active?.playhead?.advance(exiting + delta - current.recoveryMs)
             }
         }
     }
@@ -424,12 +438,21 @@ class AnimationDirector(
         val position = current?.playhead?.positionMs ?: idleMotionMs % duration
         val stage = timing?.stageAt(position) ?: MotionStage.LOOP
         val stageProgress = timing?.stageProgress(position, stage) ?: (position / duration).toFloat()
-        val exitFraction = current?.exitMs?.let { (it / INTERRUPT_EXIT_MS).toFloat().coerceIn(0f, 1f) }
+        val exitFraction = current?.exitMs?.let { (it / current.recoveryMs).toFloat().coerceIn(0f, 1f) }
         val poseWeight = if (exitFraction == null) 1f else 1f - smoothStep(exitFraction)
         val intensity = current?.selection?.intensity ?: 1f
         val gesture = current?.selection?.source?.let { it != ActionSource.PREVIEW } == true
-        val blinkPhase = (elapsedMs % BLINK_INTERVAL_MS).toFloat()
-        val blink = (1f - abs(blinkPhase - 130f) / 100f).coerceIn(0f, 1f)
+        val motionTime = if (preview) idleMotionMs else elapsedMs
+        // A short closure and slower release. Vary gaps deterministically without consuming action RNG.
+        val cycle = (motionTime % (3 * BLINK_INTERVAL_MS)).toFloat()
+        val blinkPhase = when {
+            cycle >= 7_650f -> cycle - 7_650f
+            cycle >= BLINK_INTERVAL_MS -> cycle - BLINK_INTERVAL_MS
+            else -> cycle
+        }
+        val blink = smoothStep((blinkPhase - 30f) / 100f) * (1f - smoothStep((blinkPhase - 158f) / 135f))
+        val breathingPhase = motionTime / 2440.0 * 2 * PI
+        val swayPhase = motionTime / 5200.0 * 2 * PI
         val expressionEnvelope = when (stage) {
             MotionStage.ENTER -> smoothStep(stageProgress)
             MotionStage.LOOP -> 1f
@@ -438,8 +461,11 @@ class AnimationDirector(
         mutableState.value = CharacterRenderState(
             phase = chat.phase,
             base = BaseLayer(
-                breathing = ((1 - cos(elapsedMs / 2440.0 * 2 * PI)) * 0.5).toFloat(),
-                microSway = sin(elapsedMs / 5200.0 * 2 * PI).toFloat()
+                breathing = ((1 - cos(breathingPhase)) * 0.5).toFloat(),
+                microSway = sin(swayPhase).toFloat(),
+                hairSwing = (0.8 * sin(swayPhase - 0.52) + 0.2 * sin(breathingPhase - 0.32)).toFloat(),
+                ribbonSwing = (0.6 * sin(swayPhase - 0.34) + 0.4 * sin(breathingPhase - 0.65)).toFloat(),
+                skirtSwing = sin(swayPhase - 0.71).toFloat()
             ),
             body = BodyTrack(
                 action = current?.selection?.action?.id ?: ActionId.Idle,

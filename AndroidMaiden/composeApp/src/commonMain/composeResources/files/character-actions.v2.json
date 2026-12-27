@@ -93,9 +93,9 @@
         }
       ],
       "plannedFor": [
-        "LAYERED",
         "ILLUSTRATION_FRAMES"
-      ]
+      ],
+      "layeredBoundary": "FROZEN"
     },
     {
       "id": {
@@ -124,9 +124,9 @@
         }
       ],
       "plannedFor": [
-        "LAYERED",
         "ILLUSTRATION_FRAMES"
-      ]
+      ],
+      "layeredBoundary": "FROZEN"
     },
     {
       "id": {
@@ -314,9 +314,7 @@
           }
         }
       ],
-      "plannedFor": [
-        "LAYERED"
-      ]
+      "layeredBoundary": "FROZEN"
     },
     {
       "id": {
@@ -365,9 +363,7 @@
           }
         }
       ],
-      "plannedFor": [
-        "LAYERED"
-      ]
+      "layeredBoundary": "Deferred_2D_Transition"
     },
     {
       "id": {
@@ -587,10 +583,26 @@
       },
       "label": "Inspect the tea",
       "description": "Raise the cup and look down to take in its aroma.",
-      "bindings": [],
+      "bindings": [
+        {
+          "type": "layered",
+          "pose": "INSPECT_TEA",
+          "timing": {
+            "enterMs": 980,
+            "loopMs": 2200,
+            "exitMs": 1000
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          },
+          "previewOnly": true
+        }
+      ],
       "plannedFor": [
         "PIXEL_ATLAS",
-        "LAYERED",
         "ILLUSTRATION_FRAMES"
       ],
       "tags": [
@@ -757,11 +769,26 @@
           "exitPose": {
             "name": "neutral"
           }
+        },
+        {
+          "type": "layered",
+          "pose": "DAYDREAM",
+          "timing": {
+            "enterMs": 640,
+            "loopMs": 2040,
+            "exitMs": 680
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          },
+          "previewOnly": true
         }
       ],
       "plannedFor": [
-        "PIXEL_ATLAS",
-        "LAYERED"
+        "PIXEL_ATLAS"
       ],
       "tags": [
         "AMBIENT"
@@ -878,13 +905,13 @@
         }
       ],
       "plannedFor": [
-        "PIXEL_ATLAS",
-        "LAYERED"
+        "PIXEL_ATLAS"
       ],
       "tags": [
         "GREETING",
         "BOW"
-      ]
+      ],
+      "layeredBoundary": "Deferred_2D_Transition"
     },
     {
       "id": {
@@ -917,12 +944,12 @@
         }
       ],
       "plannedFor": [
-        "PIXEL_ATLAS",
-        "LAYERED"
+        "PIXEL_ATLAS"
       ],
       "tags": [
         "GREETING"
-      ]
+      ],
+      "layeredBoundary": "Deferred_2D_Transition"
     },
     {
       "id": {
@@ -955,12 +982,12 @@
         }
       ],
       "plannedFor": [
-        "PIXEL_ATLAS",
-        "LAYERED"
+        "PIXEL_ATLAS"
       ],
       "tags": [
         "GREETING"
-      ]
+      ],
+      "layeredBoundary": "Deferred_2D_Transition"
     },
     {
       "id": {
@@ -1025,11 +1052,26 @@
           "exitPose": {
             "name": "neutral"
           }
+        },
+        {
+          "type": "layered",
+          "pose": "HEAD_PAT",
+          "timing": {
+            "enterMs": 380,
+            "loopMs": 1040,
+            "exitMs": 500
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          },
+          "previewOnly": true
         }
       ],
       "plannedFor": [
-        "PIXEL_ATLAS",
-        "LAYERED"
+        "PIXEL_ATLAS"
       ],
       "tags": [
         "REACTION"
@@ -1157,10 +1199,26 @@
       },
       "label": "Gentle smile",
       "description": "Soften the eyes while forming a small smile.",
-      "bindings": [],
+      "bindings": [
+        {
+          "type": "layered",
+          "pose": "SMILE",
+          "timing": {
+            "enterMs": 320,
+            "loopMs": 1240,
+            "exitMs": 400
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          },
+          "previewOnly": true
+        }
+      ],
       "plannedFor": [
         "PIXEL_ATLAS",
-        "LAYERED",
         "ILLUSTRATION_FRAMES"
       ]
     },
@@ -1172,10 +1230,26 @@
       },
       "label": "Curious tilt",
       "description": "Tilt the head and raise an eyebrow.",
-      "bindings": [],
+      "bindings": [
+        {
+          "type": "layered",
+          "pose": "CURIOUS",
+          "timing": {
+            "enterMs": 420,
+            "loopMs": 1120,
+            "exitMs": 460
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          },
+          "previewOnly": true
+        }
+      ],
       "plannedFor": [
         "PIXEL_ATLAS",
-        "LAYERED",
         "ILLUSTRATION_FRAMES"
       ]
     },
@@ -1209,11 +1283,26 @@
           "exitPose": {
             "name": "neutral"
           }
+        },
+        {
+          "type": "layered",
+          "pose": "SLEEPY",
+          "timing": {
+            "enterMs": 560,
+            "loopMs": 1560,
+            "exitMs": 620
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          },
+          "previewOnly": true
         }
       ],
       "plannedFor": [
-        "PIXEL_ATLAS",
-        "LAYERED"
+        "PIXEL_ATLAS"
       ]
     },
     {
@@ -1244,11 +1333,26 @@
           "exitPose": {
             "name": "neutral"
           }
+        },
+        {
+          "type": "layered",
+          "pose": "POUT",
+          "timing": {
+            "enterMs": 300,
+            "loopMs": 960,
+            "exitMs": 380
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          },
+          "previewOnly": true
         }
       ],
       "plannedFor": [
-        "PIXEL_ATLAS",
-        "LAYERED"
+        "PIXEL_ATLAS"
       ]
     },
     {
@@ -1259,11 +1363,54 @@
       },
       "label": "Eye sparkle",
       "description": "Brighten the eyes briefly with a lively highlight.",
-      "bindings": [],
+      "bindings": [
+        {
+          "type": "layered",
+          "pose": "SPARKLE",
+          "timing": {
+            "enterMs": 260,
+            "loopMs": 980,
+            "exitMs": 380
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          },
+          "previewOnly": true
+        }
+      ],
       "plannedFor": [
         "PIXEL_ATLAS",
-        "LAYERED",
         "ILLUSTRATION_FRAMES"
+      ]
+    },
+    {
+      "id": {
+        "category": "Expressions",
+        "action": "Surprise",
+        "variant": "Soft"
+      },
+      "label": "Soft surprise",
+      "description": "Open the mouth slightly and lift the head in surprise.",
+      "bindings": [
+        {
+          "type": "layered",
+          "pose": "SURPRISE",
+          "timing": {
+            "enterMs": 200,
+            "loopMs": 720,
+            "exitMs": 400
+          },
+          "entryPose": {
+            "name": "neutral"
+          },
+          "exitPose": {
+            "name": "neutral"
+          },
+          "previewOnly": true
+        }
       ]
     }
   ]

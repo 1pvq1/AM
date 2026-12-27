@@ -40,7 +40,6 @@ import kotlin.time.ExperimentalTime
  * @param onCategorySelect Callback when a category is selected.
  * @param onCategoryBack Callback to deselect the current category.
  * @param onStorageSelect Callback when a storage location volume card is selected.
- * @param onDeleteFile Callback to delete a file.
  */
 @ExperimentalTime
 @Composable
@@ -65,9 +64,9 @@ fun FileClassifyContent(
     onCategorySelect: (FileCategory) -> Unit,
     onCategoryBack: () -> Unit,
     onStorageSelect: (StorageLocationInfo) -> Unit = {},
-    onDeleteFile: (FileItem) -> Unit,
     categoryContent: (@Composable (FileCategory) -> Unit)? = null,
     onMoreSearchResults: (() -> Unit)? = null,
+    onPreviousSearchResults: (() -> Unit)? = null,
     statusContent: @Composable () -> Unit = {}
 ) {
     var previewFile by remember { mutableStateOf<FileItem?>(null) }
@@ -150,7 +149,7 @@ fun FileClassifyContent(
                 // Right Column: Detail Screen Viewport
                 Box(modifier = Modifier.weight(1.5f).fillMaxHeight()) {
                     if ((isSearchActive) && (searchQuery.length >= 2)) {
-                        SearchResultsView(searchResults, onMoreSearchResults) { file ->
+                        SearchResultsView(searchResults, onMoreSearchResults, onPreviousSearchResults) { file ->
                             previewFile = file
                         }
                     } else if (selectedCategory != null) {
@@ -159,7 +158,6 @@ fun FileClassifyContent(
                             files = selectedCategory.files,
                             subcategories = selectedCategory.subcategories,
                             onBack = onCategoryBack,
-                            onDelete = onDeleteFile
                         )
                     } else {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -181,7 +179,6 @@ fun FileClassifyContent(
                 files = selectedCategory.files,
                 subcategories = selectedCategory.subcategories,
                 onBack = onCategoryBack,
-                onDelete = onDeleteFile
             )
         } else {
             Scaffold(
@@ -209,7 +206,7 @@ fun FileClassifyContent(
             ) { padding ->
                 Box(modifier = Modifier.padding(padding).fillMaxSize()) {
                     if ((isSearchActive) && (searchQuery.length >= 2)) {
-                        SearchResultsView(searchResults, onMoreSearchResults) { file ->
+                        SearchResultsView(searchResults, onMoreSearchResults, onPreviousSearchResults) { file ->
                             previewFile = file
                         }
                     } else {
@@ -299,7 +296,6 @@ fun FileClassifyContentLightPreview() {
                 onCategorySelect = {},
                 onCategoryBack = {},
                 onStorageSelect = {},
-                onDeleteFile = {}
             )
         }
     }
@@ -356,7 +352,6 @@ fun FileClassifyContentDarkPreview() {
                 onCategorySelect = {},
                 onCategoryBack = {},
                 onStorageSelect = {},
-                onDeleteFile = {}
             )
         }
     }

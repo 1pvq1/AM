@@ -1,4 +1,5 @@
 package com.example.androidmaiden
+import com.example.androidmaiden.presentation.ui.assistant.AssistantHost
 
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.MiniPlayer
 import com.example.androidmaiden.presentation.privacy.PrivacyProvider
@@ -12,6 +13,8 @@ import coil3.compose.setSingletonImageLoaderFactory
 import com.example.androidmaiden.domain.model.*
 import com.example.androidmaiden.presentation.ui.components.NavigationViewModel
 import com.example.androidmaiden.presentation.ui.screens.home.*
+import com.example.androidmaiden.presentation.ui.screens.music.*
+import org.koin.compose.koinInject
 import com.example.androidmaiden.presentation.ui.screens.settings.SettingsViewModel
 import com.example.androidmaiden.presentation.ui.screens.skills.*
 import com.example.androidmaiden.presentation.ui.screens.todo.TodoViewModel
@@ -74,7 +77,10 @@ fun App(taskToOpen: Long? = null, canChangeAppIcon: Boolean = false, onTaskOpene
         }
 
         val display = settingsViewModel.developerDisplay.collectAsState().value ?: return@KoinContext
+        val music = koinInject<MusicViewModel>()
+        MusicHost(music)
         CompositionLocalProvider(
+            LocalMusic provides music,
             LocalNavigation provides navViewModel,
             LocalWindowSizeClass provides effectiveWindowSizeClass,
             LocalAppIconSelection provides if (canChangeAppIcon) AppIconSelection(appIcon, settingsViewModel::setAppIcon) else null
@@ -87,9 +93,21 @@ fun App(taskToOpen: Long? = null, canChangeAppIcon: Boolean = false, onTaskOpene
             ) {
                 PrivacyProvider(display, settingsViewModel.aliases(display.privacy.enabled), onProtect = { settingsViewModel.setDisplayOption(DisplayOption.PROTECT, it) }) {
                     val resolvedScreen = navViewModel.capabilities.resolve(currentScreen)
+                    if (resolvedScreen != currentScreen) {
+                        LaunchedEffect(currentScreen, resolvedScreen) { navViewModel.navigateTo(resolvedScreen) }
+                    }
                     val chatViewModel = if (resolvedScreen is Screen.CharacterInteraction) {
                         koinViewModel<CharacterInteractionViewModel>()
                     } else null
+                    if (chatViewModel != null) {
+                        val requested = navViewModel.requestedChat
+                        LaunchedEffect(requested) {
+                            if (requested != null) {
+                                chatViewModel.onSessionSelect(requested)
+                                navViewModel.requestedChat = null
+                            }
+                        }
+                    }
                     val defaultChatStyle = chatViewModel?.defaultAvatarArtStyle?.collectAsState()?.value
                         ?: AvatarArtStyle.PIXEL_ART
                     val portraitBackdrop = chatViewModel?.viewMode == ChatViewMode.VIRTUAL &&
@@ -143,15 +161,17 @@ fun App(taskToOpen: Long? = null, canChangeAppIcon: Boolean = false, onTaskOpene
                                 } else innerPadding
                                 val body = if (portraitBackdrop) Modifier else Modifier.padding(innerPadding)
                                 Box(Modifier.fillMaxSize().then(body)) {
-                                    AppScreenContent(
-                                        currentScreen = resolvedScreen,
-                                        navViewModel = navViewModel,
-                                        appContentPadding = controlsPadding,
-                                        chatViewModel = chatViewModel,
-                                        defaultChatStyle = defaultChatStyle,
-                                        taskToOpen = taskToOpen,
-                                        onTaskOpened = onTaskOpened
-                                    )
+                                    AssistantHost(resolvedScreen, music) {
+                                        AppScreenContent(
+                                            currentScreen = resolvedScreen,
+                                            navViewModel = navViewModel,
+                                            appContentPadding = controlsPadding,
+                                            chatViewModel = chatViewModel,
+                                            defaultChatStyle = defaultChatStyle,
+                                            taskToOpen = taskToOpen,
+                                            onTaskOpened = onTaskOpened
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -196,6 +216,8 @@ private fun AppScreenContent(
             capabilities = navViewModel.capabilities,
             onNavigate = navViewModel::visit
         )
+
+        is Screen.MusicAnnouncer -> MusicAnnouncerScreen(onBack = { navViewModel.leaveLinked(Screen.Skills) })
 
         is Screen.UsbFileTransfer -> UsbTransferScreen(onBack = { navViewModel.navigateTo(Screen.Skills) })
 

@@ -88,11 +88,18 @@ If you face any issues, please report them on [YouTrack](https://youtrack.jetbra
 ### Desktop on-device inference
 
 On Apple Silicon macOS, run `./scripts/deploy-macos.sh` from this directory with an arm64 JDK 21.
-The script verifies the runtime, purpose strings and helpers before updating a symlink.
-Releases use `~/Applications/AndroidMaiden.app` and `~/.androidmaiden`. The v0.3.0 prereleases use
-`~/Applications/AndroidMaiden Preview.app` and `~/.androidmaiden-preview`. Both can discover
-the same Gallery model. The preview starts with its own settings and chats. Previous bundles
-remain in `.artifacts/macos-arm64`. Back up the destination profile before updating. Room v18 cannot be opened with older builds.
+Quit the app before rebuilding. The script runs only `:composeApp:createDistributable`, verifies
+the main bundle in place and links `~/Applications/AndroidMaiden.app` directly to
+`composeApp/build/compose/binaries/main/app/AndroidMaiden.app`. Repeat deployments leave a
+correct link untouched. Use `./scripts/deploy-macos.sh --link-only` to check and link an
+existing build without Gradle. This option does not check source freshness.
+
+There is one launcher for the latest build. Releases use `~/.androidmaiden` and prereleases
+use `~/.androidmaiden-preview`. Both can discover the same Gallery model. Back up the
+destination profile before upgrading because Room upgrades are one way.
+A clean or interrupted build can leave the launcher unavailable until the next successful
+deployment. The script creates no rollback copies and leaves old snapshots in
+`.artifacts/macos-arm64` untouched.
 
 Media preparation requires local FFmpeg and ffprobe in a Homebrew or system bin directory.
 Alternatively set `MAIDEN_FFMPEG` to the absolute executable path with ffprobe alongside.

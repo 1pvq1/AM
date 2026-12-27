@@ -1,5 +1,7 @@
 package com.example.androidmaiden.platform
 
+import android.content.ContentResolver
+import android.net.Uri
 import android.content.Context
 import android.os.BatteryManager
 import android.os.Debug
@@ -21,6 +23,12 @@ import androidx.compose.ui.Modifier
 import okio.source
 import android.provider.OpenableColumns
 
+internal fun ContentResolver.documentName(uri: Uri): String = runCatching {
+    query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+        if (it.moveToFirst()) it.getString(0) else null
+    }
+}.getOrNull() ?: uri.lastPathSegment.orEmpty().substringAfterLast('/')
+
 @Composable
 internal actual fun rememberAttachmentPicker(onFiles: (List<AttachmentInput>) -> Unit): () -> Unit {
     val resolver = LocalContext.current.contentResolver
@@ -30,11 +38,7 @@ internal actual fun rememberAttachmentPicker(onFiles: (List<AttachmentInput>) ->
         scope.launch {
             callback(withContext(Dispatchers.IO) {
                 uris.map { uri ->
-                    val name = runCatching {
-                        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-                            if (it.moveToFirst()) it.getString(0) else null
-                        }
-                    }.getOrNull() ?: uri.lastPathSegment.orEmpty().substringAfterLast('/')
+                    val name = resolver.documentName(uri)
                     AttachmentInput(name, AttachmentSource.PICKER) { checkNotNull(resolver.openInputStream(uri)).source() }
                 }
             })

@@ -52,6 +52,7 @@ kotlin {
             implementation(libs.androidx.lifecycle.viewmodelCompose)
             implementation(libs.koin.android)
             implementation(libs.androidx.media3.exoplayer)
+            implementation(libs.androidx.media3.session)
             implementation(libs.androidx.media3.ui)
             implementation(libs.coil.video)
         }
@@ -176,6 +177,26 @@ val prepareGlbViewer by tasks.registering(Exec::class) {
 }
 val macHost = System.getProperty("os.name").startsWith("Mac")
 val macResourceFolder = if (appleSilicon) "macos-arm64" else "macos-x64"
+val nowPlayingLibrary = usbResourceDirectory.map { it.file("$macResourceFolder/libMaidenNowPlaying.dylib") }
+val prepareNowPlaying by tasks.registering(Exec::class) {
+    enabled = macHost
+    val source = file("src/jvmMain/native/NowPlaying.m")
+    val headers = File(System.getProperty("java.home"), "include")
+    val output = nowPlayingLibrary.get().asFile
+    inputs.file(source)
+    outputs.file(output)
+    doFirst { output.parentFile.mkdirs() }
+    commandLine("xcrun", "clang", "-dynamiclib", "-fobjc-arc", "-fblocks", "-O2",
+        "-arch", if (appleSilicon) "arm64" else "x86_64",
+        "-I$headers", "-I$headers/darwin", "-framework", "AppKit", "-framework", "MediaPlayer",
+        source, "-o", output)
+}
+tasks.matching { macHost && it.name in listOf("prepareAppResources", "run", "jvmTest") }.configureEach {
+    dependsOn(prepareNowPlaying)
+}
+tasks.withType<Test>().matching { macHost && it.name == "jvmTest" }.configureEach {
+    systemProperty("maiden.nowPlaying", nowPlayingLibrary.get().asFile)
+}
 val prepareSpeechInput by tasks.registering(Exec::class) {
     enabled = macHost
     val script = rootProject.file("scripts/build-speech-input.sh")
@@ -192,6 +213,7 @@ tasks.matching { it.name == "run" }.configureEach {
     dependsOn(prepareGlbViewer, prepareSpeechInput)
 }
 tasks.withType<JavaExec>().matching { it.name == "run" && macHost }.configureEach {
+    systemProperty("maiden.nowPlaying", nowPlayingLibrary.get().asFile)
     systemProperty("maiden.speech.helper",
         usbResourceDirectory.get().file("$macResourceFolder/speech-input/maiden-speech-input").asFile)
 }

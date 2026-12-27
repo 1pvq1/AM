@@ -72,7 +72,9 @@ fun ExpandedStorageCard(
             .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)),
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.elevatedCardColors(
-            containerColor = containerColor
+            containerColor = containerColor,
+            disabledContainerColor = containerColor,
+            disabledContentColor = MaterialTheme.colorScheme.onSurface
         )
     ) {
         Column(
@@ -105,7 +107,7 @@ fun ExpandedStorageCard(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = LocalPrivacy.current.path(info.path),
+                            text = "\u2066" + LocalPrivacy.current.path(info.path) + "\u2069",
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -135,7 +137,9 @@ fun ExpandedStorageCard(
                 )
 
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    val numbers = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+                    val numbers = MaterialTheme.typography.bodySmall.copy(
+                        fontFeatureSettings = "tnum", textDirection = androidx.compose.ui.text.style.TextDirection.ContentOrLtr
+                    )
                     Text("Used: ${formatWorkspaceSize(info.usedBytes)} / ${formatWorkspaceSize(info.totalBytes)} (${info.usedPercentage.toInt()}%)",
                         style = numbers, fontWeight = FontWeight.Medium)
                     Text("Free: ${formatWorkspaceSize(info.freeBytes)}", style = numbers,

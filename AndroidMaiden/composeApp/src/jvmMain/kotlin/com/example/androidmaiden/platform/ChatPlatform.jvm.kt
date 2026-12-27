@@ -33,11 +33,16 @@ internal fun desktopFileInputs(data: Transferable, origin: AttachmentSource): Li
 
 @Composable
 internal actual fun rememberAttachmentPicker(onFiles: (List<AttachmentInput>) -> Unit): () -> Unit = {
-    val dialog = FileDialog(null as Frame?, "Attach files", FileDialog.LOAD)
+    onFiles(chooseDesktopFiles("Attach files").map { it.attachment(AttachmentSource.PICKER) })
+}
+
+internal fun chooseDesktopFiles(title: String, accept: (String) -> Boolean = { true }, multiple: Boolean = true): List<File> {
+    val dialog = FileDialog(null as Frame?, title, FileDialog.LOAD)
     try {
-        dialog.isMultipleMode = true
+        dialog.isMultipleMode = multiple
+        dialog.setFilenameFilter { _, name -> accept(name) }
         dialog.isVisible = true
-        onFiles(dialog.files.map { it.attachment(AttachmentSource.PICKER) })
+        return dialog.files.toList()
     } finally {
         dialog.dispose()
     }

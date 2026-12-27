@@ -17,6 +17,74 @@ import kotlin.test.*
 
 class FileWorkspaceTest {
     @Test
+    fun renameUsesReviewedIdentityPreservesTagsAndSupportsUndo() = fixture { dao, storage, indexer, workspace ->
+        val old = "/internal/source.txt"
+        val next = "/internal/renamed.txt"
+        val source = storage.put(old)
+        indexer.refresh()
+        dao.insertTag(Tag(1, "Project", "#ffffff"))
+        dao.addExistingTags(old, listOf(1L))
+        workspace.rename(source, "../escape")
+        idle(workspace)
+        assertTrue(workspace.history.first().isEmpty())
+        workspace.rename(source, "renamed.txt")
+        idle(workspace)
+        assertNull(dao.metadata(old))
+        assertEquals(listOf(1L), dao.tagIds(next))
+        workspace.undo(workspace.history.first().single().operation.id)
+        idle(workspace)
+        assertEquals(listOf(1L), dao.tagIds(old))
+        assertNull(dao.metadata(next))
+        workspace.rename(source, "renamed.txt")
+        idle(workspace)
+        assertNull(storage.identify(next))
+        storage.put(next, "different")
+        workspace.rename(workspace.reviewFile(old), "renamed.txt")
+        idle(workspace)
+        assertEquals("different", storage.files[next]?.contents)
+    }
+
+    @Test
+    fun concurrentRequestsAwaitTheSameScan() = fixture { dao, storage, indexer, _ ->
+        coroutineScope {
+            storage.pause = CompletableDeferred()
+            val first = async { indexer.refresh() }
+            withTimeout(5000) { storage.entered.await() }
+            val second = async(start = CoroutineStart.UNDISPATCHED) { indexer.refresh() }
+            assertFalse(second.isCompleted)
+            storage.pause?.complete(Unit)
+            assertEquals(FileAccess.Ready, second.await())
+            assertEquals(FileAccess.Ready, first.await())
+            assertEquals(2, storage.listings)
+            assertEquals(2, dao.scanVolumes().size)
+        }
+    }
+
+    @Test
+    fun suggestionDraftRetainsTagTypeAgeAndSizeAndSearchIsLiteral() = fixture { dao, storage, _, workspace ->
+        val repo = FileOrganizationRepository(dao, storage, workspace, SystemTimeProvider())
+        val rule = FileOrganizationRepository.newRule().copy(name = "Review")
+        repo.saveRule(rule)
+        val rows = listOf("a_%.txt", "abc.txt", "old.txt", "small.txt", "photo.jpg").map { name ->
+            FileMetadata("/internal/$name", name, false, if (name == "old.txt") 1L else 50L,
+                if (name == "small.txt") LARGE_FILE_BYTES else LARGE_FILE_BYTES + 1, "/internal")
+        }
+        dao.upsertFiles(rows)
+        dao.insertTag(Tag(1, "Review", "#ffffff"))
+        rows.filterNot { it.name == "abc.txt" }.forEach { dao.addExistingTags(it.path, listOf(1L)) }
+        val query = ClassifyQuery("RecentFiles", "/internal", tag = 1L, recentSince = 12L, large = true, fileType = "Documents")
+        repo.start(rule.id, SuggestionScope(query))
+        assertEquals(listOf(rows.first()), FileOrganizationRepository(dao, storage, workspace, SystemTimeProvider()).preview().files)
+        val preview = repo.preview()
+        assertEquals(1L, preview.draft.filterTag)
+        assertEquals("Documents", preview.draft.filterType)
+        assertEquals(LARGE_FILE_BYTES + 1, preview.draft.filterMinimum)
+        assertEquals(listOf(rows.first()), dao.observeClassifyPage("", null, null, null, null, false, "_%", "NAME", 10).first())
+        assertEquals(4, dao.diagnosticPage("/internal/", "/internal0", true, 100, 0).size)
+        assertEquals("abc.txt", dao.diagnosticPage("/internal/", "/internal0", false, 100, 0).single().name)
+    }
+
+    @Test
     fun classifyIndexReachesUnloadedGroupsAndRestoresFilteredPositions() = fixture { dao, _, _, _ ->
         val rows = List(3000) { i ->
             val name = (if (i < 2900) "a" else "Z") + i.toString().padStart(4, '0') + ".txt"
@@ -449,6 +517,9 @@ class FileWorkspaceTest {
         assertTrue(first.last().path < second.first().path)
         val organized = dao.observeOrganizePage(folder, "", emptySet(), emptySet(), 0, true, 101).first()
         assertEquals(101, organized.size)
+        assertEquals(organized, dao.folderPage(folder, 101, 0).first())
+        assertEquals(organized.last(), dao.folderPage(folder, 100, 100).first().first())
+        assertEquals(101, dao.diagnosticPage("$folder/", "${folder}0", false, 101, 99000).size)
         assertEquals(first.first().path, organized.first().file.path)
     }
 
@@ -566,12 +637,20 @@ class FileWorkspaceTest {
 
         override suspend fun volumes() = listOf(StorageLocationInfo("Phone", "/internal"), StorageLocationInfo("SD", "/sd", true))
 
-        override suspend fun list(path: String): DirectoryListing =
-            when {
+        var listings = 0
+        var pause: CompletableDeferred<Unit>? = null
+        val entered = CompletableDeferred<Unit>()
+        override suspend fun list(path: String): DirectoryListing {
+            listings++
+            entered.complete(Unit)
+            pause?.await()
+            return when {
                 path in unreadable -> DirectoryListing(FileAccess.Restricted)
                 path in partial -> DirectoryListing(FileAccess.Partial, issue = DirectoryIssue.IncompleteListing)
                 else -> DirectoryListing(FileAccess.Ready, files.values.map { it.identity.file }.filter { it.parentPath == path })
             }
+
+        }
 
         override suspend fun identify(path: String) = files[path]?.identity
 

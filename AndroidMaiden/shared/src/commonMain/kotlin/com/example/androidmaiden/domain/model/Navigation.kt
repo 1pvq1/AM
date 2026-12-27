@@ -8,6 +8,7 @@ package com.example.androidmaiden.domain.model
 sealed class Screen(val title: String) {
     data object Home : Screen("Home")
     data object Skills : Screen("Skills")
+    data object MusicAnnouncer : Screen("Music Announcer")
     data object Settings : Screen("Settings")
     data object UsbFileTransfer : Screen("USB File Transfer")
     data object Files : Screen("File Management")

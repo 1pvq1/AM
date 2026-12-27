@@ -115,8 +115,23 @@ interface ChatDao {
     @Upsert
     suspend fun saveFolder(folder: ChatFolder)
 
-    @Query("DELETE FROM ChatFolder WHERE id = :id")
+    @Query("DELETE FROM ChatFolder WHERE id = :id AND id NOT LIKE 'project:%'")
     suspend fun deleteFolder(id: String)
+
+    @Query("UPDATE ChatSession SET folderId = :destination WHERE folderId IN (:retired)")
+    suspend fun reassignProjectChats(destination: String, retired: List<String>)
+
+    @Query("DELETE FROM ChatFolder WHERE id IN (:retired) AND id LIKE 'project:%'")
+    suspend fun removeRetiredProjects(retired: List<String>)
+
+    @Transaction
+    suspend fun consolidateProjects(folder: ChatFolder) {
+        val retired = listOf("files", "music", "tasks", "hardware", "theme", "settings", "home", "skills")
+            .map { "project:$it" }
+        saveFolder(folder)
+        reassignProjectChats(folder.id, retired)
+        removeRetiredProjects(retired)
+    }
 
     @Query("UPDATE ChatSession SET folderId = :folderId WHERE id IN (:ids)")
     suspend fun moveChats(ids: List<String>, folderId: String?)
@@ -176,6 +191,33 @@ interface ChatDao {
         upsertDraft(savedDraft)
         discardUnreferencedAttachments(draft.sessionId)
         return savedDraft
+    }
+
+    @Transaction
+    suspend fun importProjectThread(id: String, folder: ChatFolder, title: String, timestamp: Long,
+                            turns: List<com.example.androidmaiden.data.repository.AssistantExchange>) {
+        if (getSessionById(id) != null) return
+        turns.forEachIndexed { index, turn ->
+            val attempt = startProjectTurn(id, folder, turn.question, title, timestamp, index != 0)
+            val status = if (turn.complete) ReplyStatus.COMPLETE else ReplyStatus.INTERRUPTED
+            finishAttempt(id, attempt.replyId, turn.answer, status.name)
+        }
+    }
+
+    @Transaction
+    suspend fun startProjectTurn(id: String, project: ChatFolder, question: String, title: String,
+                                 time: Long, continuing: Boolean): ChatAttempt {
+        val session = getSessionById(id)
+        if (continuing) {
+            check(session != null && !session.archived)
+            val leaf = session.activeMessageId?.let { getMessage(id, it) }
+            check(leaf?.status != ReplyStatus.GENERATING.name)
+        } else {
+            check(session == null)
+            saveFolder(project)
+            upsertSession(ChatSession(id, title, time, folderId = project.id))
+        }
+        return startAttempt(id, question, title, time, null, null, null, null, null, null)
     }
 
     @Transaction

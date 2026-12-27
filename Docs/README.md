@@ -23,6 +23,7 @@ Welcome to the internal documentation for **AndroidMaiden**. This folder contain
 *   **[FileSystem Analysis](features/file-system/FileSystemAnalysis.md)** records the status of the file system features.
 *   **[Theme Refactoring Plan](features/theme/ThemeRefactoringPlan.md)** covers dynamic themes and Material You support.
 *   **[Skill Tree Concept](features/skills/SkillTreeConcept.md)** records the original design and prototype.
+*   **[Music Announcer](features/skills/MusicAnnouncer.md)** covers local playback, lyrics, and player layouts. See the [contextual assistant checks](qa/CompanionLyrics.md).
 *   **[Hybrid Markdown TODO](features/markdown/TODO_Markdown_Hybrid.md)** tracks work on the Markdown renderer.
 
 ### 📊 Project Status

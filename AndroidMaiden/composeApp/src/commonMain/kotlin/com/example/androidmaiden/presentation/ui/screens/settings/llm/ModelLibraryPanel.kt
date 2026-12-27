@@ -1,7 +1,7 @@
 package com.example.androidmaiden.presentation.ui.screens.settings.llm
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.selection.*
+import com.example.androidmaiden.presentation.ui.screens.settings.llm.components.Fingerprint
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -19,6 +19,7 @@ internal fun ModelLibraryPanel(router: TierRouter, routingOnly: Boolean = false)
     val status by router.snapshot.collectAsState()
     val tiers by router.tiers.collectAsState()
     val review by library.review.collectAsState()
+    val checks by library.integrity.collectAsState()
     val catalog by library.catalog.collectAsState()
     val jobs by library.jobs.collectAsState()
     var expanded by remember { mutableStateOf(models.isEmpty()) }
@@ -30,20 +31,21 @@ internal fun ModelLibraryPanel(router: TierRouter, routingOnly: Boolean = false)
             TierChoices(tiers) { router.select(it) }
             Text("Auto uses Fast for short requests and Quality for complex tasks. Selected uses your current model.",
                 style = MaterialTheme.typography.bodySmall)
-            val installed = models.filter { it.isAvailable && !it.path.startsWith("content:") }
+            val installed = models.filter { model ->
+                val job = jobs.find { it.installedAt == model.path && it.phase != Transfer.Cancelled }
+                model.isAvailable && !model.path.startsWith("content:") &&
+                    if (job == null) checks[model.id] != ModelIntegrity.Corrupted
+                    else job.phase == Transfer.Ready && job.integrity == ModelIntegrity.Verified
+            }
             RoutingFields(installed, tiers) { tier, id -> router.assign(tier, id) }
             if (!routingOnly) {
                 CopyApproval(library)
-                selected?.let { model ->
-                    TextButton({ library.review(model) }, enabled = !catalog.busy) { Text("Check fingerprint · " + model.name) }
-                }
-                review?.let { pending ->
-                    HorizontalDivider()
-                    Text(if (pending.changed) "Fingerprint changed" else "First use · verify the source",
-                        style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
-                    SelectionContainer { Text(pending.model.path + "\nSHA-256\n" + pending.digest, style = MaterialTheme.typography.bodySmall) }
-                    Text("Only approve a file you trust. Compare the digest with its publisher when available.")
-                    Button({ library.trust(pending) }, enabled = !catalog.busy) { Text("Trust this fingerprint") }
+                val pending = review
+                (pending?.model ?: selected)?.let { model ->
+                    val job = jobs.find { it.installedAt == model.path && it.phase != Transfer.Cancelled }
+                    Text(model.name, style = MaterialTheme.typography.titleSmall)
+                    Fingerprint(model.id, pending, catalog.busy, { library.review(model) },
+                        job?.integrity ?: checks[model.id] ?: ModelIntegrity.Unverified, library::trust)
                 }
                 if (!expanded && catalog.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (!expanded) catalog.notice?.let { Text(it) }

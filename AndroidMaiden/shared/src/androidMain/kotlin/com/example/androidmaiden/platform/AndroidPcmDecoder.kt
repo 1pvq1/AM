@@ -9,11 +9,15 @@ import kotlinx.coroutines.ensureActive
 import java.nio.ByteBuffer
 import kotlin.time.TimeSource
 
-/** Reads managed files only. Release the codec even when a window collector stops early. */
-internal suspend fun decodeAndroidPcm(path: String, consume: suspend (ByteArray) -> Unit) {
+/** Reads managed files and explicitly selected content URIs. Release the codec even when a window collector stops early. */
+internal suspend fun decodeAndroidPcm(path: String, context: android.content.Context? = null, consume: suspend (ByteArray) -> Unit) {
     val extractor = MediaExtractor()
     try {
-        extractor.setDataSource(path)
+        if (path.startsWith("content://")) extractor.setDataSource(requireNotNull(context), android.net.Uri.parse(path), null)
+        else {
+            require(path.startsWith("/"))
+            extractor.setDataSource(path)
+        }
         val track = (0 until extractor.trackCount).firstOrNull {
             extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
         } ?: error("No supported audio track.")

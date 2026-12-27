@@ -71,6 +71,50 @@ class ReplacementTest {
                         assertEquals(storage.installedPath(staged), repo.activeModel.first()?.path)
                         assertEquals(old.id, prefs.data.first()[ModelBindings.fast])
                         assertEquals("Fast", prefs.data.first()[stringPreferencesKey("tier.mode")])
+                        val roles = withTimeout(5000) {
+                            library.rollbackRoles.first { !it[staged.id].isNullOrEmpty() }.getValue(staged.id)
+                        }
+                        assertEquals(setOf(ModelBindings.selected.name), roles)
+                        val engine = DesktopInferenceEngine(profileFor = { LocalRequestProfile(LocalModelProfile(LocalBackend.CPU)) }) {
+                            DesktopInferenceEngineTest.FakeRuntime(chunks = { emit("OK") })
+                        }
+                        try {
+                            library.rollback(staged, roles, engine).join()
+                            assertEquals(AtomicSwapState.RolledBack, library.swaps.value[staged.id]?.phase)
+                            assertEquals(staged.installedAt, prefs.data.first()[ModelBindings.selected])
+                            library.trust(checkNotNull(library.review.value))
+                            withTimeout(5000) { library.catalog.first { !it.busy } }
+                            library.rollback(staged, roles, engine).join()
+                            assertEquals(AtomicSwapState.Restored, library.swaps.value[staged.id]?.phase)
+                            assertEquals(old.id, repo.activeModel.first()?.id)
+                            assertEquals(old.id, prefs.data.first()[ModelBindings.fast])
+                        } finally { engine.shutdown() }
+                        val installed = File(checkNotNull(staged.installedAt))
+                        assertContentEquals(data, installed.readBytes())
+                        suspend fun recheck(): ModelIntegrity {
+                            library.change(library.jobs.value.single(), Transfer.Queued, verify = true).join()
+                            library.drain()
+                            return library.jobs.value.single().integrity
+                        }
+                        library.change(staged, Transfer.Queued, verify = true).join()
+                        library.change(library.jobs.value.single(), Transfer.Cancelled).join()
+                        assertEquals(ModelIntegrity.Interrupted, library.jobs.value.single().integrity)
+                        assertContentEquals(data, installed.readBytes())
+                        val backup = dir.resolve("offline")
+                        assertTrue(installed.renameTo(backup))
+                        assertEquals(ModelIntegrity.Unavailable, recheck())
+                        installed.writeText("LITERTLM-bad")
+                        assertEquals(ModelIntegrity.Corrupted, recheck())
+                        installed.writeBytes(backup.readBytes())
+                        assertEquals(ModelIntegrity.Verified, recheck())
+                        library.change(staged, Transfer.Queued, reset = true).join()
+                        library.drain()
+                        val repair = library.jobs.value.single { it.phase == Transfer.StagedReady }
+                        assertEquals(installed.path, repair.replaces)
+                        assertNotEquals(installed.path, repair.installedAt)
+                        library.reject(repair).join()
+                        assertContentEquals(data, installed.readBytes())
+                        assertEquals("LITERTLM-old", original.readText())
                         return@repeat
                     }
                     assertEquals(Transfer.StagedReady, staged.phase)
@@ -94,6 +138,23 @@ class ReplacementTest {
                 } finally { scope.coroutineContext.job.cancelAndJoin() }
             }
         } finally { dir.deleteRecursively() }
+    }
+
+    @Test
+    fun rollbackRequiresCurrentAssignmentsAndPreservesLaterChoices() {
+        val job = ModelManifest("org/model", "a".repeat(40), "file.litertlm", emptyList(),
+            installedAt = "new", replaces = "old")
+        val bindings = mutablePreferencesOf(ModelBindings.selected to "old", ModelBindings.fast to "old")
+        ModelBindings.commit(bindings, job, "new", "old", SwitchChoice(true, true, false))
+        bindings[ModelBindings.fast] = "other"
+        assertFails {
+            ModelBindings.rollback(bindings, job, "old", setOf(ModelBindings.selected.name, ModelBindings.fast.name))
+        }
+        assertEquals("new", bindings[ModelBindings.selected])
+        ModelBindings.rollback(bindings, job, "old", setOf(ModelBindings.selected.name))
+        assertEquals("other", bindings[ModelBindings.fast])
+        assertEquals("old", bindings[ModelBindings.selected])
+        assertNull(bindings[ModelBindings.moved(job.id)])
     }
 
     /** An active stream owns the engine until its conversation closes. */
@@ -183,6 +244,17 @@ class ReplacementTest {
             versions.refresh(emptyList(), true)
             assertEquals(2, checks)
             assertFalse(job.copy(revision = "c".repeat(40)).differsFrom(job))
+            val latest = job.copy(revision = "c".repeat(40), files = listOf(job.files.single().copy(sha256 = "d".repeat(64))))
+            val damaged = job.copy(phase = Transfer.Ready, corrupt = true)
+            assertEquals(ModelIntegrity.Corrupted, damaged.integrity)
+            assertEquals(ReleaseState.UpdateAvailable, releaseState(damaged, job.modelId, latest, null))
+            assertEquals(ReleaseState.NeedsFingerprint, releaseState(null, job.modelId, latest, null))
+            assertEquals(ReleaseState.SourceDiffers, releaseState(null, job.modelId, latest, job.hash))
+            val sourceDigest = withTimeout(5000) { versions.sourceDigests.first { "gallery" in it } }["gallery"]
+            assertEquals(ReleaseState.UpdateAvailable, releaseState(null, job.modelId, latest, job.hash, sourceDigest))
+            assertEquals(ReleaseState.SourceDiffers, releaseState(null, job.modelId, latest, "e".repeat(64), sourceDigest))
+            assertEquals(ModelIntegrity.Unverified, job.copy(phase = Transfer.Ready).integrity)
+            assertEquals(ModelIntegrity.Interrupted, job.copy(phase = Transfer.Paused).integrity)
             val first = root.resolve("first").apply { mkdirs() }
             val second = root.resolve("second").apply { mkdirs() }
             versions.choose(first.path)

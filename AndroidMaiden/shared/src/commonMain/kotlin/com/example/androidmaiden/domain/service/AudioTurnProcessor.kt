@@ -4,7 +4,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlin.time.TimeSource
 
-enum class AudioIntent { ASK, TRANSCRIBE, TRANSLATE }
+enum class AudioIntent { ASK, TRANSCRIBE, TRANSLATE, LYRICS, SPEECH }
 enum class SegmentStatus { PENDING, ACTIVE, DONE, INTERRUPTED }
 
 data class AudioSegment(
@@ -44,6 +44,7 @@ class AudioTurnProcessor(private val service: LlmService) {
         require(request.parts.none { it is ChatContentPart.Audio })
         val total = duration?.let(::audioWindowCount)
         val done = mutableListOf<AudioSegment>()
+        val lyrics = LyricTranscript(intent)
         val findings = StringBuilder()
         val answer = StringBuilder()
         val question = request.prompt.ifBlank { "Describe this recording." }
@@ -88,8 +89,7 @@ class AudioTurnProcessor(private val service: LlmService) {
                 analyze -> "Analyze only this part of the recording for this question: $question\n" +
                     "Give concise observations, including non-speech sounds when relevant. Do not infer missing parts."
                 intent == AudioIntent.ASK -> request.prompt
-                else -> "$question\nReturn only the requested words in this audio window. " +
-                    "For unintelligible or silent audio return [silence]. No commentary or timestamps."
+                else -> lyricPrompt(intent, question)
             }
             val turn = request.copy(
                 prompt = prompt, tools = null,
@@ -116,7 +116,7 @@ class AudioTurnProcessor(private val service: LlmService) {
             val clean = when {
                 intent == AudioIntent.ASK -> text.toString().trim()
                 text.toString().trim().equals("[silence]", true) -> ""
-                else -> trimAudioOverlap(answer.takeLast(120).toString(), text.toString())
+                else -> lyrics.consume(text.toString(), window, answer.takeLast(120).toString())
             }
             val result = segment.copy(text = clean, status = SegmentStatus.DONE)
             withContext(NonCancellable) { save(result) }
@@ -129,7 +129,7 @@ class AudioTurnProcessor(private val service: LlmService) {
                     findings.appendLine(piece)
                 }
             } else if (clean.isNotBlank()) {
-                if (answer.isNotEmpty()) answer.appendLine()
+                if (answer.isNotEmpty()) answer.append(if (lyrics.singing) "\n\n" else "\n")
                 answer.append(clean)
             }
         }
@@ -143,7 +143,7 @@ class AudioTurnProcessor(private val service: LlmService) {
             )))
         } else {
             check(answer.isNotBlank()) { "No recognizable speech." }
-            emit(LlmTurnEvent.TextDelta(answer.toString()))
+            emit(LlmTurnEvent.TextDelta(if (lyrics.singing) "```lyrics\n$answer\n```" else answer.toString()))
             emit(checkNotNull(terminal))
         }
     }

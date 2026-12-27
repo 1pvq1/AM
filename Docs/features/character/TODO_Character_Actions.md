@@ -51,34 +51,35 @@ bundled catalog, and check off the item. Raster and SVG share the 2.5D binding.
 
 ## 2.5D
 
-- [ ] `Locomotion.Walk.Standard` — Articulate both legs and sleeves through alternating, grounded steps.
-- [ ] `Locomotion.Run.Standard` — Rig a forward stride, opposing arms, and an airborne pose.
-- [ ] `Locomotion.Jump.Standard` — Rig knee compression, lift-off, and a cushioned landing.
-- [ ] `Idle_Activity.Sleep.Seated` — Build a seated pose and a closed-eye breathing loop.
+See the [initial motion catalog](LayeredMotion.md) for timings, body and face controls, preview scope and the L3 boundary. The original five actions remain available in Virtual Chat. Locomotion and spatial displacement are frozen. Deep bow, both curtsies and seated sleep are marked `Deferred_2D_Transition`.
+
+### Verified in Theme Matching
+
+- [x] `Idle_Activity.DrinkTea.InspectTeaCup` — Inspect the tea
+- [x] `Idle_Activity.Ponder.LookAwayDaydream` — Daydream
+- [x] `Reaction.HeadPat.Enjoy` — Enjoy a head pat
+- [x] `Expressions.Smile.Gentle` — Gentle smile
+- [x] `Expressions.Curiosity.HeadTilt` — Curious tilt
+- [x] `Expressions.Sleepy.Droop` — Sleepy eyes
+- [x] `Expressions.Pout.Soft` — Soft pout
+- [x] `Expressions.Sparkle.Eyes` — Eye sparkle
+- [x] `Expressions.Surprise.Soft` — Soft surprise
+
+### Remaining local studies
+
 - [ ] `Idle_Activity.ShiftWeight.Left` — Rig hip and knee motion over the planted left foot.
 - [ ] `Idle_Activity.ShiftWeight.Right` — Rig hip and knee motion over the planted right foot.
 - [ ] `Etiquette.Bow.HalfBow_15deg` — Articulate the waist, shoulders, and head through a shallow bow.
 - [ ] `Idle_Activity.DrinkTea.SingleHandElegant` — Add a cup layer attached to the hand and articulate the elbow and wrist.
 - [ ] `Idle_Activity.DrinkTea.DoubleHandWarm` — Rig two hands around a shared cup and add a blowing mouth pose.
-- [ ] `Idle_Activity.DrinkTea.InspectTeaCup` — Attach the cup to the hand and coordinate the wrist, head, and gaze.
 - [ ] `Idle_Activity.ReadBook.StandingSingleHandTurnPage` — Add book and page layers with independent hand and page pivots.
 - [ ] `Idle_Activity.ReadBook.FocusedLeanIn` — Rig the head and upper torso over the held book.
 - [ ] `Idle_Activity.ReadBook.CloseBookAndSigh` — Add book-cover, hand, and shoulder movement with an exhale expression.
 - [ ] `Idle_Activity.Ponder.HandOnChinTilt` — Articulate the forearm and hand against the chin and rig the head tilt.
 - [ ] `Idle_Activity.Ponder.FingerOnLipsCurious` — Rig the finger pose and coordinate the eye and head layers.
-- [ ] `Idle_Activity.Ponder.LookAwayDaydream` — Animate an independent gaze drift and relaxed eyelids.
 - [ ] `Idle_Activity.Tidy.Hair` — Separate the loose lock and articulate the reaching hand.
 - [ ] `Idle_Activity.Tidy.Apron` — Separate the apron and hands for contact through the smoothing gesture.
-- [ ] `Etiquette.Bow.FormalDeepBow45Deg` — Rig a forward bend at the waist and coordinate head and hair follow-through.
-- [ ] `Etiquette.Curtsy.RoyalSkirtHold` — Articulate the knees and hands and add separate skirt edges.
-- [ ] `Etiquette.Curtsy.PlayfulOneFoot` — Rig the rear foot, weight-bearing knee, and skirt through the dip.
 - [ ] `Etiquette.Clasp.Apologetic` — Rig both forearms to meet at the clasp and layer the downward glance.
-- [ ] `Reaction.HeadPat.Enjoy` — Register a head hit zone and rig the relaxed eyes and lean.
 - [ ] `Reaction.HeadPat.ShyDodge` — Register a head hit zone and articulate the neck, gaze, and hair.
 - [ ] `Reaction.CheekPoke.Puff` — Register cheek hit zones and add a cheek expression layer.
 - [ ] `Reaction.ShoulderTap.Startle` — Register shoulder hit zones and rig a distinct shoulder and head response.
-- [ ] `Expressions.Smile.Gentle` — Add a smile mouth layer and matching eyelid pose.
-- [ ] `Expressions.Curiosity.HeadTilt` — Separate eyebrow movement from the head pivot.
-- [ ] `Expressions.Sleepy.Droop` — Add partially closed eyelids and control the blink envelope.
-- [ ] `Expressions.Pout.Soft` — Add a pout mouth layer and a downward expression gaze.
-- [ ] `Expressions.Sparkle.Eyes` — Add animated highlight layers clipped to the eye openings.

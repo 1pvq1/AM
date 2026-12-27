@@ -69,12 +69,7 @@ internal fun WaveMotion.armPose(arm: WaveArm): WaveArmPose {
     val sweep = if (lifts(arm)) sweep else 0f
     val side = arm.side
     val shoulderAngle = side * (lift * 3.5f + sweep * 1.5f)
-    val radians = shoulderAngle * (PI / 180)
-    val elbowOffset = arm.elbow - arm.shoulder
-    val elbow = arm.shoulder + Offset(
-        (elbowOffset.x * cos(radians) - elbowOffset.y * sin(radians)).toFloat(),
-        (elbowOffset.x * sin(radians) + elbowOffset.y * cos(radians)).toFloat()
-    )
+    val elbow = arm.rotatedElbow(shoulderAngle)
     val rest = arm.wrist - arm.elbow
     val restAngle = (atan2(rest.x, -rest.y) * (180 / PI)).toFloat()
     val forearmAngle = restAngle + (-side * 347f - restAngle) * lift + side * 5f * sweep
@@ -87,6 +82,15 @@ internal fun WaveMotion.armPose(arm: WaveArm): WaveArmPose {
     val sweepAngle = if (hands == LayeredPose.WAVE_BOTH) 12f else 15f
     val wristAngle = side * (sweepAngle * sweep - 51f * turn * turn)
     return WaveArmPose(shoulderAngle, elbow, forearmAngle, reach, wristAngle, lift)
+}
+
+internal fun WaveArm.rotatedElbow(shoulderAngle: Float): Offset {
+    val radians = shoulderAngle * (PI / 180)
+    val elbowOffset = elbow - shoulder
+    return shoulder + Offset(
+        (elbowOffset.x * cos(radians) - elbowOffset.y * sin(radians)).toFloat(),
+        (elbowOffset.x * sin(radians) + elbowOffset.y * cos(radians)).toFloat()
+    )
 }
 
 private fun lerp(start: Float, end: Float, fraction: Float): Float = start + (end - start) * fraction

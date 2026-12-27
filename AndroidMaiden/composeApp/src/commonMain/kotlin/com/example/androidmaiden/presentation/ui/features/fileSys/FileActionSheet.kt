@@ -21,15 +21,11 @@ import org.jetbrains.compose.ui.tooling.preview.Preview
  *
  * @param node The file system node to perform actions on.
  * @param onEnterClick Callback for opening a folder.
- * @param onRenameClick Callback for renaming the node.
- * @param onDeleteClick Callback for deleting the node.
  */
 @Composable
 fun FileActionSheetContent(
     node: FileSysNode,
     onEnterClick: () -> Unit,
-    onRenameClick: () -> Unit,
-    onDeleteClick: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -56,17 +52,6 @@ fun FileActionSheetContent(
                 modifier = Modifier.clickable { onEnterClick() }
             )
         }
-
-        if (!LocalPrivacy.current.active) ListItem(
-            headlineContent = { Text("Rename") },
-            leadingContent = { Icon(Icons.Default.Edit, contentDescription = "Rename") },
-            modifier = Modifier.clickable { onRenameClick() }
-        )
-        if (!LocalPrivacy.current.active) ListItem(
-            headlineContent = { Text("Delete", color = MaterialTheme.colorScheme.error) },
-            leadingContent = { Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error) },
-            modifier = Modifier.clickable { onDeleteClick() }
-        )
 
         HorizontalDivider()
 
@@ -139,8 +124,6 @@ fun FileActionSheetContentPreview() {
     FileActionSheetContent(
         node = fileSys,
         onEnterClick = {},
-        onRenameClick = {},
-        onDeleteClick = {}
     )
 }
 

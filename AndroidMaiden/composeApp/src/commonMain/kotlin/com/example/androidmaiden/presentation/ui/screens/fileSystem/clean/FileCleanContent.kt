@@ -78,6 +78,7 @@ internal fun FileCleanContent(
     downloadDays: Int = 180,
     loadPage: suspend (CleanReview, CleanupReason?, String, String?, Int) -> List<CleanupFinding> = { _, _, _, _, _ -> emptyList() },
     onVerifyStorage: () -> Unit = {},
+    onCancelReview: (() -> Unit)? = null,
     initialCategory: CleanupReason? = null
 ) {
     var tab by rememberSaveable { mutableStateOf(CleanTab.Review) }
@@ -133,7 +134,7 @@ internal fun FileCleanContent(
     }
     val coverage = when {
         state.busy -> FileContentState.Scanning
-        state.error != null -> FileContentState.Error
+        state.interrupted || state.error != null -> FileContentState.Error
         state.availableVolumes.isEmpty() && requestAccess != null -> FileContentState.PermissionLimited
         review?.status == "Unavailable" -> FileContentState.Unavailable
         missingVolume || review?.status == "Partial" -> FileContentState.Partial
@@ -180,6 +181,13 @@ internal fun FileCleanContent(
             )
             if (privacy.active) com.example.androidmaiden.presentation.privacy.ProtectionHint()
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            state.checks?.let { count ->
+                if (onCancelReview != null) TextButton(onCancelReview) {
+                    Text(stringResource("catalog_cancel") + " · " + formatFileNumber(count),
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"))
+                }
+            }
+            if (state.interrupted) Text(stringResource("fm_interrupted"), Modifier.padding(AppSpacing.medium))
             state.error?.let { Text(privacy.detail(it), Modifier.padding(AppSpacing.medium), color = MaterialTheme.colorScheme.error) }
             state.outcome?.let { result ->
                 TextButton(onClick = { failureDetails = true }, enabled = result.issues.isNotEmpty()) {
@@ -273,10 +281,10 @@ internal fun FileCleanContent(
                                         )
                                     }
                                     item {
-                                        Row {
-                                            if (offset > 0) TextButton({ offset -= CleanPageSize }) { Text("Previous") }
-                                            if (loaded.size > CleanPageSize) TextButton({ offset += CleanPageSize }) { Text("Next") }
-                                        }
+                                        FilePageControls(
+                                            if (offset > 0) ({ offset -= CleanPageSize }) else null,
+                                            if (loaded.size > CleanPageSize) ({ offset += CleanPageSize }) else null
+                                        )
                                     }
                                 }
                                 CleanTab.Bin -> {
@@ -448,6 +456,7 @@ internal fun FileCleanContent(
 }
 
 private fun cleanupReason(reason: CleanupReason) = when (reason) {
+    CleanupReason.Manual -> "Moved by request"
     CleanupReason.EmptyFile -> "Zero bytes · review only"
     CleanupReason.OlderDownload -> "Download age based on modification time · review only"
     CleanupReason.PossibleRemnant -> "Older app media · install status unknown"
@@ -462,6 +471,7 @@ private fun cleanupReason(reason: CleanupReason) = when (reason) {
 }
 
 private fun categoryName(reason: CleanupReason) = when (reason) {
+    CleanupReason.Manual -> "fm_recycle_file"
     CleanupReason.EmptyFile -> "fm_empty_files"
     CleanupReason.Empty -> "fm_empty_folders"
     CleanupReason.ManagedDirectory -> "fm_managed"

@@ -59,8 +59,10 @@ fun SkillsContent(
                         contentPadding = PaddingValues(bottom = 16.dp)
                     ) {
                         SkillArea.entries.forEach { area ->
+                            val areaFeatures = features.filter { it.area == area }
+                            if (areaFeatures.isEmpty()) return@forEach
                             item(key = area.name, span = { GridItemSpan(maxLineSpan) }) { SkillAreaHeading(area) }
-                            items(features.filter { it.area == area }, key = { it.id }) { feature ->
+                            items(areaFeatures, key = { it.id }) { feature ->
                                 FeatureCard(feature, capabilities) {
                                     feature.screen?.let(onNavigate)
                                 }
@@ -72,7 +74,8 @@ fun SkillsContent(
                     }
                 }
             } else {
-                SkillTree(onNavigate = onNavigate, capabilities = capabilities)
+                SkillTree(onNavigate = onNavigate, capabilities = capabilities,
+                    music = features.firstOrNull { it.screen == Screen.MusicAnnouncer })
             }
         }
     }

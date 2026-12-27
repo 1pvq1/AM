@@ -9,12 +9,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.androidmaiden.platform.stringResource
+import com.example.androidmaiden.presentation.ui.theme.core.AppSpacing
 import com.example.androidmaiden.core.util.formatDateTime
 
 enum class FileContentState { Loading, Scanning, Populated, Cached, Empty, Partial, PermissionLimited, Unavailable, Error }
 
 fun fileContentState(status: String?, count: Int, loading: Boolean, verifiedCount: Int? = null): FileContentState = when {
     loading && status != null && status != "Pending" -> FileContentState.Scanning
+    status == "Cached" -> FileContentState.Cached
     status == "Restricted" -> FileContentState.PermissionLimited
     status == "Partial" -> FileContentState.Partial
     status == "Unavailable" || status == "Missing" -> FileContentState.Unavailable
@@ -36,20 +39,20 @@ fun FileContentStatus(
     attemptAt: Long? = null,
     scope: String? = null,
     reason: String? = null,
-    timeLabel: String = "Last verified"
+    timeLabel: String = stringResource("fm_verified")
 ) {
     var details by remember { mutableStateOf(false) }
-    val label = when (state) {
-        FileContentState.Loading -> "Awaiting scan"
-        FileContentState.Scanning -> "Scanning"
-        FileContentState.Populated -> "Indexed"
-        FileContentState.Cached -> "Cached"
-        FileContentState.Empty -> "Verified empty"
-        FileContentState.Partial -> "Partial results"
-        FileContentState.PermissionLimited -> "Restricted"
-        FileContentState.Unavailable -> "Unavailable"
-        FileContentState.Error -> "Scan failed"
-    }
+    val label = stringResource(when (state) {
+        FileContentState.Loading -> "fm_awaiting"
+        FileContentState.Scanning -> "fm_scanning"
+        FileContentState.Populated -> "fm_indexed"
+        FileContentState.Cached -> "fm_cached"
+        FileContentState.Empty -> "fm_empty"
+        FileContentState.Partial -> "fm_partial"
+        FileContentState.PermissionLimited -> "fm_restricted"
+        FileContentState.Unavailable -> "fm_unavailable"
+        FileContentState.Error -> "fm_failed"
+    })
     val canRequest = requestAccess != null &&
         (status == null || status == "Pending" || status == "Partial" || status == "Restricted") &&
         reason !in setOf("ProtectedPath", "ReadOnlyMount", "VolumeUnavailable")
@@ -64,12 +67,12 @@ fun FileContentStatus(
             )
             if (verifiedAt != null) {
                 Text("$timeLabel ${formatDateTime(verifiedAt)}",
-                    Modifier.weight(1f).padding(start = 8.dp),
+                    Modifier.weight(1f).padding(start = AppSpacing.small),
                     style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"))
             } else Spacer(Modifier.weight(1f))
             if (onRefresh != null) {
                 IconButton(onClick = onRefresh, enabled = state != FileContentState.Scanning) {
-                    Icon(Icons.Default.Refresh, "Refresh")
+                    Icon(Icons.Default.Refresh, stringResource("catalog_refresh"))
                 }
             }
         }
@@ -80,7 +83,7 @@ fun FileContentStatus(
                 Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Status details", style = MaterialTheme.typography.titleLarge)
+                Text(stringResource("fm_status_details"), style = MaterialTheme.typography.titleLarge)
                 Text(label)
                 scope?.let { Text(LocalPrivacy.current.path(it), style = MaterialTheme.typography.bodyMedium) }
                 Text(when (reason ?: status) {
@@ -99,7 +102,7 @@ fun FileContentStatus(
                 attemptAt?.let { Text("Last attempt ${formatDateTime(it)}",
                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")) }
                 if (canRequest) Button(onClick = { details = false; requestAccess?.invoke() }) {
-                    Text("Storage access")
+                    Text(stringResource("fm_access"))
                 }
             }
         }

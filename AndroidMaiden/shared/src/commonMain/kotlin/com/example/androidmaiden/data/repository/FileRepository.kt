@@ -1,6 +1,7 @@
 package com.example.androidmaiden.data.repository
 
 import kotlinx.coroutines.flow.*
+import com.example.androidmaiden.domain.service.FileAccess
 import com.example.androidmaiden.domain.service.FileSystemScanner
 import com.example.androidmaiden.domain.service.FileProvider
 import com.example.androidmaiden.data.local.*
@@ -11,6 +12,8 @@ import com.example.androidmaiden.domain.model.StorageLocationInfo
 import kotlinx.coroutines.*
 
 private const val TAG_PATH_BATCH_SIZE = 500
+
+enum class ScanPhase { Idle, Running, Completed, Partial, Unavailable, Failed, Interrupted }
 
 /**
  * Central repository for file metadata management.
@@ -40,6 +43,8 @@ class FileRepository(
     val totalFileCount: Flow<Int> = fileDao.getTotalFileCount()
 
     // 2. Sync Status State
+    private val _scanPhase = MutableStateFlow(ScanPhase.Idle)
+    val scanPhase = _scanPhase.asStateFlow()
     private val _isSyncing = MutableStateFlow(false)
 
     /**
@@ -54,15 +59,22 @@ class FileRepository(
     fun startIncrementalSync() {
         if (!_isSyncing.compareAndSet(expect = false, update = true)) return
 
+        _scanPhase.value = ScanPhase.Running
         repositoryScope.launch {
             try {
-                scanner.syncRoot()
+                _scanPhase.value = when (scanner.syncRoot()) {
+                    FileAccess.Ready -> ScanPhase.Completed
+                    FileAccess.Partial, FileAccess.Restricted -> ScanPhase.Partial
+                    FileAccess.Unavailable, FileAccess.Missing -> ScanPhase.Unavailable
+                    FileAccess.Error -> ScanPhase.Failed
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                // Handle or log synchronization errors
+                _scanPhase.value = ScanPhase.Failed
             }
-        }.invokeOnCompletion {
+        }.invokeOnCompletion { failure ->
+            if (failure != null) _scanPhase.value = ScanPhase.Interrupted
             _isSyncing.value = false
         }
     }
@@ -75,6 +87,9 @@ class FileRepository(
             entities.map { it.toDomain() }
         }
     }
+
+    fun directorySnapshot(path: String) = fileDao.directoryChanges()
+        .conflate().map { fileDao.directorySnapshot(path) }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
     fun observeDirectoryStatus(path: String) = fileDao.observeDirectory(path)
 
@@ -108,16 +123,22 @@ class FileRepository(
         .map { rows -> rows.map { it.toDomain() } }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
     fun classifyPage(volume: String?, category: String?, subcategory: String?, recentSince: Long,
-        search: String, sort: String, limit: Int): Flow<List<FileItem>> =
+        search: String, sort: String, limit: Int, offset: Int = 0): Flow<List<FileItem>> =
         fileDao.observeClassifyPage(volume?.trimEnd('/')?.plus("/") ?: "", volume?.trimEnd('/')?.plus("0"),
             category?.takeUnless { it == "LargeFiles" || it == "RecentFiles" },
             subcategory?.takeUnless { it.endsWith("_all") }, recentSince.takeIf { category == "RecentFiles" },
-            category == "LargeFiles", search, sort, limit)
+            category == "LargeFiles", search, sort, limit, offset)
             .distinctUntilChanged().map { rows -> rows.map { it.toDomain() } }.flowOn(Dispatchers.Default)
 
-    fun organizePage(folder: String?, search: String, include: Set<Long>, exclude: Set<Long>, untagged: Boolean, limit: Int, root: String? = null) =
-        fileDao.observeOrganizePage(folder, search, include, exclude, include.size, untagged, limit, root?.trimEnd('/'))
-            .distinctUntilChanged().map { rows -> rows.map { it.toDomain() } }.flowOn(Dispatchers.Default)
+    fun organizePage(scope: StorageScope, search: String, include: Set<Long>, exclude: Set<Long>,
+        untagged: Boolean, limit: Int, offset: Int): Flow<List<FileWithTags>> {
+        val rows = when (scope) {
+            is StorageScope.Folder -> fileDao.folderPage(scope.path, limit, offset)
+            else -> fileDao.observeOrganizePage(null, search, include, exclude, include.size,
+                untagged, limit, scope.root, offset)
+        }
+        return rows.distinctUntilChanged().map { page -> page.map { it.toDomain() } }.flowOn(Dispatchers.Default)
+    }
 
     /**
      * Lists files directly from the OS file system in real-time.
@@ -140,34 +161,6 @@ class FileRepository(
         return fileDao.searchFiles(query).map { entities ->
             entities.map { it.toDomain() }
         }
-    }
-
-    /**
-     * Deletes a file physically and removes its record from the database.
-     */
-    suspend fun deleteFile(path: String): Boolean {
-        if (privacy?.filesProtected() == true) return false
-        val success = scanner.deleteFile(path)
-        if (success) {
-            fileDao.deleteByPath(path)
-        }
-        return success
-    }
-
-    /**
-     * Renames a file physically and updates its record in the database.
-     */
-    suspend fun renameFile(oldPath: String, newName: String): Boolean {
-        if (privacy?.filesProtected() == true) return false
-        val success = scanner.renameFile(oldPath, newName)
-        if (success) {
-            // Path is the primary key, so we delete old and let sync handle the new one,
-            // or we could manually trigger a folder re-sync.
-            fileDao.deleteByPath(oldPath)
-            fileDao.addDirtyDirectory(FileDirtyDirectory(oldPath.substringBeforeLast('/').ifEmpty { "/" }, false))
-            // Note: The new file will be picked up by the next incremental sync of its parent.
-        }
-        return success
     }
 
     /**

@@ -2,6 +2,23 @@ package com.example.androidmaiden.data.local
 
 import androidx.room.RoomRawQuery
 
+const val LARGE_FILE_BYTES = 50L * 1024 * 1024
+const val RECENT_WINDOW_MS = 7L * 24 * 60 * 60 * 1000
+
+sealed interface StorageScope {
+    data object All : StorageScope
+    data class Volume(val path: String) : StorageScope
+    data class Folder(val path: String) : StorageScope
+
+    val root: String? get() = when (this) {
+        All -> null
+        is Volume -> path
+        is Folder -> path
+    }?.trimEnd('/')
+    val prefix get() = root?.plus("/") ?: ""
+    val upper get() = root?.plus("0")
+}
+
 enum class FileOrder { NAME, DATE, SIZE }
 
 data class FileBucket(val label: String, val total: Int)
@@ -61,7 +78,7 @@ data class ClassifyQuery(
                 append(" AND subcategory = ?")
                 values.add(it)
             }
-            if (large || category == "LargeFiles") append(" AND size > 52428800")
+            if (large || category == "LargeFiles") append(" AND size > $LARGE_FILE_BYTES")
             if (recentSince != null) append(" AND lastModified > $recentSince")
             if (tag != null) append(" AND EXISTS (SELECT 1 FROM file_tag_xref x WHERE x.path = file_metadata.path AND x.tagId = $tag)")
         }

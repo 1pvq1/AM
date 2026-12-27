@@ -116,18 +116,20 @@ class DesktopInferenceEngine internal constructor(
     override fun stopCurrent() { operation.value?.cancel() }
 
     /** Drains old work, probes the exact revision without tier routing and restores on failure. */
-    override suspend fun replace(previous: LocalAiModel, candidate: LocalAiModel,
+    override suspend fun replace(profileSource: LocalAiModel, candidate: LocalAiModel,
                                  validate: suspend () -> Unit, commit: suspend () -> Unit) {
         withContext(Dispatchers.IO) {
             lock.withLock {
                 check(!shuttingDown.value)
                 val prior = loaded?.configuration
-                val profile = profileFor(previous)
+                val profile = profileFor(profileSource)
                 profile.profile.validationError(Runtime.getRuntime().availableProcessors())?.let { error(it) }
+                // Keep the resident engine until all candidate files have passed verification.
+                validate()
+                currentCoroutineContext().ensureActive()
                 router?.report(Residency.Switching, candidate)
                 release(false)
                 try {
-                    validate()
                     val path = File(candidate.path)
                     val key = "${path.canonicalPath}:${path.length()}:${path.lastModified()}"
                     state.value = LocalInferenceStatus(LocalInferenceActivity.LOADING, modelId = candidate.id, modelName = candidate.name)
@@ -146,7 +148,10 @@ class DesktopInferenceEngine internal constructor(
                     release()
                     if (prior != null && !shuttingDown.value) withContext(NonCancellable) {
                         runCatching { prepare(prior.model, profileFor(prior.model).profile, prior.media) }
-                            .onFailure { failure.addSuppressed(it) }
+                            .onFailure {
+                                failure.addSuppressed(it)
+                                router?.report(Residency.Error, prior.model, "Previous files retained. Check storage and reload.")
+                            }
                     }
                     throw failure
                 } finally {
@@ -312,7 +317,7 @@ class DesktopInferenceEngine internal constructor(
         val fingerprint = "${path.canonicalPath}:${path.length()}:${path.lastModified()}"
         val policy = router
         val registered = policy?.library?.jobs?.value?.find { it.installedAt == model.path }
-        if (registered != null) check(registered.phase == Transfer.Ready && !registered.corrupt && !registered.copyRemoved) {
+        if (registered != null) check(registered.phase == Transfer.Ready && registered.integrity == ModelIntegrity.Verified) {
             "Model unavailable. Verify or restore the installed version first."
         }
         if (standby != null && policy?.roomFor(model) != true) {

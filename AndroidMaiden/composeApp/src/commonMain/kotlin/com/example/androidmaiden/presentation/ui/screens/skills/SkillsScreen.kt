@@ -29,14 +29,13 @@ enum class SkillArea(val label: String) {
 /**
  * The Stateful Entry Point for the Skills screen.
  */
-@Preview
 @Composable
 fun SkillsScreen(capabilities: PlatformCapabilities = PlatformCapabilities(), onNavigate: (Screen) -> Unit = {}) {
     // UI State
     var isTreeViewActive by remember { mutableStateOf(false) }
 
     // Feature list with icons
-    val features = listOf(
+    val features = listOfNotNull(
         Feature(
             1,
             stringResource(id = "skills_task_mgmt_title"),
@@ -80,7 +79,9 @@ fun SkillsScreen(capabilities: PlatformCapabilities = PlatformCapabilities(), on
             Screen.Hardware
         ),
         Feature(7, "USB File Transfer", "Copy files between Mac and Android over USB.",
-            Icons.Default.Usb, Screen.UsbFileTransfer, SkillArea.PLATFORM)
+            Icons.Default.Usb, Screen.UsbFileTransfer, SkillArea.PLATFORM),
+        Feature(8, stringResource("music_title"), stringResource("music_description"),
+            Icons.Default.LibraryMusic, Screen.MusicAnnouncer, SkillArea.EXTENDED)
     )
 
     val windowSizeClass = LocalWindowSizeClass.current

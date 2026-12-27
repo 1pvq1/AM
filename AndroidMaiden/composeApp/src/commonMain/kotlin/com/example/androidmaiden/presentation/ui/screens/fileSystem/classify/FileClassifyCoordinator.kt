@@ -40,7 +40,6 @@ import kotlin.time.ExperimentalTime
  * @param onCategorySelect Callback when a category is selected.
  * @param onCategoryBack Callback to deselect the current category.
  * @param onStorageSelect Callback when a storage location is selected.
- * @param onDeleteFile Callback to delete a file.
  */
 @ExperimentalTime
 @Composable
@@ -65,9 +64,9 @@ fun FileClassifyCoordinator(
     onCategorySelect: (FileCategory) -> Unit,
     onCategoryBack: () -> Unit,
     onStorageSelect: (StorageLocationInfo) -> Unit = {},
-    onDeleteFile: (FileItem) -> Unit,
     categoryContent: (@Composable (FileCategory) -> Unit)? = null,
     onMoreSearchResults: (() -> Unit)? = null,
+    onPreviousSearchResults: (() -> Unit)? = null,
     statusContent: @Composable () -> Unit = {}
 ) {
     val isSplitPane = windowSizeClass.widthCategory != WindowSizeCategory.Compact
@@ -93,9 +92,9 @@ fun FileClassifyCoordinator(
         onCategorySelect = onCategorySelect,
         onCategoryBack = onCategoryBack,
         onStorageSelect = onStorageSelect,
-        onDeleteFile = onDeleteFile,
         categoryContent = categoryContent,
         onMoreSearchResults = onMoreSearchResults,
+        onPreviousSearchResults = onPreviousSearchResults,
         statusContent = statusContent
     )
 }
@@ -157,7 +156,6 @@ fun FileClassifyCoordinatorCompactPreview() {
                 onCategorySelect = {},
                 onCategoryBack = {},
                 onStorageSelect = {},
-                onDeleteFile = {}
             )
         }
     }
@@ -200,7 +198,6 @@ fun FileClassifyCoordinatorMediumPreview() {
                 onCategorySelect = {},
                 onCategoryBack = {},
                 onStorageSelect = {},
-                onDeleteFile = {}
             )
         }
     }
@@ -243,7 +240,6 @@ fun FileClassifyCoordinatorExpandedPreview() {
                 onCategorySelect = {},
                 onCategoryBack = {},
                 onStorageSelect = {},
-                onDeleteFile = {}
             )
         }
     }

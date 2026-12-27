@@ -228,6 +228,12 @@ class ModelStorageTest {
                     val fast = repository.discoverLocalModels().first()
                     if (attempt == 0) {
                         assertFails { library.authorize(fast) }
+                        imported.appendText("changed")
+                        library.trust(checkNotNull(library.review.value))
+                        withTimeout(5000) { library.review.first { it == null } }
+                        assertNull(prefs.data.first()[stringPreferencesKey("trusted." + fast.id)])
+                        imported.writeBytes(bytes)
+                        assertFails { library.authorize(fast) }
                         library.trust(checkNotNull(library.review.value))
                         withTimeout(5000) { library.review.first { it == null } }
                         library.change(bundle, Transfer.Queued).join()

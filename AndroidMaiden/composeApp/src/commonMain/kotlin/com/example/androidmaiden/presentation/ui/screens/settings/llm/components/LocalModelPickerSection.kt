@@ -11,8 +11,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.example.androidmaiden.presentation.ui.theme.core.withTabularFigures
 import androidx.compose.foundation.layout.*
 import com.example.androidmaiden.presentation.ui.components.TooltipAction
-import com.example.androidmaiden.domain.models.ModelLibrary
-import com.example.androidmaiden.domain.models.Review
+import com.example.androidmaiden.domain.models.*
 import com.example.androidmaiden.presentation.ui.screens.settings.llm.*
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -52,12 +51,12 @@ fun LocalModelPickerSection(
     openCatalog: (() -> Unit)? = null
 ) {
     val enabled = !uiState.isScanning && !uiState.runtimeBusy
-    val checked = library?.checkedModels?.collectAsState()?.value.orEmpty()
+    val checks = library?.integrity?.collectAsState()?.value.orEmpty()
     val jobs = library?.jobs?.collectAsState()?.value.orEmpty()
     val pending = library?.review?.collectAsState()?.value
     val catalog = library?.catalog?.collectAsState()?.value
-    val installed = remember(jobs, uiState.availableModels, library) {
-        jobs.mapNotNull { library?.installed(it, uiState.availableModels)?.id }.toSet()
+    val managed = remember(jobs) {
+        jobs.filter { it.installedAt != null && it.phase != Transfer.Cancelled }.associateBy { it.installedAt }
     }
     Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.padding(AppSpacing.large), verticalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
@@ -115,22 +114,25 @@ fun LocalModelPickerSection(
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
                     uiState.availableModels.forEach { model ->
+                        val job = managed[model.path]
+                        val state = job?.integrity ?: checks[model.id] ?: ModelIntegrity.Unverified
                         val isSelected = uiState.activeModel?.id == model.id
                         LocalModelItemRow(
                             model = model,
                             isSelected = isSelected,
-                            enabled = enabled && model.isAvailable,
+                            enabled = enabled && model.isAvailable && state != ModelIntegrity.Corrupted &&
+                                (job == null || state == ModelIntegrity.Verified),
                             onClick = { onSelectModel(model.id) }
                         ) {
                             if (library == null || !model.isAvailable) return@LocalModelItemRow
                             val review = pending?.takeIf { it.model.id == model.id }
-                            val verified = model.id in checked || model.id in installed
                             Column {
-                            InstalledVersion(model, library)
-                            if (model.path.startsWith("content:")) return@Column
-                            Fingerprint(model.id, review, catalog?.busy == true, { library.review(model) }, verified) {
-                                library.trust(it)
-                            }
+                                InstalledVersion(model, library)
+                                if (!model.path.startsWith("content:")) {
+                                    Fingerprint(model.id, review, catalog?.busy == true, { library.review(model) }, state) {
+                                        library.trust(it)
+                                    }
+                                }
                             }
                         }
                     }
@@ -242,26 +244,44 @@ private fun ModelAction(label: String, icon: ImageVector, enabled: Boolean, acti
 }
 
 @Composable
-internal fun Fingerprint(id: String, review: Review?, busy: Boolean, check: () -> Unit, verified: Boolean = false, trust: (Review) -> Unit) {
+internal fun Fingerprint(
+    id: String, review: Review?, busy: Boolean, check: () -> Unit,
+    state: ModelIntegrity = ModelIntegrity.Unverified, trust: (Review) -> Unit
+) {
     var open by remember(id, review) { mutableStateOf(review != null) }
     val requester = remember { BringIntoViewRequester() }
-    Column(Modifier.bringIntoViewRequester(requester)) {
-        AssistChip(
-            onClick = { if (review == null) check() else open = !open },
-            enabled = !busy,
-            label = { Text(when {
-                review?.changed == true -> "Unverified · changed"
-                review != null -> "Unverified"
-                verified -> "SHA-256 checked · check again"
-                else -> "Check SHA-256"
-            }, style = MaterialTheme.typography.labelMedium.withTabularFigures()) },
-            leadingIcon = { Icon(Icons.Default.Fingerprint, null) }
-        )
-        if (open && review != null) {
+    val checking = state == ModelIntegrity.Checking
+    val status = when {
+        checking -> state
+        review?.changed == true -> ModelIntegrity.Changed
+        review != null -> ModelIntegrity.AwaitingTrust
+        else -> state
+    }
+    Column(Modifier.bringIntoViewRequester(requester).padding(bottom = AppSpacing.small)) {
+        FlowRow(verticalArrangement = Arrangement.Center, itemVerticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
+            IntegrityLabel(status)
+            if (!checking && state != ModelIntegrity.Removed) {
+                TextButton(check, enabled = !busy) {
+                    Text(if (state == ModelIntegrity.Unverified && review == null) "Check SHA-256" else "Check again")
+                }
+            }
+            if (review != null && !checking) {
+                TextButton({ open = !open }) { Text(if (open) "Hide fingerprint" else "Review fingerprint") }
+            }
+        }
+        if (checking) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (open && review != null && !checking) {
             LaunchedEffect(review) { requester.bringIntoView() }
-            Text("Compare this SHA-256 digest with the publisher before trusting the file.")
+            review.previous?.let {
+                Text("Previously trusted", style = MaterialTheme.typography.labelMedium)
+                DigestText(it)
+            }
+            Text("Compare the current SHA-256 with the publisher before trusting this file.")
             DigestText(review.digest)
-            Button({ trust(review) }, enabled = !busy) { Text("Trust this fingerprint") }
+            Button({ trust(review) }, enabled = !busy) {
+                Text(if (review.changed) "Trust changed fingerprint" else "Trust this fingerprint")
+            }
         }
     }
 }

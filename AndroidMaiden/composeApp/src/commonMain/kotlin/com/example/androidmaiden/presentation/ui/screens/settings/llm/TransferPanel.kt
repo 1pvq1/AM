@@ -11,7 +11,7 @@ import com.example.androidmaiden.presentation.ui.theme.core.*
 /** Shows staging separately from native activation and installed actions. */
 @Composable
 internal fun TransferPanel(job: ModelManifest, router: TierRouter? = null, local: LocalModelUiState? = null,
-    load: ((LocalAiModel) -> Unit)? = null) {
+    load: ((LocalAiModel) -> Unit)? = null, registrationMissing: Boolean = false) {
     val library = router?.library
     val numeric = MaterialTheme.typography.labelLarge.withTabularFigures()
     val percent = (job.received * 100 / job.total.coerceAtLeast(1)).coerceIn(0, 100)
@@ -26,11 +26,11 @@ internal fun TransferPanel(job: ModelManifest, router: TierRouter? = null, local
         return
     }
     if (job.phase == Transfer.Ready) {
-        if (job.corrupt) Text("Corrupted · SHA-256 mismatch", color = MaterialTheme.colorScheme.error)
-        job.issue?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        if (!job.corrupt)
-        Text(catalogText("verified"), style = numeric, color = MaterialTheme.colorScheme.primary)
-        if (router != null) {
+        val integrity = if (registrationMissing && job.integrity == ModelIntegrity.Verified)
+            ModelIntegrity.Unavailable else job.integrity
+        IntegrityLabel(integrity)
+        job.issue?.let { Text(it, style = numeric) }
+        if (router != null && integrity == ModelIntegrity.Verified) {
             val models by router.library.repository.availableModels.collectAsState(emptyList())
             val model = router.library.installed(job, models)
             if (model != null) {
@@ -39,7 +39,9 @@ internal fun TransferPanel(job: ModelManifest, router: TierRouter? = null, local
             }
             else Text(catalogText("unavailable"))
         }
+        if (router != null) ModelRollback(job, router)
     } else {
+        if (job.phase == Transfer.Failed && job.corrupt) IntegrityLabel(ModelIntegrity.Corrupted)
         Text(catalogText(job.phase.name) + " · $percent% · " + sizeLabel(job.received) + " / " + sizeLabel(job.total), style = numeric)
         if (job.phase == Transfer.Downloading && job.bytesPerSecond > 0) {
             val rate = job.bytesPerSecond
@@ -60,8 +62,10 @@ internal fun TransferPanel(job: ModelManifest, router: TierRouter? = null, local
                 Text(catalogText(if (job.phase == Transfer.Paused) "resume" else "retry"))
             }
         }
-        if (job.phase in listOf(Transfer.Failed, Transfer.Ready)) {
-            TextButton({ library?.change(job, Transfer.Queued, reset = true) }) { Text(catalogText("again")) }
+        if (!job.verifyOnly && job.phase in listOf(Transfer.Failed, Transfer.Ready)) {
+            TextButton({ library?.change(job, Transfer.Queued, reset = true) }) {
+                Text(if (job.phase == Transfer.Ready) "Download a separate copy" else catalogText("again"))
+            }
         }
         if (job.phase !in listOf(Transfer.Ready, Transfer.Cancelled)) {
             TextButton({ library?.change(job, Transfer.Cancelled) }) { Text(catalogText("cancel")) }

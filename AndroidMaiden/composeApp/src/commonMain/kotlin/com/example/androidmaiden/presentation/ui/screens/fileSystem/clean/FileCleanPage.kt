@@ -23,7 +23,7 @@ fun FileCleanPage(onBack: () -> Unit, onAnalyze: ((String) -> Unit)? = null) {
     val workspace = LocalFileWorkspace.current
     val scope = rememberCoroutineScope()
     FileCleanContent(state, rules, bin, legacy, onBack,
-        downloadDays = days, loadPage = viewModel::page, onVerifyStorage = viewModel::verifyStorage,
+        onCancelReview = viewModel::cancelReview, downloadDays = days, loadPage = viewModel::page, onVerifyStorage = viewModel::verifyStorage,
         onRefresh = { viewModel.review() },
         onVerify = { viewModel.review(checkDuplicates = true) },
         onStage = viewModel::stage,

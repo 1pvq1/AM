@@ -1,6 +1,9 @@
 package com.example.androidmaiden.presentation.ui.screens.settings
 
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Arrangement
+import com.example.androidmaiden.presentation.ui.theme.core.AppSpacing
 import com.example.androidmaiden.presentation.ui.screens.settings.llm.*
 import com.example.androidmaiden.presentation.ui.screens.settings.llm.sections.*
 import java.io.ByteArrayInputStream
@@ -69,6 +72,31 @@ class SettingsPreviewTest {
             assertTrue(scene.capture("model-activity").isNotEmpty())
         } finally {
             scene.close()
+        }
+    }
+
+    @Test
+    fun modelRecovery() {
+        val model = LocalAiModel("gallery", "Gallery", "/gallery/file.litertlm")
+        val job = ModelManifest("org/model", "a".repeat(40), "model.litertlm", emptyList(),
+            phase = Transfer.Ready, replaces = model.path, corrupt = true)
+        for (width in listOf(360, 800)) {
+            val scene = show(width, 840, theme = if (width == 360) ThemeMode.LIGHT else ThemeMode.DARK) {
+                Column(Modifier.padding(AppSpacing.large), verticalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
+                    ReleaseLabel("Managed", job.revision, ReleaseState.UpdateAvailable)
+                    TransferPanel(job)
+                    RollbackControl(job, setOf("tier.fast"), null) {}
+                    androidx.compose.material3.HorizontalDivider()
+                    IntegrityLabel(ModelIntegrity.Unavailable)
+                    IntegrityLabel(ModelIntegrity.Interrupted)
+                    androidx.compose.material3.HorizontalDivider()
+                    com.example.androidmaiden.presentation.ui.screens.settings.llm.components.Fingerprint(
+                        model.id, Review(model, "b".repeat(64), true, "a".repeat(64)), false, {}, trust = {})
+                }
+            }
+            try {
+                assertTrue(scene.capture("model-recovery-$width").isNotEmpty())
+            } finally { scene.close() }
         }
     }
 

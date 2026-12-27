@@ -3,6 +3,7 @@ package com.example.androidmaiden
 import com.example.androidmaiden.presentation.ui.screens.settings.LocalBuildLabel
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.LocalFileActions
 import android.content.*
+import com.example.androidmaiden.presentation.ui.screens.music.MusicViewModel
 import android.os.*
 import android.util.*
 import androidx.activity.*
@@ -70,8 +71,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val music by lazy { GlobalContext.get().get<MusicViewModel>() }
+
+    override fun onStart() {
+        super.onStart()
+        music.foreground(true)
+    }
+
     override fun onStop() {
-        if (!isChangingConfigurations) actions.background()
+        if (!isChangingConfigurations) {
+            music.foreground(false)
+            actions.background()
+        }
         super.onStop()
     }
 

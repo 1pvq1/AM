@@ -22,6 +22,7 @@ import kotlin.io.path.*
 
 /** Desktop-specific dependency injection module. */
 val platformModule = module {
+    single<MusicFolders> { DesktopMusicFolders() }
     single<SpeechEngine> { DesktopSpeechEngine() }
     single { AttachmentStore(desktopDataDirectory.resolve("media").path, DesktopAttachmentProcessor()) }
     single<SttEngine> { DesktopSttEngine() }

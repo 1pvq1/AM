@@ -11,8 +11,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -20,7 +19,19 @@ import kotlinx.coroutines.withContext
 class FileStorageCoordinator {
     private val mutex = Mutex()
 
-    suspend fun <T> exclusive(action: suspend () -> T): T = mutex.withLock { action() }
+    private var revision = 0L
+
+    suspend fun <T> exclusive(action: suspend () -> T): T = mutex.withLock {
+        revision++
+        action()
+    }
+
+    suspend fun snapshotRevision() = mutex.withLock { revision }
+
+    suspend fun publishIfUnchanged(expected: Long, publish: suspend () -> Unit) = mutex.withLock {
+        check(expected == revision) { "Storage changed during verification. Refresh the review." }
+        publish()
+    }
 }
 
 /** Owns Room reconciliation independently of Android storage access. */
@@ -32,8 +43,8 @@ class FileIndexer(
 ) {
     private val scanLock = Mutex()
     private var initialized = false
-    private val requested = MutableStateFlow(setOf<String>())
-
+    private val registry = Mutex()
+    private val requested = mutableMapOf<String, CompletableDeferred<FileAccess>>()
 
     suspend fun recoverInterrupted() = scanLock.withLock { recoverUnderLock() }
 
@@ -52,22 +63,28 @@ class FileIndexer(
             dao.markVolumeUnavailable(it.path)
             dao.saveVolume(it.copy(state = FileAccess.Unavailable.name, finishedAt = clock.nowMillis()))
         }
-        for (volume in volumes) scanVolume(volume.path)
+        val outcomes = volumes.map { scanVolume(it.path) }.distinct()
+        when (outcomes.size) {
+            0 -> FileAccess.Unavailable
+            1 -> outcomes.single()
+            else -> FileAccess.Partial
+        }
     }
 
-    private suspend fun scanVolume(root: String) {
+    private suspend fun scanVolume(root: String): FileAccess {
         val prior = dao.scanVolume(root)
         val outcome = recordScan(root, recursive = true) { scanTree(root, root) }
         val finished = clock.nowMillis()
         dao.saveVolume(FileScanVolume(root, outcome.name, finished,
             if (outcome == FileAccess.Ready) finished else prior?.lastSuccessfulAt))
+        return outcome
     }
 
-    suspend fun refreshDirectory(path: String, force: Boolean = true) = coalesce("listing:$path") {
+    suspend fun refreshDirectory(path: String, force: Boolean = true) = coalesce("listing:$force:$path") {
         recoverUnderLock()
         val status = dao.scanDirectory(path)
         if (!force && status?.state == FileAccess.Ready.name && status.lastSuccessfulAt != null &&
-            dao.dirtyDirectory(path) == null) return@coalesce
+            dao.dirtyDirectory(path) == null) return@coalesce FileAccess.Ready
         val root = volumeFor(path)
         recordScan(path, recursive = false) { coordinator.exclusive { reconcile(path, root).access } }
     }
@@ -81,29 +98,41 @@ class FileIndexer(
 
     suspend fun checkAccess() = coalesce("access") {
         val mounted = storage.volumes().mapTo(hashSetOf()) { it.path }
+        var outcome = FileAccess.Ready
         for (volume in dao.scanVolumes()) {
-            val current = storage.capability(volume.path)
+            val current = try {
+                storage.capability(volume.path)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                StorageCapability(FileAccess.Error, FileAccess.Error, DirectoryIssue.IoFailure)
+            }
             val capability = if (volume.path in mounted || current.read != FileAccess.Ready) current else
                 StorageCapability(FileAccess.Unavailable, FileAccess.Unavailable, DirectoryIssue.VolumeUnavailable)
             if (capability.read != FileAccess.Ready) {
+                outcome = FileAccess.Partial
                 dao.markVolumeAccess(volume.path, capability.read.name, capability.issue?.name)
                 dao.saveVolume(volume.copy(state = capability.read.name))
             } else if (volume.state == FileAccess.Unavailable.name || volume.state == FileAccess.Restricted.name) {
                 dao.saveVolume(volume.copy(state = "Cached"))
             }
         }
+        outcome
     }
 
-    private suspend fun coalesce(key: String, action: suspend () -> Unit) {
-        while (true) {
-            val current = requested.value
-            if (key in current) return
-            if (requested.compareAndSet(current, current + key)) break
-        }
+    private suspend fun coalesce(key: String, action: suspend () -> FileAccess): FileAccess {
+        val mine = CompletableDeferred<FileAccess>()
+        val pending = registry.withLock { requested.getOrPut(key) { mine } }
+        if (pending !== mine) return pending.await()
         try {
-            scanLock.withLock { action() }
+            val result = scanLock.withLock { action() }
+            mine.complete(result)
+            return result
+        } catch (failure: Throwable) {
+            mine.completeExceptionally(failure)
+            throw failure
         } finally {
-            requested.update { it - key }
+            withContext(NonCancellable) { registry.withLock { requested.remove(key) } }
         }
     }
 

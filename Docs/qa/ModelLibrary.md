@@ -1,6 +1,6 @@
 # Local model library and dispatch
 
-Open Advanced LLM Settings and select an installed LiteRT-LM bundle. For an import, use **Check fingerprint**, compare the SHA-256 with a trusted source and approve the displayed file. Imported models stay separate from managed Hub downloads. The desktop scanner reads Gallery in place. Android supports shared storage with an optional runtime copy. See [model versions and replacement checks](ModelUpdates.md).
+Open Advanced LLM Settings and select an installed LiteRT-LM bundle. For an import, use **Check SHA-256**, compare the SHA-256 with a trusted source and approve the displayed file. Imported models stay separate from managed Hub downloads. The desktop scanner reads Gallery in place. Android supports shared storage with an optional runtime copy. See [model versions and replacement checks](ModelUpdates.md).
 
 Open **Download models** in Advanced LLM Settings or **Browse and download models** in Chat recovery. Choose **Browse curated** to fetch both E2B and E4B, enter a Hub search or inspect an exact owner/repository. A model page links to the publisher's terms and access flow. A token can be replaced or removed under **Hugging Face access**. The Hub client resolves a commit, accepts only files with published LFS sizes and SHA-256 hashes and drops credentials when following redirects to another origin. It supports standalone LiteRT-LM entry points plus same-directory hashed config, tokenizer and weights sidecars. It does not convert other weight formats.
 
@@ -46,4 +46,4 @@ One run per configuration. Each used 37 prefill tokens. Results vary with load, 
 
 The speculative run reported 129 native decode tokens with a 128-token reply budget. Counts are recorded as reported by LiteRT-LM.
 
-Run Gradle from AndroidMaiden with JDK 21. Set ANDROIDMAIDEN_TEST_MODEL to an existing bundle path and rerun the shared JVM tests to include the opt-in model test. The alpha deployment script targets AndroidMaiden Preview.app with a separate profile. Room upgrades are one way. Preserve the old profile when rolling back.
+Run Gradle from AndroidMaiden with JDK 21. Set ANDROIDMAIDEN_TEST_MODEL to an existing bundle path and rerun the shared JVM tests to include the opt-in model test. Launch the current build through `~/Applications/AndroidMaiden.app`. Alpha builds use a separate preview profile. Room upgrades are one way. Preserve the old profile when rolling back.

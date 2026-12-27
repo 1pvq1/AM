@@ -9,6 +9,30 @@ import okio.Buffer
 
 class AttachmentStoreTest {
     @Test
+    fun sentAudioReopensByManagedKeyAndMissingMediaFailsSafely() = runBlocking {
+        val folder = createTempDirectory("reopen-audio").toFile()
+        try {
+            val frames = MicFrames(true)
+            val raw = java.util.Base64.getEncoder().encodeToString(ByteArray(1024))
+            decodeDesktopSpeechEvent("""{"type":"pcm","version":1,"pcm":"$raw","elapsedMillis":32}""", frames)
+            val store = AttachmentStore(folder.path, DesktopAttachmentProcessor())
+            val item = store.import(assertIs<SttEvent.Recorded>(frames.recording()).input)
+            val reopened = AttachmentStore(folder.path, DesktopAttachmentProcessor())
+            val track = reopened.playback(item)
+            assertEquals("chat:" + item.key, track.identity)
+            assertEquals(item.name, track.name)
+            assertEquals(item.size, track.sizeBytes)
+            assertEquals(folder.resolve(item.key).path, track.path)
+            assertFails { reopened.playback(item.copy(key = "../other")) }
+            reopened.collectOrphans(emptySet())
+            assertFails { reopened.playback(item) }
+            Unit
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test
     fun preservesValidFilesRejectsInvalidInputAndCleansUnusedCopies() = runBlocking {
         val folder = createTempDirectory("chat-files").toFile()
         try {

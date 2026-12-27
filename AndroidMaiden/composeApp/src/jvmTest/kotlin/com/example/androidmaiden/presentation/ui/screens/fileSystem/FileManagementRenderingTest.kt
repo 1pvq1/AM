@@ -134,6 +134,13 @@ class FileManagementRenderingTest {
                     }
                 }
             },
+            "file-actions" to {
+                Column {
+                    FileContentStatus(FileContentState.Partial, "Partial", 1_765_405_800_000, onRefresh = {})
+                    FileCommandRows {}
+                    FilePageControls({}, {})
+                }
+            },
             "dashboard" to { wide ->
                 FilesContent(if (wide) 2 else 1,
                     listOf(FileFeature("Organize", "Browse indexed folders", Icons.Default.Folder, Screen.FileOrganize)),

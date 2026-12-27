@@ -39,6 +39,16 @@ internal fun VersionControls(router: TierRouter) {
     jobs.filter { it.phase == Transfer.StagedReady }.forEach { job ->
         key(job.id) { PendingVersion(job, router) }
     }
+    val models by library.repository.availableModels.collectAsState(emptyList())
+    for (job in jobs.filter { it.phase == Transfer.Ready }) {
+        if (!job.copyRemoved && models.none { it.path == job.installedAt && it.isAvailable }) {
+            Text(job.entry + " · Registration unavailable. Reconnect storage and rescan.",
+                style = MaterialTheme.typography.bodyMedium.withTabularFigures())
+            TransferPanel(job, router, registrationMissing = true)
+        } else if (!job.copyRemoved) {
+            ModelRollback(job, router)
+        }
+    }
     RuntimeCopies(router, jobs)
     CopyApproval(library)
 }
@@ -52,7 +62,16 @@ private fun RuntimeCopies(router: TierRouter, jobs: List<ModelManifest>) {
     for (model in models) {
         val job = jobs.find { it.rootId.startsWith("content:") && it.installedAt == model.path && it.phase == Transfer.Ready }
         if (job != null || "/files/imports/" in model.path) {
-            TextButton({ router.reclaim(model, job) }) { Text("Remove runtime copy · " + model.name) }
+            var removing by remember(model.id, job) { mutableStateOf(false) }
+            TextButton({ removing = true }) { Text("Remove runtime copy · " + model.name) }
+            if (removing) AlertDialog(
+                onDismissRequest = { removing = false },
+                title = { Text("Remove private copy of " + model.name + "?") },
+                text = { Text(if (job == null) "Keep the original document. To use this model again, import it from the original location."
+                    else "The shared files will stay in place. Restore this copy before using it for rollback.") },
+                confirmButton = { TextButton({ removing = false; router.reclaim(model, job) }) { Text("Remove private copy") } },
+                dismissButton = { TextButton({ removing = false }) { Text("Cancel") } }
+            )
         }
     }
     jobs.filter { it.copyRemoved && it.phase == Transfer.Ready }.forEach { job ->
@@ -98,14 +117,15 @@ internal fun InstalledVersion(model: LocalAiModel, library: ModelLibrary) {
         Text("Shared document · select to check access", style = MaterialTheme.typography.labelMedium)
         return
     }
-    val existing = jobs.find { it.installedAt == model.path && it.phase == Transfer.Ready ||
-        library.installed(it, listOf(model)) != null }
+    val existing = jobs.find { it.installedAt == model.path && it.phase != Transfer.Cancelled }
     val link = existing?.modelId ?: links[model.id]
     val builds = (sources.values.flatMap { it.builds } + catalog.bundles).distinctBy { it.modelId }
-    val latest = builds.find { it.modelId == link }
-    val hash = hashes[model.id] ?: existing?.hash
-    val update = latest != null && latest.id != existing?.id && if (existing != null)
-        latest.revision != existing.revision && latest.differsFrom(existing) else hash != null && latest.hash != hash
+    val issues by versions.issues.collectAsState()
+    val latest = builds.find { it.modelId == link && it.repo !in issues }
+    val baselines by versions.sourceDigests.collectAsState()
+    val observed = hashes[model.id]
+    val hash = existing?.hash ?: observed
+    val release = releaseState(existing, link, latest, observed, baselines[model.id])
     var show by remember(model.id) { mutableStateOf(false) }
     val numeric = MaterialTheme.typography.labelMedium.withTabularFigures()
     val scope = when {
@@ -114,28 +134,25 @@ internal fun InstalledVersion(model: LocalAiModel, library: ModelLibrary) {
         existing.rootId.startsWith("content:") -> "Shared · runtime copy"
         else -> "Managed"
     }
-    val badge = when {
-        existing?.corrupt == true -> "Corrupted"
-        update -> "Update available"
-        latest != null && hash != null && latest.hash == hash -> "Up to date"
-        link != null && hash == null -> "Check fingerprint"
-        else -> null
-    }
-    Text(listOfNotNull(scope, existing?.revision?.take(10), badge)
-        .joinToString(" · "), style = numeric, color = MaterialTheme.colorScheme.primary)
+    ReleaseLabel(scope, existing?.revision, release)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
         TextButton({ show = !show }) { Text(if (show) "Hide version" else "Source and version") }
-        if (update && latest != null && jobs.none { it.id == latest.id && it.phase != Transfer.Cancelled }) {
-            FilledTonalButton({ library.download(latest, model.id) }) { Text("Download " + sizeLabel(latest.total)) }
+        if (release in setOf(ReleaseState.UpdateAvailable, ReleaseState.SourceDiffers) && latest != null && jobs.none { it.id == latest.id && it.phase != Transfer.Cancelled }) {
+            FilledTonalButton({ library.download(latest, model.id) }) { Text("Stage " + sizeLabel(latest.total), style = numeric) }
+        }
+    }
+    if (existing?.integrity in setOf(ModelIntegrity.Corrupted, ModelIntegrity.Unavailable) && existing != null) {
+        TextButton({ library.change(existing, Transfer.Queued, reset = true) }) {
+            Text("Download a separate repair · " + sizeLabel(existing.total), style = numeric)
         }
     }
     if (show) {
         Text(link ?: "No update source. Inspect a repository in the catalog and check SHA-256 to match it.",
             style = numeric)
         existing?.rootId?.takeIf { it.isNotBlank() }?.let { Text(it, style = numeric) }
-        if (hash != null) DigestText(hash)
-        if (existing?.corrupt == true) {
-            TextButton({ library.change(existing, Transfer.Queued, reset = true) }) { Text("Re-download") }
+        if (hash != null) {
+            Text(if (existing == null) "Observed SHA-256" else "Expected SHA-256 from the installed manifest", style = numeric)
+            DigestText(hash)
         }
         if (existing == null) {
             builds.forEach { build ->
@@ -163,9 +180,13 @@ internal fun PendingVersion(job: ModelManifest, router: TierRouter) {
     val tiers by router.tiers.collectAsState()
     val jobs by library.jobs.collectAsState()
     val states by library.swaps.collectAsState()
-    val old = models.find { it.id == job.replaces }
-    val previous = jobs.firstOrNull { old != null && library.installed(it, models)?.id == old.id }
-    val bindings = SwitchChoice(active?.id == job.replaces, tiers.fast == job.replaces, tiers.quality == job.replaces)
+    val previous = jobs.firstOrNull { job.replaces != null && it.installedAt == job.replaces && it.phase == Transfer.Ready }
+    val old = models.find { it.id == job.replaces } ?: previous?.let {
+        val path = checkNotNull(it.installedAt)
+        LocalAiModel(path, it.entry, path, sizeBytes = it.total, isAvailable = false)
+    }
+    val selected by library.selectedId.collectAsState()
+    val bindings = SwitchChoice((selected ?: active?.id) == job.replaces, tiers.fast == job.replaces, tiers.quality == job.replaces)
     VersionReview(job, old, previous, bindings, states[job.id],
         { choice, stop -> router.confirm(job, choice, stop) }, { library.reject(job) })
 }
@@ -183,7 +204,7 @@ private fun BundleCapabilities.summary() = listOf(
 internal fun VersionReview(job: ModelManifest, old: LocalAiModel?, previous: ModelManifest?, bindings: SwitchChoice,
                            status: SwitchStatus?, confirm: (SwitchChoice, Boolean) -> Unit, reject: () -> Unit) {
     var choice by remember(job.id, bindings) { mutableStateOf(bindings) }
-    val canRemove = previous != null && previous.rootId.isNotEmpty() && !previous.rootId.startsWith("content:") &&
+    val canRemove = old?.isAvailable == true && previous?.integrity == ModelIntegrity.Verified && previous.rootId.isNotEmpty() && !previous.rootId.startsWith("content:") &&
         choice.copy(remove = false) == bindings
     val progress = when (status?.phase) {
         AtomicSwapState.WaitingForIdle -> "Finishing the current request…"
@@ -194,6 +215,12 @@ internal fun VersionReview(job: ModelManifest, old: LocalAiModel?, previous: Mod
     val numeric = MaterialTheme.typography.bodySmall.withTabularFigures()
     Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
         Column(Modifier.fillMaxWidth().padding(AppSpacing.medium), verticalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
+            if (job.corrupt) {
+                IntegrityLabel(ModelIntegrity.Corrupted)
+                Text(job.issue ?: "Replacement failed verification. The original is unchanged.")
+                TextButton(reject) { Text("Discard failed replacement") }
+                return@Column
+            }
             Text("Verified · Review replacement", style = MaterialTheme.typography.titleMedium)
             Text(old?.name ?: "Reconnect the previous model and rescan.", style = MaterialTheme.typography.titleSmall)
             Text((previous?.revision?.take(12) ?: "External") + " · " + (old?.let { sizeLabel(it.sizeBytes) } ?: "Unavailable") +
@@ -214,8 +241,8 @@ internal fun VersionReview(job: ModelManifest, old: LocalAiModel?, previous: Mod
                 if (bindings.active) Choice("Use for active model", choice.active) { choice = choice.copy(active = it, remove = false) }
                 if (bindings.fast) Choice("Move Fast", choice.fast) { choice = choice.copy(fast = it, remove = false) }
                 if (bindings.quality) Choice("Move Quality", choice.quality) { choice = choice.copy(quality = it, remove = false) }
-                if (canRemove) Choice("Remove old files after the test passes", choice.remove) { choice = choice.copy(remove = it) }
-                else Text("Keep the previous files", style = numeric)
+                if (canRemove) Choice("Delete previous files after testing and give up rollback", choice.remove) { choice = choice.copy(remove = it) }
+                else Text("Previous files will be kept.", style = numeric)
                 Text("A short local test runs before switching. It stays out of chat history.", style = numeric)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
                     Button({ confirm(choice.copy(remove = choice.remove && canRemove), false) }, enabled = old != null) {

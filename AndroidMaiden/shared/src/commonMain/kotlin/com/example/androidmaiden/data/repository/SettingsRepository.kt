@@ -58,6 +58,11 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
 
     private object Keys {
         val DOWNLOAD_DAYS = intPreferencesKey("clean_download_days")
+        val MUSIC_PANEL = stringPreferencesKey("music_panel")
+        val MUSIC_DRAWER_WIDTH = floatPreferencesKey("music_drawer_width")
+        val MUSIC_SPLIT = floatPreferencesKey("music_panel_fraction")
+        val MUSIC_LAYOUT = stringPreferencesKey("music_layout")
+        val MUSIC_BACKGROUND = booleanPreferencesKey("music_background")
         val MINI_PLAYER = booleanPreferencesKey("audio_mini_player")
         val IMMERSIVE_DISPLAY = booleanPreferencesKey("immersive_display")
         val LAST_CHAT_SESSION = stringPreferencesKey("last_chat_session")
@@ -113,6 +118,36 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     suspend fun saveDownloadDays(days: Int) {
         require(days in 1..36500)
         dataStore.edit { it[Keys.DOWNLOAD_DAYS] = days }
+    }
+
+    val musicPanel = dataStore.data.map { prefs ->
+        val defaults = MusicPanelPreferences()
+        MusicPanelPreferences(
+            mode = MusicPanelLayoutMode.entries.find { it.name == prefs[Keys.MUSIC_PANEL] } ?: defaults.mode,
+            drawerWidthDp = prefs[Keys.MUSIC_DRAWER_WIDTH]?.takeIf { it.isFinite() && it > 0f },
+            splitFraction = prefs[Keys.MUSIC_SPLIT]?.takeIf { it in 0f..1f } ?: defaults.splitFraction
+        )
+    }.distinctUntilChanged()
+
+    suspend fun saveMusicPanelMode(mode: MusicPanelLayoutMode) {
+        dataStore.edit { it[Keys.MUSIC_PANEL] = mode.name }
+    }
+
+    suspend fun saveMusicPanelWidth(mode: MusicPanelLayoutMode, width: Float) {
+        require(width.isFinite() && width > 0f)
+        val key = if (mode == MusicPanelLayoutMode.OVERLAY_DRAWER) Keys.MUSIC_DRAWER_WIDTH else Keys.MUSIC_SPLIT
+        dataStore.edit { it[key] = width }
+    }
+
+    val musicLayout = dataStore.data.map { it[Keys.MUSIC_LAYOUT] }.distinctUntilChanged()
+    val musicBackground = dataStore.data.map { it[Keys.MUSIC_BACKGROUND] ?: false }.distinctUntilChanged()
+
+    suspend fun saveMusicLayout(layout: String) {
+        dataStore.edit { it[Keys.MUSIC_LAYOUT] = layout }
+    }
+
+    suspend fun saveMusicBackground(enabled: Boolean) {
+        dataStore.edit { it[Keys.MUSIC_BACKGROUND] = enabled }
     }
 
     val miniPlayerEnabled = dataStore.data.map { it[Keys.MINI_PLAYER] ?: false }.distinctUntilChanged()

@@ -75,6 +75,8 @@ class NavigationViewModel(
         reviewPath = path
     }
 
+    internal var requestedChat by mutableStateOf<com.example.androidmaiden.data.local.ChatSession?>(null)
+
     fun navigateTo(screen: Screen) {
         reviewPath = null
         shortcut = null

@@ -1,6 +1,8 @@
 package com.example.androidmaiden.presentation.ui.screens.settings.appearance
 
 import com.example.androidmaiden.presentation.ui.components.LocalSettingsHeaderProvided
+import com.example.androidmaiden.presentation.ui.screens.music.LocalMusic
+import com.example.androidmaiden.domain.model.MusicPanelLayoutMode
 import androidx.compose.runtime.CompositionLocalProvider
 import com.example.androidmaiden.domain.model.DisplayOption
 import com.example.androidmaiden.domain.model.DeveloperDisplaySettings
@@ -238,6 +240,21 @@ internal fun ChatDeveloperSettingsGroup(
                 option(DisplayOption.ATTACHMENTS, advanced = true)
                 option(DisplayOption.EXPORT, advanced = true)
             }
+            LocalMusic.current?.let { music ->
+                val prefs = music.options.collectAsState().value
+                SettingsGroup(title = stringResource("music_title")) {
+                    SettingRow(SettingTarget.MUSIC_PANEL) {
+                        MusicPanelPicker(prefs.panel.mode, music::setPanelMode)
+                    }
+                    SettingRow(SettingTarget.MUSIC_BACKGROUND) {
+                        DisplaySwitch("settings_music_background", prefs.background, music::setBackground)
+                    }
+                    SettingRow(SettingTarget.MINI_PLAYER) {
+                        DisplaySwitch("settings_mini_player", prefs.mini, music::setMini)
+                    }
+                    music.error.collectAsState().value?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
+                }
+            }
             SettingsGroup(title = stringResource("dev_privacy")) {
                 option(DisplayOption.PROTECT, privacy = true)
                 option(DisplayOption.NAMES, privacy = true)
@@ -271,4 +288,18 @@ private fun ChatSettingSwitch(
         }
         Switch(checked = checked, onCheckedChange = null)
     }
+}
+
+@Composable
+internal fun MusicPanelPicker(mode: MusicPanelLayoutMode, select: (MusicPanelLayoutMode) -> Unit) {
+    RichPicker(
+        icon = Icons.Default.ViewColumn,
+        title = stringResource("music_panel"),
+        selected = mode,
+        options = listOf(
+            MusicPanelLayoutMode.OVERLAY_DRAWER to stringResource("music_overlay"),
+            MusicPanelLayoutMode.RESIZABLE_SPLIT to stringResource("music_split")
+        ),
+        onSelect = select
+    )
 }

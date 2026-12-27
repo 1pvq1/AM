@@ -54,14 +54,16 @@ class FileDiagnosticsRepository(
             snapshot.totals.latestModified, snapshot.largest.map { FolderSummaryItem(it.entry, it.indexedBytes) }, app, coverage)
     }
 
-    suspend fun query(path: String, query: FolderQuery): List<FolderQueryResult> = withContext(Dispatchers.Default) {
+    val changes = dao.directoryChanges()
+
+    suspend fun query(path: String, query: FolderQuery, offset: Int = 0, limit: Int = 101): List<FolderQueryResult> = withContext(Dispatchers.Default) {
         if (query == FolderQuery.Duplicates) {
             return@withContext cleanup.duplicatesIn(path).map { FolderQueryResult(it.file, it.keeper) }
         }
-        dao.folderIndex(path).entries.asSequence()
-            .filter { !it.isDirectory && if (query == FolderQuery.Large) it.size >= 100_000_000 else !it.tagged }
-            .sortedByDescending { it.size }
-            .map { FolderQueryResult(it) }.toList()
+        require(offset >= 0 && limit in 1..301)
+        val root = path.trimEnd('/')
+        dao.diagnosticPage("$root/", "${root}0", query == FolderQuery.Large, limit, offset)
+            .map { FolderQueryResult(it) }
     }
 
 }
