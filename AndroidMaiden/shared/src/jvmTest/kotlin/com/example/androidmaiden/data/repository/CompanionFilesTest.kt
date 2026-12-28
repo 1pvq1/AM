@@ -7,6 +7,27 @@ import okio.Path.Companion.toPath
 
 class CompanionFilesTest {
     @Test
+    fun privateLrcAndEditionCommitTogetherAndRejectStaleResults() = runBlocking {
+        val folder = createTempDirectory().toFile()
+        try {
+            val files = CompanionFiles(folder.path.toPath())
+            val key = trackKey("track")
+            val lrc = "[00:12.400]One"
+            val edition = LyricEdition("AI", lrc, matchedLines = 1)
+            files.saveAlignment(key, LyricShelf(), edition, lrc)
+            assertEquals(lrc, folder.listFiles()!!.single { it.extension == "lrc" }.readText())
+            val reopened = CompanionFiles(folder.path.toPath())
+            assertEquals(edition.id, reopened.lyrics(key).choice)
+            assertFails { files.saveAlignment(key, LyricShelf(), edition.copy(id = "new"), lrc) }
+            assertEquals(1, folder.listFiles()!!.count { it.extension == "lrc" })
+            assertEquals(listOf(edition), reopened.lyrics(key).editions)
+        } finally {
+            folder.deleteRecursively()
+        }
+        Unit
+    }
+
+    @Test
     fun reloadRestoresTrackBoundEditionsSelectionAndInterruptedExchange() = runBlocking {
         val folder = createTempDirectory().toFile()
         try {

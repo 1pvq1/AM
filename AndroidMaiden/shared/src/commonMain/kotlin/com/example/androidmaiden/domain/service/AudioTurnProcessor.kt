@@ -30,7 +30,7 @@ fun audioWindowCount(duration: Long): Int =
     1 + ((duration - 20_000).coerceAtLeast(0) + 18_999).div(19_000).toInt()
 
 /** Only the final answer enters the public text stream. Windows never become chat turns. */
-class AudioTurnProcessor(private val service: LlmService) {
+class AudioTurnProcessor(private val service: LlmService, private val matchSource: Boolean = false) {
     fun stream(
         request: LlmTurnRequest,
         key: String,
@@ -44,7 +44,7 @@ class AudioTurnProcessor(private val service: LlmService) {
         require(request.parts.none { it is ChatContentPart.Audio })
         val total = duration?.let(::audioWindowCount)
         val done = mutableListOf<AudioSegment>()
-        val lyrics = LyricTranscript(intent)
+        val lyrics = LyricTranscript(intent, matchSource)
         val findings = StringBuilder()
         val answer = StringBuilder()
         val question = request.prompt.ifBlank { "Describe this recording." }

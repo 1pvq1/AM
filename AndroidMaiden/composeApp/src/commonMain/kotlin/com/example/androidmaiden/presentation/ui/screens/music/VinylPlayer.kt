@@ -130,7 +130,8 @@ private fun VinylLyrics(state: MusicUiState, seek: (Long) -> Unit, height: Dp) {
             }
             return@Box
         }
-        val index = lyrics.indexAt(state.positionMs, state.durationMs)
+        val timing = lyrics.cursorAt(state.positionMs, state.durationMs)
+        val index = timing.index
         val target = index.coerceAtLeast(0).toFloat()
         val slide = remember(lyrics) { Animatable(target) }
         val reduced = limitVoiceMotion()
@@ -155,8 +156,9 @@ private fun VinylLyrics(state: MusicUiState, seek: (Long) -> Unit, height: Dp) {
                 .padding(horizontal = AppSpacing.small, vertical = AppSpacing.tiny),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 val title = if (height >= Tokens.lyricPanel * scale) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium
-                Text(cue.text, style = if (emphasis) title else MaterialTheme.typography.bodyMedium,
-                    color = if (emphasis) Paint.gold else Paint.paper, fontFamily = FontFamily.Serif,
+                val end = if (emphasis) cue.sungEnd(timing, reduced) else 0
+                Text(cue.highlighted(end, Paint.gold), style = if (emphasis) title else MaterialTheme.typography.bodyMedium,
+                    color = Paint.paper, fontFamily = FontFamily.Serif,
                     fontWeight = if (emphasis) FontWeight.Bold else FontWeight.Normal,
                     textAlign = TextAlign.Center, maxLines = if (emphasis) 2 else 1, overflow = TextOverflow.Ellipsis)
                 if (emphasis && cue.translation != null) {

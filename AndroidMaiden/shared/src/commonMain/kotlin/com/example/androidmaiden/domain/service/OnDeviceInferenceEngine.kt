@@ -11,6 +11,11 @@ import kotlinx.coroutines.flow.*
 interface OnDeviceInferenceEngine {
     suspend fun audioEvidenceBudget(model: LocalAiModel, request: LlmTurnRequest): Int = 1200
 
+    suspend fun capabilities(model: LocalAiModel): LlmModelCapabilities {
+        val inputs = inputs(model)
+        return LlmModelCapabilities(inputs.images > 0, inputs = inputs)
+    }
+
     suspend fun inputs(model: LocalAiModel): ModelInputCapabilities = ModelInputCapabilities()
 
     /** Request-scoped events. LlmService supplies the terminal outcome. */

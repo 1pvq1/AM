@@ -68,7 +68,7 @@ class InstalledMediaTest {
             } finally {
                 sampler.cancelAndJoin()
             }
-            println("Total ${start.elapsedNow()} peak RSS ${peakKiB / 1024} MiB $answer")
+            println("Total ${start.elapsedNow()} peak RSS ${peakKiB / 1024} MiB, response length ${answer.length}")
             assertTrue(answer.isNotBlank())
             return answer
         }

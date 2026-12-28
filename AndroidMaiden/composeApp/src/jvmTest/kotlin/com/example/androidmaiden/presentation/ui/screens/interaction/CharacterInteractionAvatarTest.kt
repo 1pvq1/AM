@@ -66,6 +66,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -402,6 +403,15 @@ class CharacterInteractionAvatarTest {
     }
 
     @Test
+    fun estimatesAreDisplayOnlyAndNeverInferAudioOrCacheCounts() {
+        val request = LlmTurnRequest("hello", emptyList())
+        val estimate = assertNotNull(request.textEstimate(12))
+        assertTrue(estimate.estimatedPrompt && estimate.estimatedCompletion)
+        assertNull(estimate.cachedTokens)
+        assertNull(request.copy(parts = listOf(ChatContentPart.Audio(ByteArray(44)))).textEstimate(12))
+    }
+
+    @Test
     fun contextDetailsReceiveUsageWithDeveloperModeOffAndResetAtANewContext() = runTest {
         val usage = LlmUsage(promptTokens = 120, completionTokens = 19, cachedTokens = 24)
         withChat(flowOf(), typedReply = { request ->
@@ -418,6 +428,53 @@ class CharacterInteractionAvatarTest {
             model.startNewContext()
             runCurrent()
             assertEquals(ChatTurnMetrics(), model.metrics.value)
+        }
+    }
+
+    @Test
+    fun stoppedLoopKeepsPartialReplyAndRoutedModelOutOfNextPrompt() = runTest {
+        val calls = mutableListOf<LlmTurnRequest>()
+        withChat(flowOf(), typedReply = { request ->
+            calls += request
+            flow {
+                emit(LlmTurnEvent.Progress(InferencePhase.PROCESSING, "routed", 2048, 256))
+                if (calls.size == 1) {
+                    emit(LlmTurnEvent.TextDelta("partial"))
+                    throw GenerationLoop()
+                }
+                emit(LlmTurnEvent.TextDelta("OK"))
+                emit(LlmTurnEvent.Finished())
+            }
+        }) { vm, dao, _ ->
+            vm.sendPrompt()
+            runCurrent()
+            val row = dao.savedMessages().last()
+            assertTrue(row.loopStopped)
+            assertEquals("partial", row.message)
+            assertEquals("routed", row.runtimeModel)
+            assertEquals(256, vm.metrics.value.replyLimit)
+            assertEquals(1, calls.size)
+            assertFalse(vm.isSending)
+            vm.sendPrompt()
+            runCurrent()
+            assertEquals(2, calls.size)
+            assertFalse(calls.last().history.any { it.message == "partial" })
+        }
+    }
+
+    @Test
+    fun browsingProvidersDoesNotCommitUntilModelSelection() = runTest {
+        withChat(flowOf("Reply"), lanModels = listOf("one", "two")) { model, _, settings ->
+            model.onTextChanged("Keep my draft")
+            val lan = model.availableProviders.single { it.id == "local" }
+            assertEquals(listOf("one", "two"), model.browseModels(lan).keys.toList())
+            assertEquals("gemini", settings.selectedProviderId.first())
+            model.chooseChatModel(lan, "two")
+            runCurrent()
+            assertEquals("local", settings.selectedProviderId.first())
+            assertEquals("two", settings.selectedModel.first())
+            assertEquals("two", model.selectedModel)
+            assertEquals("Keep my draft", model.composer.value.text)
         }
     }
 
@@ -575,6 +632,37 @@ class CharacterInteractionAvatarTest {
     }
 
     @Test
+    fun previousRecordingRequiresExplicitApproval() = runTest {
+        withAudioDraft { vm, _, ready, calls ->
+            ready.complete(Unit)
+            vm.attachments.first { it.second.singleOrNull()?.waveform != null }
+            vm.sendMessage()
+            runCurrent()
+            vm.onTextChanged("try to transcribe again")
+            vm.sendMessage()
+            runCurrent()
+            assertEquals(1, calls.size)
+            val pending = assertNotNull(vm.fileReview)
+            assertEquals("clip.wav", pending.files.single().name)
+            vm.cancelPendingSend()
+            vm.confirmReview(pending)
+            assertEquals(1, calls.size)
+            assertEquals("try to transcribe again", vm.composer.value.text)
+            vm.sendMessage()
+            runCurrent()
+            val updated = assertNotNull(vm.fileReview)
+            vm.confirmReview(pending)
+            assertSame(updated, vm.fileReview)
+            vm.confirmReview(updated)
+            vm.progress.first { it == null }
+            assertEquals(null, vm.generationError)
+            runCurrent()
+            assertEquals(2, calls.size)
+            assertTrue(calls.last().parts.single() is ChatContentPart.Audio)
+        }
+    }
+
+    @Test
     fun removingWhilePreparingCancelsPendingSendAndRetainsText() = runTest {
         withAudioDraft { vm, _, ready, calls ->
             vm.onTextChanged("Keep this")
@@ -624,6 +712,8 @@ class CharacterInteractionAvatarTest {
                 delay(50)
                 emit(LlmTurnEvent.Progress(InferencePhase.PROCESSING))
                 delay(50)
+                emit(LlmTurnEvent.Progress(InferencePhase.THINKING))
+                delay(50)
                 emit(LlmTurnEvent.TextDelta("hello"))
                 delay(50)
                 emit(LlmTurnEvent.Finished())
@@ -634,6 +724,8 @@ class CharacterInteractionAvatarTest {
             assertEquals(TurnPhase.LOADING, vm.progress.value?.phase)
             advanceTimeBy(51)
             assertEquals(TurnPhase.PROCESSING, vm.progress.value?.phase)
+            advanceTimeBy(51)
+            assertEquals(TurnPhase.THINKING, vm.progress.value?.phase)
             advanceTimeBy(51)
             assertEquals(TurnPhase.STREAMING, vm.progress.value?.phase)
             vm.stopMessage()
@@ -765,6 +857,7 @@ class CharacterInteractionAvatarTest {
         toolReply: ((CharacterToolSession) -> Flow<LlmTurnEvent>)? = null,
         settingsReadDelayMillis: Long = 0,
         supportedProvider: (String) -> Boolean = { true },
+        lanModels: List<String>? = null,
         typedReply: ((LlmTurnRequest) -> Flow<LlmTurnEvent>)? = null,
         seed: suspend (ChatDao, SettingsRepository) -> Unit = { _, _ -> },
         sttEngine: SttEngine? = null,
@@ -793,6 +886,7 @@ class CharacterInteractionAvatarTest {
             override fun generateTurn(prompt: String, history: List<ChatMessage>, tools: CharacterToolSession) =
                 toolReply?.invoke(tools) ?: super.generateTurn(prompt, history, tools)
             override fun streamTurn(request: LlmTurnRequest) = typedReply?.invoke(request) ?: super.streamTurn(request)
+            override suspend fun getLanModels() = lanModels ?: getAvailableModels()
             override suspend fun getAvailableModels() = if (files != null) listOf("test") else emptyList()
             override suspend fun modelCapabilities(modelId: String?) = LlmModelCapabilities(inputs = inputs)
             override suspend fun validate() = true

@@ -317,6 +317,14 @@
     <string name="music_artist">Неизвестный исполнитель</string>
     <string name="music_album">Альбом</string>
     <string name="music_composer">Музыка</string>
+    <string name="music_sync_action">По вокалу</string>
+    <string name="music_sync_hint">Модель на устройстве сохранит новую версию и файл LRC в приложении.</string>
+    <string name="music_sync_label">Локальная синхронизация</string>
+    <string name="music_sync_running">Сопоставление с вокалом…</string>
+    <string name="music_sync_other">Обработка другой песни…</string>
+    <string name="music_sync_saved">LRC сохранён · строк</string>
+    <string name="music_sync_partial">Экспортируются только совпавшие строки. Остальные прокручиваются приблизительно.</string>
+    <string name="music_sync_unmatched">Нет надёжных совпадений. Выберите другую модель или импортируйте LRC.</string>
     <string name="music_lyrics_estimated">Примерное время</string>
     <string name="music_lyrics_missing">Нет встроенного текста</string>
     <string name="music_no_album">Неизвестный альбом</string>
@@ -805,7 +813,7 @@
     <string name="turn_dispatch">Отправка…</string>
     <string name="turn_prepare">Подготовка данных…</string>
     <string name="turn_load">Загрузка %1$s…</string>
-    <string name="turn_process">Размышление…</string>
+    <string name="turn_process">Обработка…</string>
     <string name="turn_assemble">Подготовка ответа…</string>
     <string name="turn_wait">Ожидание…</string>
     <string name="turn_audio">Анализ аудио…</string>
@@ -892,4 +900,22 @@
     <string name="assistant_continue">Продолжить</string>
     <string name="assistant_more">Ещё</string>
     <string name="project_default">Стандартная</string>
+    <string name="chat_reply_budget">Бюджет ответа</string>
+    <string name="chat_model_passes">Запросы модели</string>
+    <string name="chat_context_occupancy">Контекст последнего запроса</string>
+    <string name="chat_estimate_note">≈ Оценка по длине текста</string>
+    <string name="chat_cache_unknown">Данные кеша недоступны</string>
+    <string name="thinking_mode">Рассуждение</string>
+    <string name="thinking_default">По умолчанию</string>
+    <string name="thinking_off">Выкл.</string>
+    <string name="thinking_low">Низкий</string>
+    <string name="thinking_medium">Средний</string>
+    <string name="thinking_high">Высокий</string>
+    <string name="thinking_custom">Свой</string>
+    <string name="thinking_apply">Применить</string>
+    <string name="thinking_budget">На рассуждение до %1$d из %2$d токенов ответа.</string>
+    <string name="chat_model_changed">Смена модели · %1$s → %2$s</string>
+    <string name="chat_loop_stopped">Повтор остановлен</string>
+    <string name="chat_adjust_settings">Настроить</string>
+    <string name="chat_reprocess">Обработать снова</string>
 </resources>

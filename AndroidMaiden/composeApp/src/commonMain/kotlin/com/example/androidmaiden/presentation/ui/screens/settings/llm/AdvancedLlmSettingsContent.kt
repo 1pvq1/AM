@@ -84,7 +84,7 @@ fun AdvancedLlmSettingsContent(
                     )
                     if (router != null) {
                         VersionControls(router)
-                        ModelLibraryPanel(router, routingOnly = true)
+                        ModelLibraryPanel(router)
                     }
                     if (localModelUiState.hasDesktopRuntime) {
                         LocalInferenceSettings(
@@ -115,7 +115,8 @@ internal enum class ModelTab(val label: String) {
 internal fun AdvancedTabs(modifier: Modifier = Modifier, body: @Composable (ModelTab) -> Unit) {
     val stateHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val tabs = ModelTab.entries
-    var selected by rememberSaveable() { mutableStateOf(ModelTab.LOCAL) }
+    val online = com.example.androidmaiden.presentation.ui.components.LocalNavigation.current?.openOnlineModels == true
+    var selected by rememberSaveable { mutableStateOf(if (online) ModelTab.ONLINE else ModelTab.LOCAL) }
     Column(modifier.fillMaxSize()) {
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = AppSpacing.large)) {
             tabs.forEachIndexed { index, tab ->

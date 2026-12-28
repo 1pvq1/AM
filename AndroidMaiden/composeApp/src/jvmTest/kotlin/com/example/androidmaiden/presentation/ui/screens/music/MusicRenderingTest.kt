@@ -26,6 +26,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.ImageComposeScene
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import java.awt.event.KeyEvent as AwtKeyEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.input.pointer.*
@@ -50,6 +54,29 @@ import org.jetbrains.skia.EncodedImageFormat
 
 @OptIn(ExperimentalComposeUiApi::class)
 class MusicRenderingTest {
+    @Test
+    fun phraseColorFollowsPlaybackAndRewinds() {
+        val lyrics = MusicLyrics("[00:01.00]<00:01.00>One two <00:03.00>three four <00:04.00>five six\n[00:06.00]Next line", null)
+        var now by mutableStateOf(1500L)
+        val scene = ImageComposeScene(320, 160, density = Density(1f)) {
+            AppTheme(themeMode = ThemeMode.LIGHT) {
+                Surface { LyricReader(lyrics, now, duration = 9000L) }
+            }
+        }
+        try {
+            scene.capture("phrase-start")
+            now = 3200L
+            scene.capture("phrase-middle")
+            now = 1500L
+            scene.capture("phrase-rewind")
+            val start = output.resolve("phrase-start.png").readBytes()
+            assertFalse(start.contentEquals(output.resolve("phrase-middle.png").readBytes()))
+            assertContentEquals(start, output.resolve("phrase-rewind.png").readBytes())
+        } finally {
+            scene.close()
+        }
+    }
+
     private val output = File("build/reports/music").apply { mkdirs() }
     private val queue = listOf(MusicTrack("a", "Autumn.mp3"), MusicTrack("b", "Wind.wav"))
     private val playing = MusicUiState(queue, 0,
@@ -627,6 +654,66 @@ class MusicRenderingTest {
             } finally {
                 scene.close()
             }
+        }
+    }
+
+    @Test
+    fun localSyncShowsProgressRetryAndPartialCoverage() {
+        val source = MusicLyrics("First phrase\nSecond phrase\nThird phrase", null)
+        val partial = MusicLyrics("[00:02]First phrase\nSecond phrase\n[00:09]Third phrase", null)
+        val states = listOf(SyncStatus.Idle, SyncStatus.Running("track", 12500, 30000),
+            SyncStatus.Failed("track", "music_sync_unmatched"), SyncStatus.Idle)
+        states.forEachIndexed { index, status ->
+            render("sync-$index", 320, 385, 1.15f) {
+                Surface {
+                    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val lyrics = if (index == 3) partial else source
+                        LyricReader(lyrics, 2500, duration = 30000)
+                        LyricSyncControls(lyrics, if (index == 3) 2 else 0, status, "track", {}, {})
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    @OptIn(androidx.compose.ui.InternalComposeUiApi::class)
+    fun partialSearchInputWhilePlayingKeepsOnlyTheLatestResult() {
+        val directory = MusicDirectory("source", "Library")
+        val tracks = List(59) {
+            MusicTrack("item$it", if (it == 40) "Autumn.mp3" else "Morning $it.mp3", directory = directory)
+        }
+        val library = MusicLibraryState(listOf(MusicFolder(directory, FolderTracks(tracks))))
+        var added = emptyList<MusicTrack>()
+        val scene = ImageComposeScene(864, 620, density = Density(1f)) {
+            AppTheme(themeMode = ThemeMode.LIGHT) {
+                CompositionLocalProvider(LocalPanelTier provides PanelTier.Expanded) {
+                    Surface { Column {
+                        MusicBrowser(library, LibraryLocation.Tracks(), playing, {}, {}, {},
+                            { rows, _ -> added = rows }, play = {})
+                    } }
+                }
+            }
+        }
+        try {
+            scene.settle()
+            scene.click(120f, 76f)
+            val source = java.awt.Canvas()
+            for (letter in "Aut") {
+                val typed = AwtKeyEvent(source, AwtKeyEvent.KEY_TYPED, 0, 0, AwtKeyEvent.VK_UNDEFINED, letter)
+                scene.sendKeyEvent(KeyEvent(Key.Unknown, KeyEventType.Unknown, letter.code,
+                    false, false, false, false, typed))
+                scene.settle()
+            }
+            repeat(8) {
+                Thread.sleep(45)
+                scene.settle()
+            }
+            scene.capture("search-partial")
+            scene.click(185f, 130f)
+            assertEquals(listOf(tracks[40]), added)
+        } finally {
+            scene.close()
         }
     }
 

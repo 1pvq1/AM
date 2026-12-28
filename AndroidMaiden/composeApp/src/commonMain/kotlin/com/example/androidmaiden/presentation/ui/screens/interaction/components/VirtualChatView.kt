@@ -182,6 +182,7 @@ fun VirtualChatView(
                         border = BorderStroke(ChatSpacing.hairline, colors.chatOutline)
                     ) {
                         Column {
+                            if (live == null && saved != null) ModelChangeNotice(timeline, timeline.indexOf(saved))
                             if (!latestReply.isNullOrBlank()) {
                                 val replyScroll = rememberScrollState()
                                 val speechViewport = remember(replyScroll) { SpokenTextViewport { replyScroll.scrollBy(it) } }

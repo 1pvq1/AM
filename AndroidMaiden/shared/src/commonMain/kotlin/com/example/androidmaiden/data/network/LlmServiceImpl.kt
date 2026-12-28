@@ -85,7 +85,11 @@ class LlmServiceImpl(
         val modelId = request.modelId ?: settingsRepository.selectedModel.first() ?: "local-model"
         when (provider) {
             "local" -> {
-                val address = hostResolver.resolve(settingsRepository.localLlmAddress.first())
+                val endpoint = settingsRepository.localLlmAddress.first()
+                check(request.confirmedAddress == null || request.confirmedAddress == endpoint) {
+                    "Server changed. Review the attachment again."
+                }
+                val address = hostResolver.resolve(endpoint)
                 val key = settingsRepository.localApiKey.first()
                 val media = request.parts + request.history.flatMap { it.parts }
                 require(media.none { it is ChatContentPart.Audio }) { "Audio is unavailable for this provider." }
@@ -94,11 +98,15 @@ class LlmServiceImpl(
                         "Select a model that supports images or start a new context."
                     }
                 }
-                emitAll(streamOpenAiTurn(
+                val guard = GenerationGuard()
+                streamOpenAiTurn(
                     request.prompt, request.history, address, modelId, key, request.tools,
                     strict = true, usage = request.reportUsage, image = request.image, historyImages = request.historyImages,
                     maxReplyTokens = request.maxReplyTokens, parts = request.parts
-                ))
+                ).collect { event ->
+                    if (event is LlmTurnEvent.TextDelta) guard.accept(event.text)
+                    emit(event)
+                }
             }
             "on_device", "local_file" -> {
                 check(request.image == null && request.historyImages.isEmpty()) { "The on-device text engine cannot read images." }
@@ -112,7 +120,16 @@ class LlmServiceImpl(
                 }
                 val tools = request.tools?.takeIf { engine.supportsTurnInstructions && it.offeredIntents.isNotEmpty() }
                 val instruction = tools?.let { avatarActionInstruction(it.offeredIntents) }
-                val stream = engine.streamEvents(model, request, instruction)
+                val guard = GenerationGuard()
+                var terminal: LlmTurnEvent? = null
+                val stream = engine.streamEvents(model, request, instruction).filter { event ->
+                    check(terminal == null) { "Unexpected output after model completion." }
+                    if (event is LlmTurnEvent.TextDelta) guard.accept(event.text)
+                    if (event is LlmTurnEvent.Finished || event is LlmTurnEvent.Failed) {
+                        terminal = event
+                        false
+                    } else true
+                }
                 if (tools == null) {
                     emitAll(stream)
                 } else {
@@ -128,7 +145,7 @@ class LlmServiceImpl(
                     val tail = cues.finish { emit(it) }
                     if (tail.isNotEmpty()) emit(LlmTurnEvent.TextDelta(tail))
                 }
-                emit(LlmTurnEvent.Finished())
+                emit(terminal ?: LlmTurnEvent.Finished())
             }
             else -> error("This provider is unavailable. Select LM Studio or a supported on-device model.")
         }
@@ -147,8 +164,7 @@ class LlmServiceImpl(
         if (provider == "on_device" || provider == "local_file") {
             val model = localModelRepository?.availableModels?.first()?.find { it.id == modelId }
                 ?: return LlmModelCapabilities()
-            val inputs = onDeviceInferenceEngine?.inputs(model) ?: ModelInputCapabilities()
-            return LlmModelCapabilities(inputs.images > 0, inputs = inputs)
+            return onDeviceInferenceEngine?.capabilities(model) ?: LlmModelCapabilities()
         }
         if (provider != "local") return LlmModelCapabilities()
         return getLmStudioCapabilities(

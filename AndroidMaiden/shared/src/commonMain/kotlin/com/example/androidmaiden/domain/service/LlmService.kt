@@ -5,6 +5,7 @@ import com.example.androidmaiden.domain.character.CharacterToolSession
 import com.example.androidmaiden.domain.model.ChatImage
 import com.example.androidmaiden.domain.model.ChatMessage
 import com.example.androidmaiden.domain.model.Sender
+import com.example.androidmaiden.domain.model.ThinkingPreference
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
@@ -49,7 +50,9 @@ interface LlmService {
 data class LlmModelCapabilities(
     val supportsImages: Boolean = false,
     val contextLimit: Int? = null,
-    val inputs: ModelInputCapabilities = ModelInputCapabilities(images = if (supportsImages) 1 else 0)
+    val inputs: ModelInputCapabilities = ModelInputCapabilities(images = if (supportsImages) 1 else 0),
+    val replyLimit: Int? = null,
+    val thinking: ThinkingPreference? = null
 )
 
 data class LlmTurnRequest(
@@ -62,7 +65,10 @@ data class LlmTurnRequest(
     val historyImages: Map<Long, ChatImage> = emptyMap(),
     val reportUsage: Boolean = false,
     val maxReplyTokens: Int? = null,
-    val parts: List<ChatContentPart> = emptyList()
+    val parts: List<ChatContentPart> = emptyList(),
+    val thinkingOverrides: Map<String, ThinkingPreference> = emptyMap(),
+    val confirmedModelId: String? = null,
+    val confirmedAddress: String? = null
 )
 
 data class LlmUsage(
@@ -70,13 +76,22 @@ data class LlmUsage(
     val completionTokens: Int? = null,
     val cachedTokens: Int? = null,
     val inferenceSeconds: Double? = null,
-    val tokensPerSecond: Double? = null
+    val tokensPerSecond: Double? = null,
+    val contextUsed: Int? = null,
+    val capacity: Int? = null,
+    val estimatedPrompt: Boolean = false,
+    val estimatedCompletion: Boolean = false
 )
 
-enum class InferencePhase { LOADING, PROCESSING, ASSEMBLING }
+enum class InferencePhase { LOADING, PROCESSING, THINKING, ASSEMBLING }
 
 sealed interface LlmTurnEvent {
-    data class Progress(val phase: InferencePhase) : LlmTurnEvent
+    data class Progress(
+        val phase: InferencePhase,
+        val modelName: String? = null,
+        val contextLimit: Int? = null,
+        val replyLimit: Int? = null
+    ) : LlmTurnEvent
     data class TextDelta(val text: String) : LlmTurnEvent
     data class ToolFinished(val callId: String, val result: CharacterToolResult) : LlmTurnEvent
     data class Failed(val message: String) : LlmTurnEvent

@@ -8,8 +8,11 @@ import java.nio.ByteOrder
 
 /** Reads section labels only. Native loading and the model library still validate the bundle. */
 internal class LiteRtHeader private constructor(metadata: String, complete: Boolean) {
-    val vision = "tf_lite_vision_encoder" in metadata && "tf_lite_vision_adapter" in metadata
-    val audio = "tf_lite_audio_encoder" in metadata && "tf_lite_audio_adapter" in metadata
+    // E4B v2 and 12B both contain a hardware encoder and a drafter. Only 12B omits both adapters.
+    val integrated = complete && "tf_lite_audio_encoder_hw" in metadata && "tf_lite_mtp_drafter" in metadata &&
+        "tf_lite_audio_adapter" !in metadata && "tf_lite_vision_adapter" !in metadata
+    val vision = "tf_lite_vision_encoder" in metadata && ("tf_lite_vision_adapter" in metadata || integrated)
+    val audio = "tf_lite_audio_encoder" in metadata && ("tf_lite_audio_adapter" in metadata || integrated)
 
     // A filename can be changed by the document provider. Only rule out CPU on positive evidence.
     val gpuOnly = complete && "tf_lite_artisan_text_decoder" in metadata &&

@@ -5,7 +5,7 @@ import com.example.androidmaiden.domain.service.*
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
-enum class TurnPhase { DISPATCHING, PREPARING, LOADING, PROCESSING, SEGMENTS, ASSEMBLING, STREAMING, COMPLETED }
+enum class TurnPhase { DISPATCHING, PREPARING, LOADING, PROCESSING, THINKING, SEGMENTS, ASSEMBLING, STREAMING, COMPLETED }
 
 data class ChatTurnProgress(
     val sessionId: String,
@@ -20,6 +20,7 @@ data class ChatTurnProgress(
         val next = when (event) {
             is LlmTurnEvent.Progress -> when (event.phase) {
                 InferencePhase.LOADING -> TurnPhase.LOADING
+                InferencePhase.THINKING -> if (audio == null) TurnPhase.THINKING else TurnPhase.SEGMENTS
                 InferencePhase.PROCESSING -> when {
                     phase == TurnPhase.ASSEMBLING -> TurnPhase.ASSEMBLING
                     audio == null -> TurnPhase.PROCESSING

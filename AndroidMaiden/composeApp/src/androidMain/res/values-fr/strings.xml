@@ -317,6 +317,14 @@
     <string name="music_artist">Artiste inconnu</string>
     <string name="music_album">Album</string>
     <string name="music_composer">Musique</string>
+    <string name="music_sync_action">Synchroniser avec la voix</string>
+    <string name="music_sync_hint">Le modèle audio sélectionné sur cet appareil crée une version et un fichier LRC privé.</string>
+    <string name="music_sync_label">Synchronisation locale</string>
+    <string name="music_sync_running">Analyse du chant…</string>
+    <string name="music_sync_other">Analyse d’un autre morceau…</string>
+    <string name="music_sync_saved">LRC enregistré · lignes reconnues</string>
+    <string name="music_sync_partial">Seules les lignes reconnues sont exportées. Les autres défilent à titre indicatif.</string>
+    <string name="music_sync_unmatched">Aucune correspondance fiable. Changez de modèle ou importez un fichier LRC.</string>
     <string name="music_lyrics_estimated">Synchronisation estimée</string>
     <string name="music_lyrics_missing">Paroles non intégrées</string>
     <string name="music_no_album">Album inconnu</string>
@@ -805,7 +813,7 @@
     <string name="turn_dispatch">Envoi…</string>
     <string name="turn_prepare">Préparation des données…</string>
     <string name="turn_load">Chargement de %1$s…</string>
-    <string name="turn_process">Réflexion…</string>
+    <string name="turn_process">Traitement…</string>
     <string name="turn_assemble">Préparation de la réponse…</string>
     <string name="turn_wait">En attente…</string>
     <string name="turn_audio">Analyse audio…</string>
@@ -892,4 +900,22 @@
     <string name="assistant_continue">Continuer</string>
     <string name="assistant_more">Plus d’options</string>
     <string name="project_default">Par défaut</string>
+    <string name="chat_reply_budget">Budget de réponse</string>
+    <string name="chat_model_passes">Requêtes au modèle</string>
+    <string name="chat_context_occupancy">Contexte de la dernière requête</string>
+    <string name="chat_estimate_note">≈ Estimation selon la longueur du texte</string>
+    <string name="chat_cache_unknown">Cache non renseigné</string>
+    <string name="thinking_mode">Réflexion</string>
+    <string name="thinking_default">Défaut du modèle</string>
+    <string name="thinking_off">Désactivé</string>
+    <string name="thinking_low">Faible</string>
+    <string name="thinking_medium">Moyen</string>
+    <string name="thinking_high">Élevé</string>
+    <string name="thinking_custom">Personnalisé</string>
+    <string name="thinking_apply">Appliquer</string>
+    <string name="thinking_budget">Réflexion limitée à %1$d jetons sur %2$d.</string>
+    <string name="chat_model_changed">Modèle modifié · %1$s → %2$s</string>
+    <string name="chat_loop_stopped">Répétition interrompue</string>
+    <string name="chat_adjust_settings">Régler les paramètres</string>
+    <string name="chat_reprocess">Traiter à nouveau</string>
 </resources>

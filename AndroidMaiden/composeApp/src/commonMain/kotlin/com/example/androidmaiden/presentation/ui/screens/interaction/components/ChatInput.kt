@@ -38,7 +38,9 @@ import com.example.androidmaiden.platform.rememberDictationAction
 import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.presentation.ui.components.AdaptiveActionButton
 import com.example.androidmaiden.presentation.ui.screens.interaction.CharacterInteractionViewModel
-import com.example.androidmaiden.presentation.ui.screens.interaction.ChatProviderIssue
+import com.example.androidmaiden.presentation.ui.screens.interaction.DirectoryState
+import com.example.androidmaiden.presentation.ui.screens.interaction.ChatTurnMetrics
+import com.example.androidmaiden.presentation.ui.components.LocalNavigation
 import com.example.androidmaiden.presentation.ui.screens.interaction.LocalChatWorkspace
 import com.example.androidmaiden.presentation.ui.theme.core.*
 import org.jetbrains.compose.ui.tooling.preview.Preview
@@ -134,10 +136,83 @@ fun ChatInput(
         workspace.importFiles(workspace.currentSessionId, it)
     } else Modifier
     val providerIssue = workspace?.providerIssue
-    val modelName = selectedModel?.let { modelLabels[it] ?: it }
+    val models = chatModels(workspace)
+    val local = selectedProvider?.type == LlmProviderType.ON_DEVICE
+    val activeId = if (local) models.target(selectedModel) else selectedModel
+    val target = models.local.find { it.id == activeId }
+    val modelName = activeId?.let { privacy.name(it, modelLabels[it] ?: target?.name ?: it.substringAfterLast('/')) }
+    val title = modelName ?: selectedProvider?.name ?: stringResource("chat_action_model")
+    val readiness = when {
+        workspace == null -> ChatReadiness.Ready
+        workspace.directoryState == DirectoryState.Loading -> ChatReadiness.Loading
+        selectedProvider == null || !workspace.supportsProvider(selectedProvider) -> ChatReadiness.Unavailable
+        selectedProvider.type == LlmProviderType.LOCAL_LM_STUDIO && selectedProvider.baseUrl.isNullOrBlank() ->
+            ChatReadiness.Unconfigured
+        workspace.directoryState == DirectoryState.Unavailable -> if (local) ChatReadiness.Unavailable else ChatReadiness.Offline
+        activeId == null -> ChatReadiness.Empty
+        local -> models.state(activeId)
+        else -> ChatReadiness.Ready
+    }
+    var panel by remember { mutableStateOf(ComposerPanel.Closed) }
+    val nav = LocalNavigation.current
+    fun configure(provider: LlmProvider?) {
+        nav?.openModelSettings(online = provider != null && provider.type != LlmProviderType.ON_DEVICE)
+    }
+    val dismissPicker = {
+        if (showProviderPicker) onDismissPicker()
+        if (showModelPicker) onDismissModelPicker()
+    }
+    val display = LocalDeveloperDisplay.current
+    val measured = composerMetrics(selectedProvider, selectedModel)
+    // A new turn clears request telemetry. Retain only the last reading for this same target while generating.
+    var previousReading by remember(workspace?.currentSessionId, selectedProvider?.id, activeId) {
+        mutableStateOf<ChatTurnMetrics?>(null)
+    }
+    SideEffect {
+        if (!isSending || measured.promptContextFraction != null) previousReading = measured
+    }
+    val metrics = if (isSending && measured.promptContextFraction == null &&
+        (measured.capacity == null || measured.capacity == previousReading?.capacity)) previousReading ?: measured else measured
+    when (panel) {
+        ComposerPanel.Context -> ChatContextPanel(selectedProvider, selectedModel, modelName, metrics, display) {
+            panel = ComposerPanel.Closed
+        }
+        ComposerPanel.Review, ComposerPanel.Routing -> workspace?.router?.let { router ->
+            ModelSheet(panel, router, target) { panel = ComposerPanel.Closed }
+        }
+        else -> Unit
+    }
     val colors = MaterialTheme.colorScheme
     val panelColor = colors.chatPanel.copy(alpha = if (useTransparentStyle) ChatOpacity.overlay else 1f)
 
+    workspace?.fileReview?.let { review ->
+        val name = modelLabels[review.model] ?: review.model.substringAfterLast('/')
+        val action = when (review.intent) {
+            AudioIntent.TRANSCRIBE -> "media_transcribe"
+            AudioIntent.TRANSLATE -> "media_translate"
+            else -> "chat_reprocess"
+        }
+        AlertDialog(onDismissRequest = workspace::cancelPendingSend,
+            title = { Text(stringResource(action)) },
+            text = {
+                Column {
+                    Text(privacy.detail(review.files.joinToString { it.name }))
+                    Text(privacy.detail("${review.provider.name} · $name"))
+                    if (privacy.active) com.example.androidmaiden.presentation.privacy.ProtectionHint()
+                }
+            },
+            confirmButton = {
+                TextButton({ workspace.confirmReview(review) },
+                    enabled = enabled && selectedModel == review.model && selectedProvider == review.provider) {
+                    Text(stringResource("chat_reprocess"))
+                }
+            }, dismissButton = {
+                FlowRow {
+                    TextButton({ workspace.cancelPendingSend(); onModelClick() }) { Text(stringResource("media_switch")) }
+                    TextButton(workspace::cancelPendingSend) { Text(stringResource("chat_action_cancel")) }
+                }
+            })
+    }
     if (workspace?.reviewAudio == true) {
         AlertDialog(
             onDismissRequest = workspace::cancelPendingSend,
@@ -164,9 +239,9 @@ fun ChatInput(
         contentColor = colors.onSurface
     ) {
         Column(if (useTransparentStyle) Modifier.verticalScroll(rememberScrollState()) else Modifier) {
-            if (selectedProvider?.type == LlmProviderType.ON_DEVICE) {
-                workspace?.router?.let { ModelDispatchBar(it) }
-            }
+            ModelDispatchBar(readiness, title, !isSending && workspace?.loadingModel == null,
+                load = { if (target != null) workspace?.loadChatModel(target) },
+                review = { panel = ComposerPanel.Review }, switch = onModelClick, settings = { configure(selectedProvider) })
             ReadAloudDock(workspace)
             if (workspace != null && isSending) DispatchIndicator(workspace)
             if (workspace != null) {
@@ -202,11 +277,6 @@ fun ChatInput(
             val error = generationError?.let { privacy.detail(it) }
             if (error != null) {
                 ComposerNotice(Icons.Default.ErrorOutline, error, critical = true)
-            } else if (providerIssue != null) {
-                ComposerNotice(
-                    Icons.Default.Info, stringResource(providerIssue.messageResId),
-                    critical = providerIssue != ChatProviderIssue.LOADING
-                )
             }
             if (workspace != null && editing == null) {
                 if (hovering) DropNotice()
@@ -285,41 +355,83 @@ fun ChatInput(
 
             HorizontalDivider(Modifier.padding(horizontal = ChatSpacing.small), color = colors.chatOutline)
             ComposerDock(
-                modelSummary = (modelName ?: selectedProvider?.name)?.takeIf { LocalDeveloperDisplay.current.model && !privacy.active },
-                tools = {
-                    ModelsProvider(
-                        onProviderClick, selectedProvider, showProviderPicker, onDismissPicker,
-                        availableProviders, onProviderSelect
-                    )
-                    ModelPicker(showModelPicker, onDismissModelPicker, onModelClick, availableModels, modelLabels, onModelSelect)
-                    if (workspace != null && editing == null && draft != null) {
-                        AdaptiveActionButton(
-                            Icons.Default.AttachFile, stringResource("chat_action_attach"),
-                            tooltip = stringResource("media_attach"), enabled = enabled && items.size < 8,
-                            onClick = {
-                                pickingFor = draft.sessionId
-                                picker()
+                add = {
+                    Box {
+                        AdaptiveActionButton(Icons.Default.Add, stringResource("chat_action_attach"),
+                            onClick = { panel = ComposerPanel.Add }, enabled = editing == null && (draft != null || composerPresets.isNotEmpty()))
+                        DropdownMenu(panel == ComposerPanel.Add, { panel = ComposerPanel.Closed }) {
+                            if (workspace != null && editing == null && draft != null) {
+                                DropdownMenuItem({ Text(stringResource("media_attach")) },
+                                    leadingIcon = { Icon(Icons.Default.AttachFile, null) },
+                                    enabled = enabled && items.size < 8, onClick = {
+                                        panel = ComposerPanel.Closed
+                                        pickingFor = draft.sessionId
+                                        picker()
+                                    })
+                                if (workspace.voice.canRecord && caps?.audio == 1) {
+                                    DropdownMenuItem({ Text(stringResource("media_record")) },
+                                        leadingIcon = { Icon(Icons.Default.Mic, null) },
+                                        enabled = enabled && items.size < 8, onClick = {
+                                            panel = ComposerPanel.Closed
+                                            workspace.recordAttachment()
+                                        })
+                                }
                             }
-                        )
+                            if (editing == null && composerPresets.isNotEmpty()) {
+                                HorizontalDivider()
+                                Text(stringResource("chat_prompt_presets"), Modifier.padding(ChatSpacing.medium),
+                                    style = MaterialTheme.typography.labelMedium)
+                                composerPresets.forEach { preset ->
+                                    DropdownMenuItem({ Text(preset.name) }, onClick = {
+                                        panel = ComposerPanel.Closed
+                                        onTextChange(if (composeText.isBlank()) preset.text else "$composeText\n\n${preset.text}")
+                                    })
+                                }
+                            }
+                        }
                     }
-                    if (workspace != null && workspace.voice.canRecord && caps?.audio == 1 && enabled && !voiceState.isCapturing) {
-                        AdaptiveActionButton(Icons.Default.FiberManualRecord, stringResource("media_record"),
-                            onClick = workspace::recordAttachment, enabled = items.size < 8)
+                },
+                model = { wide ->
+                    ModelPill(selectedProvider, title, readiness, onModelClick)
+                    if (showProviderPicker || showModelPicker) {
+                        ModelMenu(wide, availableProviders, selectedProvider, activeId,
+                            availableModels.associateWith { modelLabels[it] ?: it }, models, readiness, dismissPicker,
+                            choose = { provider, id ->
+                                dismissPicker()
+                                if (workspace != null) workspace.chooseChatModel(provider, id)
+                                else {
+                                    if (provider.id != selectedProvider?.id) onProviderSelect(provider)
+                                    onModelSelect(id)
+                                }
+                            }, configure = { provider -> dismissPicker(); configure(provider) },
+                            routing = { dismissPicker(); panel = ComposerPanel.Routing })
                     }
-                    if (composerPresets.isNotEmpty() && editing == null) {
-                        ComposerPresetMenu(composerPresets) { preset ->
-                            onTextChange(if (composeText.isBlank()) preset.text else "$composeText\n\n${preset.text}")
+                },
+                thinking = {
+                    if (workspace != null && selectedModel != null) {
+                        val profiles = workspace.thinkingProfiles.collectAsState().value
+                        val choices = workspace.thinkingChoices.collectAsState().value
+                        val targets = profiles.entries.mapIndexed { index, (id, profile) ->
+                            val label = if (privacy.active) "#" + (index + 1) else modelLabels[id] ?: id.substringAfterLast('/')
+                            ThinkingTarget(id, label,
+                                choices.second[id], profile.thinking, profile.replyTokens)
+                        }.sortedByDescending { it.id == activeId }
+                        if (activeId != null && activeId in profiles) key(workspace.currentSessionId, targets.map { it.id }) {
+                            ThinkingControl(targets, !isSending && choices.first == workspace.currentSessionId, workspace::setThinking)
                         }
                     }
                 },
                 actions = {
+                    if (display.hasDetails) {
+                        ContextGauge(if (display.context) metrics else ChatTurnMetrics(), activeId,
+                            items.map { it.member.key }, isSending) { panel = ComposerPanel.Context }
+                    }
                     if (workspace != null && mode == ComposerMode.DRAFT && intake == null && voiceSettings?.engine != "off" && !voiceState.isCapturing && voiceState !is VoiceState.Error) {
                         AdaptiveActionButton(
                             Icons.Default.Mic, stringResource("chat_voice_dictate"),
                             tooltip = stringResource("chat_voice_dictate_tooltip"), onClick = openMic
                         )
                     }
-                    ChatContextButton(selectedProvider, selectedModel, modelName)
                     ComposerSubmit(
                         if (queued) ComposerMode.REPLYING else mode,
                         canSend = !(privacy.active && (draft?.attachmentId != null || editing?.hasImage == true || intake != null)) &&
@@ -336,31 +448,25 @@ fun ChatInput(
 }
 
 @Composable
-private fun ComposerDock(
-    modelSummary: String?,
-    tools: @Composable () -> Unit,
+internal fun ComposerDock(
+    add: @Composable () -> Unit,
+    model: @Composable (Boolean) -> Unit,
+    thinking: @Composable () -> Unit,
     actions: @Composable RowScope.() -> Unit
 ) {
-    val style = LocalButtonDisplayStyle.current
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = ChatSpacing.small, vertical = ChatSpacing.tiny)) {
-        val separateRows = style != ButtonDisplayStyle.ICON_ONLY && maxWidth < ChatLayout.labelledDockWidth
-        if (separateRows) {
-            Column(Modifier.fillMaxWidth()) {
-                FlowRow(itemVerticalAlignment = Alignment.CenterVertically) { tools() }
-                Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically, content = actions)
-            }
-        } else {
-            val showModel = maxWidth >= ChatLayout.detailGridWidth && style == ButtonDisplayStyle.ICON_ONLY
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                FlowRow(Modifier.weight(1f), itemVerticalAlignment = Alignment.CenterVertically) {
-                    tools()
-                    if (showModel && modelSummary != null) {
-                        Text(
-                            modelSummary, modifier = Modifier.padding(horizontal = ChatSpacing.small),
-                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis
-                        )
-                    }
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = ChatSpacing.tiny)) {
+        val wide = maxWidth >= ChatLayout.detailGridWidth
+        val compact = maxWidth < ChatLayout.compactDockWidth
+        val touch = if (compact) ChatLayout.compactControl else ChatLayout.dockHeight
+        CompositionLocalProvider(LocalButtonDisplayStyle provides ButtonDisplayStyle.ICON_ONLY,
+            LocalMinimumInteractiveComponentSize provides touch) {
+            Row(Modifier.fillMaxWidth().heightIn(min = ChatLayout.dockHeight)
+                .then(if (compact) Modifier else Modifier.padding(horizontal = ChatSpacing.tiny)),
+                verticalAlignment = Alignment.CenterVertically) {
+                add()
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f, fill = false)) { model(wide) }
+                    thinking()
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, content = actions)
             }
@@ -410,95 +516,6 @@ internal fun ComposerNotice(
             }
         }
         action?.invoke()
-    }
-}
-
-@Composable
-private fun ModelPicker(
-    show: Boolean,
-    onDismiss: () -> Unit,
-    onOpen: () -> Unit,
-    models: List<String>,
-    labels: Map<String, String>,
-    onModelSelect: (String) -> Unit
-) {
-    Box {
-        AdaptiveActionButton(
-            Icons.Default.AutoAwesome, stringResource("chat_action_model"),
-            onClick = onOpen, tooltip = stringResource("chat_select_model"), enabled = models.isNotEmpty()
-        )
-        DropdownMenu(expanded = show, onDismissRequest = onDismiss) {
-            models.forEach { model ->
-                DropdownMenuItem(
-                    text = { Text(LocalPrivacy.current.name(model, labels[model] ?: model)) },
-                    onClick = { onModelSelect(model) }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ModelsProvider(
-    onProviderClick: () -> Unit,
-    selectedProvider: LlmProvider?,
-    showProviderPicker: Boolean,
-    onDismissPicker: () -> Unit,
-    availableProviders: List<LlmProvider>,
-    onProviderSelect: (LlmProvider) -> Unit
-) {
-    val workspace = LocalChatWorkspace.current
-    Box {
-        AdaptiveActionButton(
-            Icons.Default.SmartToy, stringResource(id = "chat_action_provider"),
-            onClick = onProviderClick, tooltip = stringResource(id = "chat_select_provider"),
-            prominent = workspace?.providerIssue?.let { it != ChatProviderIssue.LOADING } == true
-        )
-        DropdownMenu(
-            expanded = showProviderPicker,
-            onDismissRequest = onDismissPicker
-        ) {
-            availableProviders.forEach { provider ->
-                val supported = workspace?.supportsProvider(provider) ?: true
-                DropdownMenuItem(
-                    text = { Text(provider.name) },
-                    enabled = supported,
-                    trailingIcon = {
-                        if (!supported) Text(stringResource(id = "chat_provider_unavailable_short"))
-                        else if (selectedProvider?.id == provider.id) Icon(Icons.Default.Check, contentDescription = null)
-                    },
-                    onClick = { onProviderSelect(provider) },
-                    leadingIcon = {
-                        Icon(
-                            Icons.Default.SmartToy,
-                            contentDescription = null,
-                            tint = if (provider.type == LlmProviderType.LOCAL_LM_STUDIO)
-                                MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
-                        )
-                    }
-                )
-            }
-        }
-    }
-}
-
-/** Inserts a reusable prompt into the draft and leaves the send action available separately. */
-@Composable
-private fun ComposerPresetMenu(presets: List<PromptPreset>, onInsert: (PromptPreset) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        AdaptiveActionButton(
-            Icons.Default.Description, stringResource(id = "chat_action_presets"),
-            onClick = { expanded = true }, tooltip = stringResource(id = "chat_prompt_presets")
-        )
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            presets.forEach { preset ->
-                DropdownMenuItem(text = { Text(preset.name) }, onClick = {
-                    onInsert(preset)
-                    expanded = false
-                })
-            }
-        }
     }
 }
 

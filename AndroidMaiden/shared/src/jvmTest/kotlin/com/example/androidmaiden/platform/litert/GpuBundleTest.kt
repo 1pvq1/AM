@@ -95,6 +95,21 @@ class GpuBundleTest {
     }
 
     @Test
+    fun distinguishesAdapterBasedE4bFromIntegrated12b() = runBlocking {
+        val shared = standard + "tf_lite_mtp_drafter tf_lite_audio_encoder_hw tf_lite_vision_encoder"
+        val engine = DesktopInferenceEngine(profileFor = { LocalRequestProfile(LocalModelProfile()) }) {
+            fail("Capability checks must not load an engine")
+        }
+        withBundle("$shared tf_lite_vision_adapter tf_lite_audio_adapter") {
+            assertTrue(engine.inputs(it.copy(name = "gemma-4-E4B-it")).mixed)
+        }
+        withBundle(shared) {
+            assertTrue(engine.inputs(it.copy(name = "gemma-4-12B-it")).mixed)
+            assertFalse(engine.inputs(it.copy(name = "gemma-4-E4B-it")).mixed)
+        }
+    }
+
+    @Test
     fun checkPublishedHeadersWhenAvailable() {
         val dir = System.getenv("MAIDEN_GEMMA_HEADERS")?.let(::File) ?: return
         for (size in listOf("E2B", "E4B")) {

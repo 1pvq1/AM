@@ -12,7 +12,8 @@ class InstalledLyricsTest {
     @Test
     fun managedAudioFeedsLocalSongReaderWithoutLoggingWords() = runBlocking {
         val location = System.getenv("MAIDEN_LYRIC_MODEL") ?: return@runBlocking
-        val song = File("../../Private/samples/10 Listening to the Angels.mp3")
+        val alignmentTrack = System.getenv("MAIDEN_ALIGN_TRACK")
+        val song = File(alignmentTrack ?: "../../Private/samples/10 Listening to the Angels.mp3")
         val processor = DesktopAttachmentProcessor()
         val model = DesktopModelScanner().parseModelFromUri(location).getOrThrow()
         val engine = DesktopInferenceEngine(
@@ -26,9 +27,31 @@ class InstalledLyricsTest {
                 override fun generateContentStream(prompt: String, history: List<ChatMessage>) =
                     engine.generateResponseStream(model, prompt, history)
                 override fun streamTurn(request: LlmTurnRequest) = flow {
-                    emitAll(engine.streamEvents(model, request, null))
+                    val diagnostic = StringBuilder()
+                    engine.streamEvents(model, request, null).collect {
+                        if (alignmentTrack != null && it is LlmTurnEvent.TextDelta) diagnostic.append(it.text)
+                        emit(it)
+                    }
+                    if (alignmentTrack != null) {
+                        val marks = Regex("""\[\d{1,4}:\d{2}""").findAll(diagnostic).count()
+                        println("Model time proposals=$marks")
+                    }
                     emit(LlmTurnEvent.Finished())
                 }
+            }
+            if (alignmentTrack != null) {
+                val tags = ProcessBuilder("ffprobe", "-v", "error", "-show_entries", "format_tags=lyrics",
+                    "-of", "default=noprint_wrappers=1:nokey=1", song.absolutePath).start()
+                val source = tags.inputStream.bufferedReader().use { it.readLines() }
+                    .map(String::trim).filter { it.isNotBlank() && !it.startsWith("[") }
+                check(tags.waitFor() == 0 && source.isNotEmpty())
+                val result = LyricAligner(service).align(source, processor.windows(song.absolutePath), model.id) { n, _ ->
+                    println("Completed window $n")
+                }
+                println("Matched cues=${result.matched} / ${source.size}")
+                assertTrue(result.matched > 0)
+                assertTrue(result.times.filterNotNull().zipWithNext().all { (a, b) -> a < b })
+                return@runBlocking
             }
             var windows = 0
             val events = AudioTurnProcessor(service).stream(

@@ -22,7 +22,10 @@ fun lrcTime(ms: Long): String = (ms / 60000).toString().padStart(2, '0') + ":" +
 private val cue = Regex("""^\[(\d{1,4}):([0-5]\d)(?:[.:](\d{1,3}))?]\s*""")
 private val song = Regex("""^\s*(?:\[song]|\x60{3}(?:lyrics|lrc))\s*""", RegexOption.IGNORE_CASE)
 
-internal class LyricTranscript(private val intent: AudioIntent) {
+internal class LyricTranscript(
+    private val intent: AudioIntent,
+    private val matchSource: Boolean = false
+) {
     var singing = intent == AudioIntent.LYRICS
         private set
     private var lastTime = -1L
@@ -42,7 +45,7 @@ internal class LyricTranscript(private val intent: AudioIntent) {
             val offset = mark?.destructured?.let { (m, s, f) ->
                 m.toLong() * 60000 + s.toLong() * 1000 + f.padEnd(3, '0').toLong()
             }
-            val time = offset?.let { window.onset(it) }
+            val time = offset?.let { window.onset(it, matchSource) }
             if (rows.isEmpty() && time != null && time <= lastTime + 350 && phrase == lastPhrase) continue
             rows += time to phrase
         }
@@ -71,7 +74,7 @@ internal class LyricTranscript(private val intent: AudioIntent) {
 
 // Refine a proposed vocal start against nearby PCM16 energy rises. A steady bed,
 // missing PCM, or an out-of-range proposal provides no line timing evidence.
-private fun AudioWindow.onset(ms: Long): Long? {
+private fun AudioWindow.onset(ms: Long, matchSource: Boolean): Long? {
     if (ms !in 0 until endMillis - startMillis || wave.size < 44 + 640) return null
     fun energy(frame: Int): Long {
         var sum = 0L
@@ -87,6 +90,16 @@ private fun AudioWindow.onset(ms: Long): Long? {
         val before = energy(it - 1)
         val after = minOf(energy(it), energy(it + 1))
         after > 250 && after > before * 2
-    }.minByOrNull { abs(it - center) } ?: return null
-    return (startMillis + frame * 20L).takeIf { it < endMillis }
+    }.minByOrNull { abs(it - center) }
+    if (frame != null) return (startMillis + frame * 20L).takeIf { it < endMillis }
+    if (!matchSource) return null
+    // Backing instruments can mask a sharp attack. Only for alignment against known
+    // words, allow a sustained rise across 60 ms on either side of the proposed cue.
+    val sustained = (maxOf(3, center - 15)..minOf((wave.size - 44) / 640 - 3, center + 15))
+        .filter { candidate ->
+            val before = (1..3).sumOf { energy(candidate - it) } / 3
+            val after = (0..2).minOf { energy(candidate + it) }
+            after > 250 && after > before * 1.25
+        }.minByOrNull { abs(it - center) } ?: return null
+    return (startMillis + sustained * 20L).takeIf { it < endMillis }
 }

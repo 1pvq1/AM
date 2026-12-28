@@ -21,6 +21,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.androidmaiden.data.repository.*
 import com.example.androidmaiden.domain.model.Screen
+import com.example.androidmaiden.domain.model.ThinkingPreference
+import com.example.androidmaiden.presentation.ui.screens.interaction.components.ThinkingControl
 import com.example.androidmaiden.domain.model.ChatMessage
 import com.example.androidmaiden.domain.model.Sender
 import com.example.androidmaiden.presentation.ui.screens.interaction.components.ChatMessageBubble
@@ -128,8 +130,13 @@ internal fun ColumnScope.AssistantPanel(context: AssistantContext, model: Assist
         state.history.filter { it.sessionId == null || it.sessionId in visible }
     }
     var confirm by remember(context.boundary, previous?.id) { mutableStateOf(false) }
+    val active = model.activeModel.collectAsState(null).value
+    var thinkingChange by remember(context.boundary, destination, active?.id) {
+        mutableStateOf<Pair<String, ThinkingPreference?>?>(null)
+    }
     fun submit(id: String?) {
-        model.send(context, draft, task, target, destination, quote, id)
+        model.send(context, draft, task, target, destination, quote, id, thinkingChange)
+        thinkingChange = null
         draft = ""
         task = Task.Ask
         quote = null
@@ -185,7 +192,11 @@ internal fun ColumnScope.AssistantPanel(context: AssistantContext, model: Assist
                 if (audio != null) AudioSegmentProgress(audio, limitVoiceMotion())
                 else if (turn.answer.isNotBlank()) ChatMessageBubble(ChatMessage(turn.answer, Sender.CHARACTER), isStreaming = true, compact = true)
                 else {
-                    Text(stringResource(if (state.phase == InferencePhase.LOADING) "assistant_loading" else "turn_process"))
+                    Text(stringResource(when (state.phase) {
+                        InferencePhase.LOADING -> "assistant_loading"
+                        InferencePhase.THINKING -> "thinking_mode"
+                        else -> "turn_process"
+                    }))
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                 }
             }
@@ -201,6 +212,18 @@ internal fun ColumnScope.AssistantPanel(context: AssistantContext, model: Assist
                 trailingIcon = { Icon(Icons.Default.Close, null) })
         }
         if (expanded) FlowRow {
+            if (active != null && destination in setOf("on_device", "local_file")) {
+                val caps by produceState<com.example.androidmaiden.domain.service.LlmModelCapabilities?>(
+                    null, active.id, destination
+                ) { value = model.capabilities(active.id) }
+                caps?.thinking?.let { default ->
+                    val previousChoice = current?.let {
+                        remember(it.id) { model.preferences(it.id) }.collectAsState(emptyMap()).value[active.id]
+                    }
+                    ThinkingControl(active.name, if (thinkingChange == null) previousChoice else thinkingChange?.second,
+                        default, caps?.replyLimit ?: 0, !busy) { thinkingChange = active.id to it }
+                }
+            }
             AdaptiveActionButton(Icons.Default.Lightbulb, stringResource("assistant_suggest"),
                 onClick = { draft = suggestion; task = Task.Ask })
             if (player) {

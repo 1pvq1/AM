@@ -17,6 +17,7 @@ import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import com.example.androidmaiden.platform.limitVoiceMotion
 import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.elapsed
 import com.example.androidmaiden.presentation.ui.theme.core.AppSpacing
@@ -73,7 +74,8 @@ private fun CoverNotes(state: MusicUiState, width: Dp, height: Dp, compact: Bool
     val audio = state.audio
     val type = MaterialTheme.typography
     val lyrics = tags.parsedLyrics
-    val line = lyrics.at(audio.position, audio.duration)
+    val cursor = lyrics.cursorAt(audio.position, audio.duration)
+    val line = lyrics.lines.getOrNull(cursor.index) ?: lyrics.lines.firstOrNull()?.takeUnless { lyrics.timed }
     val muted = Tokens.ink.copy(alpha = .88f)
     val titleScale = (width / Tokens.coverMaximum * 1.12f).coerceIn(.55f, 1f) *
         if (state.title.length > 16) .85f else 1f
@@ -115,7 +117,9 @@ private fun CoverNotes(state: MusicUiState, width: Dp, height: Dp, compact: Bool
                 Text(stringResource("music_lyrics_estimated"), style = type.labelMedium, color = muted)
             }
             if (line != null) {
-                Text(line.text, style = type.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                val end = line.sungEnd(cursor, limitVoiceMotion())
+                Text(line.highlighted(end, Tokens.lyricAccent), color = Tokens.ink,
+                    style = type.titleLarge.copy(fontWeight = FontWeight.SemiBold),
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 line.translation?.let {
                     Text(it, Modifier.padding(top = AppSpacing.tiny), style = type.bodyMedium, color = muted,

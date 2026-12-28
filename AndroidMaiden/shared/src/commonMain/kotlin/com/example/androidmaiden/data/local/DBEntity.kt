@@ -174,7 +174,9 @@ data class ChatMessageEntity(
     val parentMessageId: Long? = null,
     @ColumnInfo(defaultValue = "'COMPLETE'") val status: String = "COMPLETE",
     val attachmentId: Long? = null,
-    val audioIntent: String? = null
+    val audioIntent: String? = null,
+    val runtimeModel: String? = null,
+    @ColumnInfo(defaultValue = "0") val loopStopped: Boolean = false
 ) {
     fun toDomain(): ChatMessage = ChatMessage(
         message = message,
@@ -188,7 +190,7 @@ data class ChatMessageEntity(
         parentId = parentMessageId,
         status = ReplyStatus.valueOf(status),
         hasImage = attachmentId != null,
-        audioIntent = audioIntent
+        audioIntent = audioIntent, runtimeModel = runtimeModel, loopStopped = loopStopped
     )
 }
 

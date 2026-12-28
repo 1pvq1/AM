@@ -5,8 +5,16 @@ import com.example.androidmaiden.domain.service.lrcTime
 
 internal data class LyricLine(
     val time: Long, val text: String, val translation: String? = null,
-    val stanza: Boolean = false, val window: Boolean = false
-)
+    val stanza: Boolean = false, val window: Boolean = false,
+    val words: List<WordCue> = emptyList()
+) {
+    private val highlight by lazy { LyricHighlight(this) }
+
+    fun sungEnd(cursor: LyricCursor, reduced: Boolean) =
+        if (reduced) text.length else highlight.end(cursor.position, cursor.fraction)
+}
+
+internal data class LyricCursor(val index: Int, val position: Long, val fraction: Double? = null)
 
 /** A window belongs to a group of lines. Never promote its start to a line cue. */
 internal class MusicLyrics(original: String?, translation: String?) {
@@ -59,7 +67,8 @@ internal class MusicLyrics(original: String?, translation: String?) {
                     fraction.padEnd(3, '0').toLong() - advance).coerceAtLeast(0)
                 group = if (window.isNotEmpty()) ms else -1L
                 if (words.isNotEmpty()) {
-                    cues += LyricLine(ms, words, stanza = stanza, window = group >= 0)
+                    val row = LyricLine(ms, words, stanza = stanza, window = group >= 0).parseWords(advance)
+                    if (row.text.isNotBlank()) cues += row
                     stanza = false
                 }
             }
@@ -78,37 +87,45 @@ internal class MusicLyrics(original: String?, translation: String?) {
     fun estimatesPosition(duration: Long) = !synchronized && duration > 0 && lines.size > 1
 
     /** Only the visual cursor is estimated. Seeking, translations and export use source cues. */
-    fun indexAt(position: Long, duration: Long = 0): Int {
+    fun indexAt(position: Long, duration: Long = 0) = cursorAt(position, duration).index
+
+    fun cursorAt(position: Long, duration: Long): LyricCursor {
         if (synchronized) {
             val index = lines.binarySearchBy(position) { it.time }
-            return if (index >= 0) index else -index - 2
+            val i = if (index >= 0) index else -index - 2
+            val start = lines.getOrNull(i)?.time ?: return LyricCursor(-1, position)
+            val end = lines.getOrNull(i + 1)?.time ?: duration
+            val fraction = if (end > start) (position - start).toDouble() / (end - start) else null
+            return LyricCursor(i, position, fraction?.coerceIn(0.0, 1.0))
         }
         val match = anchors.binarySearchBy(position) { lines[it].time }
         val anchor = if (match >= 0) match else -match - 2
         val current = anchors.getOrNull(anchor) ?: -1
-        if (!estimatesPosition(duration)) return current
+        if (!estimatesPosition(duration)) return LyricCursor(current, position)
 
         // Keep the intro empty before the first known cue. Interpolate only inside
         // a run of otherwise stationary lines, bounded by the next cue or track end.
         val start = current.coerceAtLeast(0)
         val next = anchors.getOrNull(anchor + 1)
         val count = (next ?: lines.size) - start
-        if (count <= 0) return current
+        if (count <= 0) return LyricCursor(current, position)
         val from = lines[start].time.coerceAtLeast(0)
         val until = next?.let { lines[it].time } ?: duration
-        if (until <= from) return current
+        if (until <= from) return LyricCursor(current, position)
         val fraction = (position - from).toDouble() / (until - from)
-        return start + (fraction * count).toInt().coerceIn(0, count - 1)
+        val progress = fraction.coerceIn(0.0, 1.0) * count
+        val offset = progress.toInt().coerceAtMost(count - 1)
+        return LyricCursor(start + offset, position, progress - offset)
     }
 
     fun at(position: Long, duration: Long = 0) =
         lines.getOrNull(indexAt(position, duration)) ?: lines.firstOrNull()?.takeUnless { timed }
 
-    fun lrc(): String {
-        require(synchronized)
-        return lines.joinToString("\n") {
+    fun lrc(matchedOnly: Boolean = false): String {
+        require(synchronized || (matchedOnly && timed))
+        return lines.filter { it.time >= 0 && !it.window }.joinToString("\n") {
             val tag = "[${lrcTime(it.time)}]"
-            tag + it.text + (it.translation?.let { value -> "\n$tag$value" } ?: "")
+            tag + it.exportText() + (it.translation?.let { value -> "\n$tag$value" } ?: "")
         }
     }
 

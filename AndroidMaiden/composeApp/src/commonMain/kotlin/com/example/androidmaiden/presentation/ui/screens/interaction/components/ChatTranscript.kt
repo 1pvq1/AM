@@ -7,6 +7,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SwapHoriz
+import com.example.androidmaiden.presentation.ui.components.LocalNavigation
+import com.example.androidmaiden.presentation.privacy.LocalPrivacy
+import com.example.androidmaiden.domain.model.Screen
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.KeyboardDoubleArrowDown
 import androidx.compose.material.icons.filled.Layers
@@ -76,8 +81,9 @@ internal fun ChatTranscript(previewMessages: List<ChatMessage>, display: ChatDis
                 itemsIndexed(
                     messages.asReversed(), key = { index, message -> message.id.takeIf { it != 0L } ?: -index - 1L },
                     contentType = { _, message -> message.sender }
-                ) { _, message ->
+                ) { index, message ->
                     Column {
+                        ModelChangeNotice(messages, messages.lastIndex - index)
                         if (cutoff == message.id) ContextDivider(stringResource("chat_context_cutoff"))
                         CompositionLocalProvider(LocalSpokenTextViewport provides speechViewport) {
                             TranscriptMessage(message, workspace, messages.lastOrNull()?.id, display, viewportTop)
@@ -186,12 +192,29 @@ private fun AnchoredReply(
     }
 }
 
+internal fun modelChange(messages: List<ChatMessage>, index: Int): Pair<String, String>? {
+    val model = messages.getOrNull(index)?.runtimeModel ?: return null
+    for (previous in index - 1 downTo 0) {
+        val row = messages[previous]
+        if (row.sender != Sender.CHARACTER) continue
+        val before = row.runtimeModel ?: return null
+        return if (before == model) null else before to model
+    }
+    return null
+}
+
+@Composable
+internal fun ModelChangeNotice(messages: List<ChatMessage>, index: Int) {
+    val (from, to) = modelChange(messages, index) ?: return
+    ContextDivider(LocalPrivacy.current.detail(stringResource("chat_model_changed", from, to)))
+}
+
 @Composable
 private fun ContextDivider(label: String) {
     val colors = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().padding(vertical = ChatSpacing.medium),
-        horizontalArrangement = Arrangement.spacedBy(ChatSpacing.small),
+        horizontalArrangement = Arrangement.spacedBy(ChatSpacing.small, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically
     ) {
         HorizontalDivider(Modifier.weight(1f), color = colors.chatOutline)
@@ -261,7 +284,17 @@ internal fun InterruptedStatus() {
 
 @Composable
 internal fun ReplyRecoveryAction(workspace: CharacterInteractionViewModel, message: ChatMessage) {
-    val retry = message.status == ReplyStatus.INTERRUPTED && message.message.isBlank()
+    if (message.loopStopped) {
+        Text(stringResource("chat_loop_stopped"), color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.bodySmall)
+        LocalNavigation.current?.let { nav ->
+            AdaptiveActionButton(Icons.Default.Settings, stringResource("chat_adjust_settings"),
+                onClick = { nav.openLinked(Screen.AdvancedLlmSettings) })
+        }
+        AdaptiveActionButton(Icons.Default.SwapHoriz, stringResource("media_switch"),
+            onClick = workspace::toggleModelPicker)
+    }
+    val retry = message.status == ReplyStatus.INTERRUPTED && (message.loopStopped || message.message.isBlank())
     AdaptiveActionButton(
         Icons.Default.Refresh, stringResource(id = if (retry) "chat_action_retry" else "chat_action_regenerate"),
         onClick = { workspace.regenerate(message) },

@@ -66,6 +66,9 @@ internal class AssistantViewModel(
     private val documents = files.companionFiles
     val sessions = chats.getAllSessions()
     val provider = settings.selectedProviderId
+    val activeModel = models?.activeModel ?: flowOf(null)
+    fun preferences(session: String) = chats.thinking(session)
+    suspend fun capabilities(id: String) = service.modelCapabilities(id)
     val language = settings.voicePreferences.map { it.translation }
     private var job: Job? = null
 
@@ -87,7 +90,8 @@ internal class AssistantViewModel(
     fun stop() { job?.cancel() }
 
     fun send(context: AssistantContext, question: String, task: Task, target: String,
-             destination: String, quote: AssistantExchange?, continueId: String? = null) {
+             destination: String, quote: AssistantExchange?, continueId: String? = null,
+             thinkingChange: Pair<String, ThinkingPreference?>? = null) {
         val state = uiState.value
         if (!state.ready || state.pending != null || question.isBlank() || job?.isActive == true) return
         val title = listOfNotNull(context.screen.title, context.track?.name, context.folder).joinToString(" · ")
@@ -100,6 +104,8 @@ internal class AssistantViewModel(
         updateState { it.copy(pending = turn, failure = null) }
         job = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             var failure: String? = null
+            var runtimeModel: String? = null
+            var loopStopped = false
             val answer = StringBuilder()
             fun display() {
                 updateState { it.copy(pending = turn.copy(answer = answer.toString())) }
@@ -119,7 +125,10 @@ internal class AssistantViewModel(
                                 last = kotlin.time.TimeSource.Monotonic.markNow()
                             }
                         }
-                        is LlmTurnEvent.Progress -> updateState { it.copy(phase = event.phase) }
+                        is LlmTurnEvent.Progress -> {
+                            event.modelName?.let { runtimeModel = it }
+                            updateState { it.copy(phase = event.phase) }
+                        }
                         is LlmTurnEvent.Finished -> { check(!event.outputLimitReached); finished = true }
                         is LlmTurnEvent.Failed -> error(event.message)
                         is LlmTurnEvent.ToolFinished -> error("Unexpected tool")
@@ -143,10 +152,14 @@ internal class AssistantViewModel(
                     error("Audio unavailable")
                 }
                 val model = if (local) checkNotNull(models?.activeModel?.first()?.id) else settings.selectedModel.first()
+                runtimeModel = model?.substringAfterLast('/')
+                if (local && thinkingChange != null && thinkingChange.first == model) {
+                    chats.setThinking(id, thinkingChange.first, thinkingChange.second)
+                }
                 val request = LlmTurnRequest(context.prompt(question, quote),
                     if (task == Task.Ask && continueId != null) chats.contextBefore(attempt.prompt)
                         .map { it.toDomain() }.assistantContext() else emptyList(),
-                    providerId = destination, modelId = model)
+                    providerId = destination, modelId = model, thinkingOverrides = chats.thinking(id).first())
                 val edition = when (task) {
                     Task.Ask -> {
                         collect(service.streamTurn(request))
@@ -190,6 +203,8 @@ internal class AssistantViewModel(
                 ensureActive()
                 turn = turn.copy(answer = answer.toString(), complete = true, edition = edition)
             } catch (e: Exception) {
+                loopStopped = e is GenerationLoop
+                if (loopStopped) failure = "chat_loop_stopped"
                 failure = failure ?: if (e is CancellationException) "assistant_interrupted" else "assistant_failed"
                 turn = turn.copy(answer = answer.toString().ifBlank {
                     uiState.value.audio?.segments.orEmpty().joinToString("\n") { it.text }
@@ -199,7 +214,7 @@ internal class AssistantViewModel(
                     try {
                         turn.replyId?.let { reply ->
                             val status = if (turn.complete) ReplyStatus.COMPLETE else ReplyStatus.INTERRUPTED
-                            if (chats.finish(id, reply, turn.answer, status) == 1) {
+                            if (chats.finish(id, reply, turn.answer, status, runtimeModel, loopStopped) == 1) {
                                 documents.save(turn)
                                 if (chats.session(id) == null) documents.removeSession(id)
                             }

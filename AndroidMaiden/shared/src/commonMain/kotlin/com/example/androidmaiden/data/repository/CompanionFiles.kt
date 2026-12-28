@@ -21,7 +21,8 @@ data class LyricEdition(
     val label: String,
     val original: String,
     val translation: String? = null,
-    val id: String = Uuid.random().toString()
+    val id: String = Uuid.random().toString(),
+    val matchedLines: Int = 0
 )
 
 @Serializable
@@ -79,6 +80,34 @@ class CompanionFiles(private val root: Path) {
             changes.update { it + 1 }
         }
     }
+
+    /** Commit a new private sidecar before publishing its edition. Never replace a user's LRC. */
+    suspend fun saveAlignment(key: String, source: LyricShelf, edition: LyricEdition, lrc: String) =
+        withContext(Dispatchers.IO) {
+            lock.withLock {
+                val path = shelf(key)
+                require(edition.matchedLines > 0 && lrc.isNotBlank())
+                val current = read(path, LyricShelf())
+                check(current == source && current.editions.none { it.id == edition.id })
+                fs.createDirectories(root)
+                val output = root / (trackKey(edition.id) + ".lrc")
+                check(!fs.exists(output))
+                val temp = root / (output.name + ".tmp")
+                try {
+                    fs.write(temp) { writeUtf8(lrc) }
+                    fs.atomicMove(temp, output)
+                    try {
+                        write(path, LyricShelf(current.editions + edition, edition.id))
+                    } catch (error: Exception) {
+                        fs.delete(output)
+                        throw error
+                    }
+                    changes.update { it + 1 }
+                } finally {
+                    fs.delete(temp)
+                }
+            }
+        }
 
     suspend fun history() = withContext(Dispatchers.IO) {
         read(root / "assistant.json", emptyList<AssistantExchange>())

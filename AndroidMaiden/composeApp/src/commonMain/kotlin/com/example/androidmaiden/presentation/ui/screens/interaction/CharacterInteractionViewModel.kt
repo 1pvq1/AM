@@ -37,7 +37,7 @@ class CharacterInteractionViewModel(
     private val llmService: LlmService? = null,
     private val localModelRepository: LocalModelRepository? = null,
     private val localInference: LocalInferenceControls? = null,
-    profiles: LocalModelProfiles? = null,
+    private val profiles: LocalModelProfiles? = null,
     catalog: CharacterActionCatalog = CharacterActionCatalog { null },
     speechEngine: SpeechEngine? = null,
     private val sttEngine: SttEngine? = null,
@@ -176,8 +176,17 @@ class CharacterInteractionViewModel(
     var avatarState by mutableStateOf(AvatarChatState())
         private set
 
-    var showProviderPicker by mutableStateOf(false)
+    internal var directoryState by mutableStateOf(DirectoryState.Loading)
         private set
+    internal var loadingModel by mutableStateOf<String?>(null)
+        private set
+    internal var failedModel by mutableStateOf<String?>(null)
+        private set
+
+    private enum class PickerOrigin { Closed, Provider, Model }
+    private var pickerOrigin by mutableStateOf(PickerOrigin.Closed)
+    val showProviderPicker get() = pickerOrigin == PickerOrigin.Provider
+    val showModelPicker get() = pickerOrigin == PickerOrigin.Model
 
     private var olderPageJob: Job? = null
     private var hasLoadedOlderPage = false
@@ -242,15 +251,36 @@ class CharacterInteractionViewModel(
     internal val supportsModelDrivenActions: Boolean
         get() = selectedProvider?.let { llmService?.supportsAvatarActions(it.id) } == true
 
+    internal val thinkingChoices = snapshotFlow { currentSessionId }.flatMapLatest { session ->
+        chatRepository.thinking(session).map { session to it }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, "" to emptyMap())
+
+    internal val thinkingProfiles = combine(
+        snapshotFlow { selectedProvider?.type to selectedModel },
+        router?.tiers ?: flowOf(Tiers()),
+        profiles?.configuration ?: flowOf(LocalModelConfiguration()),
+        localModelRepository?.availableModels ?: flowOf(emptyList())
+    ) { (type, selected), tiers, config, models ->
+        val active = models.find { it.id == selected && it.isAvailable }
+        if (type != LlmProviderType.ON_DEVICE || active == null) emptyMap()
+        else (router?.candidates(active, tiers) ?: listOf(active))
+            .filter { it.supportsThinking }
+            .associate { it.id to (config.profiles[it.id] ?: LocalModelProfile()) }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    internal fun setThinking(model: String, value: ThinkingPreference?) {
+        val session = currentSessionId
+        runChatCommand { chatRepository.setThinking(session, model, value) }
+    }
+
     val capabilities = combine(snapshotFlow { selectedProvider?.id to selectedModel },
-        router?.tiers ?: flowOf(Tiers())) { selection, _ -> selection }
+        router?.tiers ?: flowOf(Tiers()), profiles?.configuration ?: flowOf(LocalModelConfiguration())
+    ) { selection, _, _ -> selection }
         .flatMapLatest { (provider, model) -> flow {
             emit(LlmModelCapabilities())
             if (provider != null && model != null) emit(llmService?.modelCapabilities(model) ?: LlmModelCapabilities())
         } }.stateIn(viewModelScope, SharingStarted.Eagerly, LlmModelCapabilities())
 
-    var showModelPicker by mutableStateOf(false)
-        private set
 
     init {
         displaySettings.map { it.viewMode }.distinctUntilChanged()
@@ -307,12 +337,16 @@ class CharacterInteractionViewModel(
 
         // Reactively update available providers and selection when settings change
         viewModelScope.launch {
-            combine(settingsRepository.localLlmAddress, settingsRepository.selectedProviderId, ::Pair)
+            val provider = combine(settingsRepository.localLlmAddress, settingsRepository.selectedProviderId, ::Pair)
+                .distinctUntilChanged()
+            val configuration = combine(settingsRepository.localApiKey, settingsRepository.modelConfigsJson, ::Pair)
+                .distinctUntilChanged()
+            combine(provider, configuration) { selection, _ -> selection }
                 .collectLatest { (localAddress, selectedId) ->
                     availableProviders.clear()
                     availableProviders.addAll(listOf(
                         LlmProvider("gemini", "Gemini (Online)", LlmProviderType.GEMINI),
-                        LlmProvider("local", "LM Studio (Local)", LlmProviderType.LOCAL_LM_STUDIO, baseUrl = localAddress)
+                        LlmProvider("local", "LM Studio (LAN)", LlmProviderType.LOCAL_LM_STUDIO, baseUrl = localAddress)
                     ))
                     if (localInference != null) {
                         availableProviders.add(LlmProvider("on_device", "On-device", LlmProviderType.ON_DEVICE))
@@ -324,10 +358,13 @@ class CharacterInteractionViewModel(
                     modelLabels = emptyMap()
                     selectedModel = null
 
-                    // Fetch models for the selected provider
+                    directoryState = DirectoryState.Loading
                     try {
                         val provider = selectedProvider
-                        if (provider == null || !supportsProvider(provider)) return@collectLatest
+                        if (provider == null || !supportsProvider(provider)) {
+                            directoryState = DirectoryState.Unavailable
+                            return@collectLatest
+                        }
                         val local = localModelRepository
                         if (selectedProvider?.type == LlmProviderType.ON_DEVICE && local != null) {
                             local.discoverLocalModels()
@@ -336,22 +373,30 @@ class CharacterInteractionViewModel(
                                 availableModels.clear()
                                 availableModels.addAll(models.filterNot { it.path.startsWith("content:") }.map { it.id })
                                 selectedModel = active?.id
+                                directoryState = DirectoryState.Listed
                             }
                         } else {
-                            loadRemoteModels(selectedId)
+                            val models = remoteModels(provider)
+                            val saved = settingsRepository.selectedModel.first()
+                            availableModels.addAll(models)
+                            selectedModel = saved?.takeIf { it in models } ?: models.firstOrNull()
+                            directoryState = if (models.isEmpty()) DirectoryState.Unavailable else DirectoryState.Listed
                         }
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
-                        generationError = error.message ?: "Could not load models for this provider."
+                        directoryState = DirectoryState.Unavailable
                     }
                 }
         }
     }
 
     /** Applies the saved remote-model order and selection for the current provider. */
-    private suspend fun loadRemoteModels(providerId: String) {
-        val models = llmService?.getAvailableModels() ?: emptyList()
+    private suspend fun remoteModels(provider: LlmProvider): List<String> {
+        val providerId = provider.id
+        val service = llmService ?: return emptyList()
+        val models = if (provider.type == LlmProviderType.LOCAL_LM_STUDIO) service.getLanModels()
+            else if (providerId == selectedProvider?.id) service.getAvailableModels() else emptyList()
 
         // Get stored configs for this provider
         val configsJson = settingsRepository.modelConfigsJson.first()
@@ -368,33 +413,68 @@ class CharacterInteractionViewModel(
         } else {
             models
         }
-        availableModels.addAll(filteredModels)
-
-        // Set selected model from repository or default
-        val savedModel = settingsRepository.selectedModel.first()
-        selectedModel = savedModel?.takeIf { it in filteredModels } ?: filteredModels.firstOrNull()
+        return filteredModels.distinct()
     }
 
-    /**
-     * Selects a new model and saves the preference.
-     */
-    /** An explicit model pick overrides automatic routing. */
+    /** Browsing must never change the provider used for the current draft. */
+    internal suspend fun browseModels(provider: LlmProvider): Map<String, String> {
+        if (!supportsProvider(provider)) return emptyMap()
+        if (provider.type != LlmProviderType.ON_DEVICE) return remoteModels(provider).associateWith { it }
+        return localModelRepository?.discoverLocalModels().orEmpty()
+            .filter { it.isAvailable && !it.path.startsWith("content:") }.associate { it.id to it.name }
+    }
+
     fun onModelSelect(model: String) {
+        selectedProvider?.let { chooseChatModel(it, model) }
+    }
+
+    internal fun chooseChatModel(provider: LlmProvider, model: String) {
+        if (!supportsProvider(provider)) return
         cancelPendingSend()
-        viewModelScope.launch {
-            if (selectedProvider?.type == LlmProviderType.ON_DEVICE) {
-                router?.select(DispatchMode.Selected)
-                localModelRepository?.setActiveModel(model)
+        generationError = null
+        runChatCommand {
+            if (provider.type == LlmProviderType.ON_DEVICE) {
+                val repository = checkNotNull(localModelRepository)
+                check(repository.availableModels.first().any { it.id == model && it.isAvailable }) {
+                    "Model unavailable. Rescan in Settings."
+                }
+                repository.setActiveModel(model)
+                router?.select(DispatchMode.Selected)?.join()
+                if (provider.id != selectedProvider?.id) settingsRepository.saveSelectedProviderId(provider.id)
             } else {
-                settingsRepository.saveSelectedModel(model)
-                selectedModel = model
+                settingsRepository.selectChatModel(provider.id, model)
+                if (selectedProvider?.id == provider.id) {
+                    selectedModel = model
+                    if (model !in availableModels) availableModels.add(model)
+                    directoryState = DirectoryState.Listed
+                }
             }
-            showModelPicker = false
+            pickerOrigin = PickerOrigin.Closed
+        }
+    }
+
+    internal fun loadChatModel(model: LocalAiModel) {
+        val runtime = localInference ?: return
+        if (loadingModel != null || isSending) return
+        loadingModel = model.id
+        failedModel = null
+        generationError = null
+        runChatCommand {
+            try {
+                runtime.initialize(model).getOrThrow()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                failedModel = model.id
+                throw failure
+            } finally {
+                loadingModel = null
+            }
         }
     }
 
     fun toggleModelPicker() {
-        showModelPicker = !showModelPicker
+        pickerOrigin = if (showModelPicker) PickerOrigin.Closed else PickerOrigin.Model
     }
 
     /**
@@ -406,7 +486,7 @@ class CharacterInteractionViewModel(
         viewModelScope.launch {
             generationError = null
             settingsRepository.saveSelectedProviderId(provider.id)
-            showProviderPicker = false
+            pickerOrigin = PickerOrigin.Closed
         }
     }
 
@@ -414,7 +494,7 @@ class CharacterInteractionViewModel(
      * Toggles the visibility of the provider picker menu.
      */
     fun toggleProviderPicker() {
-        showProviderPicker = !showProviderPicker
+        pickerOrigin = if (showProviderPicker) PickerOrigin.Closed else PickerOrigin.Provider
     }
 
     fun createNewSession() = switchSession(newChatId())
@@ -801,12 +881,54 @@ class CharacterInteractionViewModel(
         }
     }
 
+    internal data class FileReview(
+        val draft: ChatDraft, val leaf: Long?, val files: List<AttachmentMember>,
+        val intent: AudioIntent, val model: String, val provider: LlmProvider
+    )
+
+    internal var fileReview by mutableStateOf<FileReview?>(null)
+        private set
+
+    private fun reviewPrevious(draft: ChatDraft, intent: AudioIntent) {
+        val model = selectedModel
+        val provider = selectedProvider ?: return
+        if (model == null) {
+            generationError = "Select a model before reusing an attachment."
+            return
+        }
+        runChatCommand {
+            val leaf = chatRepository.session(draft.sessionId)?.activeMessageId
+            val rows = chatRepository.contextThrough(draft.sessionId, leaf)
+            val files = rows.asReversed().firstNotNullOfOrNull { row ->
+                if (row.sender != Sender.USER.name || row.attachmentId == null) null
+                else chatRepository.members(draft.sessionId, row.attachmentId).takeIf { members ->
+                    members.isNotEmpty() && (intent != AudioIntent.TRANSCRIBE ||
+                        members.any { it.mime.startsWith("audio/") })
+                }
+            }.orEmpty()
+            if (draft != composer.value || currentSessionId != draft.sessionId || selectedModel != model ||
+                selectedProvider != provider || isSending) return@runChatCommand
+            if (files.isEmpty()) startGeneration(draft)
+            else fileReview = FileReview(draft, leaf, files, intent, model, provider)
+        }
+    }
+
+    internal fun confirmReview(review: FileReview) {
+        if (fileReview !== review) return
+        fileReview = null
+        if (review.draft != composer.value || currentSessionId != review.draft.sessionId ||
+            selectedModel != review.model || selectedProvider != review.provider || editMessage != null) return
+        startGeneration(review.draft.copy(attachmentId = review.files.first().setId,
+            audioIntent = review.intent.name), review = review)
+    }
+
     internal var reviewAudio by mutableStateOf(false)
         private set
     private var queuedSend by mutableStateOf<Job?>(null)
     internal val waitingToSend get() = queuedSend != null
 
     internal fun cancelPendingSend() {
+        fileReview = null
         reviewAudio = false
         queuedSend?.cancel()
         queuedSend = null
@@ -852,7 +974,9 @@ class CharacterInteractionViewModel(
             return
         }
         if (draft.attachmentId == null && attachmentProgress == null) {
-            if (draft.text.isNotBlank()) startGeneration(draft)
+            val intent = reprocessIntent(draft.text)
+            if (intent != null) reviewPrevious(draft, intent)
+            else if (draft.text.isNotBlank()) startGeneration(draft)
             return
         }
         val selection = selectedProvider?.id to selectedModel
@@ -898,7 +1022,8 @@ class CharacterInteractionViewModel(
     /** Validates local capabilities and trust before saving the turn or clearing the draft. */
     private fun startGeneration(
         draft: ChatDraft, editId: Long? = null, replyTo: Long? = null,
-        prepared: List<PreparedAttachment> = emptyList(), retained: ChatDraft? = null
+        prepared: List<PreparedAttachment> = emptyList(), retained: ChatDraft? = null,
+        review: FileReview? = null
     ) {
         val service = llmService ?: return
         if (isSending || attachmentProgress != null || summarizingSession != null || providerIssue != null) return
@@ -914,7 +1039,7 @@ class CharacterInteractionViewModel(
         isSending = true
         _progress.value = ChatTurnProgress(sessionId, turn, modelId?.let { modelLabels[it] ?: it })
         _metrics.value = ChatTurnMetrics(
-            contextLimit = modelCapabilities.contextLimit, providerId = providerId, modelId = modelId
+            contextLimit = modelCapabilities.contextLimit, replyLimit = modelCapabilities.replyLimit, providerId = providerId, modelId = modelId
         )
         updateAvatarState(AvatarChatState(phase = AvatarPhase.Thinking))
 
@@ -922,6 +1047,8 @@ class CharacterInteractionViewModel(
             val response = StringBuilder()
             var attempt: ChatAttempt? = null
             var flush: Job? = null
+            var actualModel = modelId?.takeUnless { providerId == "on_device" }?.let { modelLabels[it] ?: it.substringAfterLast('/') }
+            var loopStopped = false
             var status = ReplyStatus.INTERRUPTED
             var firstText = false
             var acceptedAction = false
@@ -940,15 +1067,24 @@ class CharacterInteractionViewModel(
                 initialized.await()
                 previous?.join()
                 flushPendingDrafts()
+                val overrides = if (providerId == "on_device") {
+                    val defaults = profiles?.configuration?.first()?.profiles.orEmpty().mapValues { it.value.thinking }
+                    defaults + chatRepository.thinking(sessionId).first()
+                } else emptyMap()
                 val original = (editId ?: replyTo)?.let { chatRepository.message(sessionId, it) }
                 val protected = settingsRepository.filesProtected()
-                if (protected && (original?.attachmentId != null || prepared.isNotEmpty() ||
+                if (protected && (original?.attachmentId != null || review != null || prepared.isNotEmpty() ||
                         (original == null && draft.attachmentId != null))) {
                     generationError = "File protection active"
                     return@launch
                 }
                 val available = modelCapabilities.inputs
-                val input = if (original == null) prepared else {
+                val input = if (review != null) {
+                    check(chatRepository.session(sessionId)?.activeMessageId == review.leaf &&
+                        chatRepository.members(sessionId, draft.attachmentId).map { it.key } == review.files.map { it.key })
+                    progress { it.copy(phase = TurnPhase.PREPARING) }
+                    review.files.map { checkNotNull(chatRepository.files).prepare(it) }
+                } else if (original == null) prepared else {
                     progress { it.copy(phase = TurnPhase.PREPARING) }
                     chatRepository.members(sessionId, original.attachmentId).map {
                         checkNotNull(chatRepository.files).prepare(it)
@@ -963,12 +1099,13 @@ class CharacterInteractionViewModel(
                         else original?.audioIntent ?: draft.audioIntent
                     selected?.let(AudioIntent::valueOf) ?: AudioIntent.ASK
                 }
+                var routedProfile: LocalModelProfile? = null
                 val prechecked = if (providerId == "on_device" && router != null) {
                     val model = checkNotNull(router.library.repository.availableModels.first().find { it.id == modelId })
                     val rows = if (original != null) chatRepository.contextBefore(original)
                         else chatRepository.contextThrough(sessionId, chatRepository.session(sessionId)?.activeMessageId)
                     val messages = rows.map {
-                        it.toDomain().copy(parts = if (protected) emptyList() else chatRepository.parts(it))
+                        it.toDomain().copy(parts = if (protected || review != null) emptyList() else chatRepository.parts(it))
                     }.filter { it.message.isNotBlank() || it.parts.isNotEmpty() }
                     // Route long recordings using a real window before committing the draft.
                     val preflightParts = input.map { item ->
@@ -978,15 +1115,20 @@ class CharacterInteractionViewModel(
                             ChatContentPart.Audio(window.wave)
                         }
                     }
-                    localInference?.preflight(model, LlmTurnRequest(
+                    routedProfile = localInference?.preflight(model, LlmTurnRequest(
                         if (replyTo != null) checkNotNull(original).message else draft.text,
-                        messages, tools, providerId, modelId, parts = preflightParts
+                        messages, tools, providerId, modelId, parts = preflightParts, confirmedModelId = review?.model
                     ))
                     messages
                 } else null
                 draftLock.withLock {
                     ensureActive()
                     withContext(NonCancellable) {
+                        if (review != null) check(review.draft == composer.value && selectedModel == review.model &&
+                            selectedProvider == review.provider && currentSessionId == sessionId &&
+                            chatRepository.session(sessionId)?.activeMessageId == review.leaf && !settingsRepository.filesProtected()) {
+                            "Attachment or model changed. Review the request again."
+                        }
                         attempt = chatRepository.startAttempt(draft.copy(audioIntent = intent?.name), editId, replyTo, retained)
                         if (currentSessionId == sessionId) {
                             if (editId != null && editMessage?.id == editId) cancelEdit()
@@ -1000,16 +1142,18 @@ class CharacterInteractionViewModel(
                 ensureActive()
                 progress { it.copy(replyId = started.replyId, phase = TurnPhase.PREPARING) }
                 val historical = prechecked ?: chatRepository.contextBefore(started.prompt).map {
-                    it.toDomain().copy(parts = if (protected) emptyList() else chatRepository.parts(it))
+                    it.toDomain().copy(parts = if (protected || review != null) emptyList() else chatRepository.parts(it))
                 }
                     .filter { it.message.isNotBlank() || it.parts.isNotEmpty() }
                 val request = LlmTurnRequest(
                     if (intent != null && !available.segmentedAudio) lyricPrompt(intent, started.prompt.message)
                     else started.prompt.message, historical, tools, providerId, modelId,
                     parts = input.filterNot { it.kind == ChatAttachmentKind.AUDIO && available.segmentedAudio }
-                        .map { checkNotNull(it.part) }, reportUsage = true
+                        .map { checkNotNull(it.part) }, reportUsage = true,
+                    thinkingOverrides = overrides, confirmedModelId = review?.model, confirmedAddress = review?.provider?.baseUrl
                 )
-                val fitted = service.fitContext(request, modelCapabilities.contextLimit, replyReserve = 512)
+                val fitted = service.fitContext(request, routedProfile?.contextTokens ?: modelCapabilities.contextLimit,
+                    replyReserve = routedProfile?.replyTokens ?: modelCapabilities.replyLimit ?: 512)
                 if (fitted.trimmed) {
                     _metrics.update { it.copy(firstIncludedMessageId = fitted.request.history.firstOrNull()?.id ?: started.prompt.id) }
                 }
@@ -1033,7 +1177,13 @@ class CharacterInteractionViewModel(
                     ensureActive()
                     if (event !is LlmTurnEvent.TextDelta || !firstText) progress { it.advance(event) }
                     when (event) {
-                        is LlmTurnEvent.Progress -> Unit
+                        is LlmTurnEvent.Progress -> if (event.modelName != null) {
+                            actualModel = event.modelName
+                            if (generation == turn) _metrics.update {
+                                it.copy(runtimeModel = actualModel, contextLimit = event.contextLimit,
+                                    replyLimit = event.replyLimit, passes = it.passes + 1)
+                            }
+                        }
                         is LlmTurnEvent.TextDelta -> {
                             response.append(event.text)
                             if (!firstText && event.text.isNotBlank()) {
@@ -1050,7 +1200,8 @@ class CharacterInteractionViewModel(
                         }
                         is LlmTurnEvent.ToolFinished -> acceptedAction = acceptedAction ||
                             event.result.status == CharacterToolStatus.ACCEPTED
-                        is LlmTurnEvent.Finished -> terminal = event
+                        is LlmTurnEvent.Finished -> terminal = if (event.usage == null && audio == null)
+                            event.copy(usage = fitted.request.textEstimate(response.length)) else event
                         is LlmTurnEvent.Failed -> error(event.message)
                     }
                 }
@@ -1061,6 +1212,7 @@ class CharacterInteractionViewModel(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                loopStopped = error is GenerationLoop
                 if (generation == turn && currentSessionId == sessionId) {
                     generationError = error.message ?: "Could not generate a reply."
                 }
@@ -1076,7 +1228,7 @@ class CharacterInteractionViewModel(
                 }
                 try {
                     withContext(NonCancellable) {
-                        attempt?.let { chatRepository.finish(sessionId, it.replyId, finalText, status) }
+                        attempt?.let { chatRepository.finish(sessionId, it.replyId, finalText, status, actualModel, loopStopped) }
                     }
                 } catch (error: Exception) {
                     if (currentSessionId == sessionId) {
@@ -1089,6 +1241,7 @@ class CharacterInteractionViewModel(
                             it.copy(
                                 elapsedMillis = requestStart?.elapsedNow()?.inWholeMilliseconds,
                                 usage = terminal?.usage,
+                                contextLimit = terminal?.usage?.capacity ?: it.contextLimit,
                                 outputLimitReached = terminal?.outputLimitReached == true
                             )
                         }
@@ -1168,3 +1321,5 @@ internal enum class ChatProviderIssue(val messageResId: String) {
     UNAVAILABLE("chat_provider_unavailable"),
     NO_MODEL("chat_provider_no_model")
 }
+
+internal enum class DirectoryState { Loading, Listed, Unavailable }

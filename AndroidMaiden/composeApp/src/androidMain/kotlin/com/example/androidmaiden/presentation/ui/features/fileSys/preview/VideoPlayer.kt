@@ -23,12 +23,14 @@ actual fun VideoPlayer(
 ) {
     val context = LocalContext.current
 
-    val exoPlayer = remember {
-        ExoPlayer.Builder(context).build().apply {
+    val exoPlayer = remember<ExoPlayer> {
+        val player = ExoPlayer.Builder(context).build()
+        player.apply {
             setMediaItem(MediaItem.fromUri(url))
             prepare()
             repeatMode = Player.REPEAT_MODE_ONE
         }
+        player
     }
     
     LaunchedEffect(playWhenReady) {

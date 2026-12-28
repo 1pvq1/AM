@@ -394,6 +394,14 @@
     <string name="music_artist">Unknown artist</string>
     <string name="music_album">Album</string>
     <string name="music_composer">Music</string>
+    <string name="music_sync_action">Sync to vocals</string>
+    <string name="music_sync_hint">Uses the selected on-device audio model. Saves a new edition and a private LRC file.</string>
+    <string name="music_sync_label">Local AI timing</string>
+    <string name="music_sync_running">Matching vocals…</string>
+    <string name="music_sync_other">Matching vocals on another track…</string>
+    <string name="music_sync_saved">LRC saved · matched lines</string>
+    <string name="music_sync_partial">Export includes matched lines only. Other lines scroll approximately.</string>
+    <string name="music_sync_unmatched">No reliable matches. Try another audio model or import an LRC.</string>
     <string name="music_lyrics_estimated">Estimated timing</string>
     <string name="music_lyrics_missing">No embedded lyrics</string>
     <string name="music_no_album">Unknown album</string>
@@ -652,7 +660,7 @@
     <string name="turn_dispatch">Sending…</string>
     <string name="turn_prepare">Preparing input…</string>
     <string name="turn_load">Loading %1$s…</string>
-    <string name="turn_process">Thinking…</string>
+    <string name="turn_process">Processing…</string>
     <string name="turn_assemble">Preparing final answer…</string>
     <string name="turn_wait">Waiting…</string>
     <string name="turn_audio">Analyzing audio…</string>
@@ -905,4 +913,22 @@
     <string name="assistant_continue">Continue</string>
     <string name="assistant_more">More options</string>
     <string name="project_default">Default</string>
+    <string name="chat_reply_budget">Reply budget</string>
+    <string name="chat_model_passes">Model requests</string>
+    <string name="chat_context_occupancy">Context used by the last model request</string>
+    <string name="chat_estimate_note">≈ Estimated from text length</string>
+    <string name="chat_cache_unknown">Cache usage unavailable</string>
+    <string name="thinking_mode">Thinking</string>
+    <string name="thinking_default">Model default</string>
+    <string name="thinking_off">Off</string>
+    <string name="thinking_low">Low</string>
+    <string name="thinking_medium">Medium</string>
+    <string name="thinking_high">High</string>
+    <string name="thinking_custom">Custom</string>
+    <string name="thinking_apply">Apply</string>
+    <string name="thinking_budget">Thinking can use up to %1$d of %2$d reply tokens.</string>
+    <string name="chat_model_changed">Model changed · %1$s → %2$s</string>
+    <string name="chat_loop_stopped">Stopped repetitive output</string>
+    <string name="chat_adjust_settings">Adjust settings</string>
+    <string name="chat_reprocess">Process again</string>
 </resources>

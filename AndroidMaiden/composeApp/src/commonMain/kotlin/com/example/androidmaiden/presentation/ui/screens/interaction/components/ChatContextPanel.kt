@@ -1,13 +1,10 @@
 package com.example.androidmaiden.presentation.ui.screens.interaction.components
 
 import com.example.androidmaiden.domain.model.DeveloperDisplaySettings
-import com.example.androidmaiden.presentation.privacy.LocalDeveloperDisplay
 import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -20,16 +17,10 @@ import androidx.compose.material.icons.filled.Token
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.window.Dialog
@@ -49,58 +40,20 @@ import com.example.androidmaiden.presentation.ui.theme.core.chatPanel
 import com.example.androidmaiden.presentation.ui.theme.core.withTabularFigures
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 @Composable
-internal fun ChatContextButton(provider: LlmProvider?, modelId: String?, modelName: String?) {
-    val display = LocalDeveloperDisplay.current
-    if (!display.hasDetails) return
+internal fun composerMetrics(provider: LlmProvider?, modelId: String?): ChatTurnMetrics {
     val workspace = LocalChatWorkspace.current
     val recorded = workspace?.metrics?.collectAsState()?.value ?: ChatTurnMetrics()
     val recent = recorded.takeIf { it.providerId == provider?.id && it.modelId == modelId } ?: ChatTurnMetrics()
-    val capacity = workspace?.capabilities?.collectAsState()?.value?.contextLimit
-    val metrics = recent.copy(contextLimit = recent.contextLimit ?: capacity)
-    val progress = metrics.promptContextFraction.takeIf { display.context }
-    val usageDescription = progress?.let { stringResource("chat_context_percent", "${(it * 100).roundToInt()}%") }
-    val focus = LocalFocusManager.current
-    var open by rememberSaveable(workspace?.currentSessionId) { mutableStateOf(false) }
-
-    AdaptiveActionButton(
-        icon = Icons.Default.DataUsage,
-        label = stringResource("chat_context_title"),
-        tooltip = stringResource("chat_open_context_details"),
-        modifier = Modifier.semantics { usageDescription?.let { stateDescription = it } },
-        onClick = { focus.clearFocus(); open = true },
-        iconContent = { description -> ContextGlyph(progress, description) }
-    )
-    if (open) {
-        ChatContextPanel(provider, modelId, modelName, metrics, display) { open = false }
-    }
+    val caps = workspace?.capabilities?.collectAsState()?.value
+    return recent.copy(contextLimit = recent.contextLimit ?: caps?.contextLimit,
+        replyLimit = recent.replyLimit ?: caps?.replyLimit)
 }
 
 @Composable
-private fun ContextGlyph(progress: Float?, description: String?) {
-    val colors = MaterialTheme.colorScheme
-    Box(Modifier.size(ChatLayout.contextSize), contentAlignment = Alignment.Center) {
-        if (progress == null) {
-            Box(Modifier.matchParentSize().border(ChatSpacing.ringStroke, colors.outlineVariant, CircleShape))
-        } else {
-            CircularProgressIndicator(
-                progress = { progress },
-                modifier = Modifier.matchParentSize().clearAndSetSemantics {},
-                strokeWidth = ChatSpacing.ringStroke,
-                strokeCap = StrokeCap.Round,
-                trackColor = colors.outlineVariant,
-                color = if (progress >= 0.9f) colors.error else colors.primary
-            )
-        }
-        Icon(Icons.Default.Layers, description, Modifier.size(ChatLayout.contextGlyphSize))
-    }
-}
-
-@Composable
-private fun ChatContextPanel(
+internal fun ChatContextPanel(
     provider: LlmProvider?,
     modelId: String?,
     modelName: String?,
@@ -129,7 +82,7 @@ private fun ChatContextPanel(
                     Icon(Icons.Default.DataUsage, contentDescription = null, tint = colors.primary)
                     Column(Modifier.weight(1f)) {
                         Text(stringResource("chat_context_title"), style = MaterialTheme.typography.titleLarge)
-                        val selection = listOfNotNull(modelName, provider?.name).joinToString(" · ")
+                        val selection = listOfNotNull(metrics.runtimeModel ?: modelName, provider?.name).joinToString(" · ")
                         if (display.model && selection.isNotEmpty()) {
                             Text(privacy.detail(selection), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -145,7 +98,16 @@ private fun ChatContextPanel(
                     Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(ChatSpacing.large),
                     verticalArrangement = Arrangement.spacedBy(ChatSpacing.medium)
                 ) {
-                    if (display.context) ContextWindowCard(metrics)
+                    if (display.context) {
+                        ContextWindowCard(metrics)
+                        LocalChatWorkspace.current?.let { workspace ->
+                            val timeline by workspace.timeline.collectAsState()
+                            TextButton(onClick = { workspace.startNewContext(); onClose() },
+                                enabled = !workspace.isSending && timeline.isNotEmpty()) {
+                                Text(stringResource("chat_start_context"))
+                            }
+                        }
+                    }
                     if (display.developer && display.attachments) LocalChatWorkspace.current?.let { workspace ->
                         val support = workspace.capabilities.collectAsState().value.inputs
                         val draft = workspace.composer.collectAsState().value
@@ -188,18 +150,22 @@ private fun ChatContextPanel(
 }
 
 @Composable
-private fun ContextWindowCard(metrics: ChatTurnMetrics) {
+internal fun ContextWindowCard(metrics: ChatTurnMetrics) {
     MiniView(Icons.Default.DataUsage, stringResource("chat_context_window"), Modifier.fillMaxWidth()) {
-        val used = metrics.usage?.promptTokens?.takeIf { it >= 0 }
-        val capacity = metrics.contextLimit?.takeIf { it > 0 }
+        val used = metrics.contextTokens
+        val capacity = metrics.capacity
         val figure = when {
             used != null && capacity != null -> stringResource("chat_context_token_ratio", used, capacity)
             capacity != null -> stringResource("chat_context_token_count", capacity)
             used != null -> stringResource("chat_context_token_count", used)
             else -> stringResource("chat_metric_unreported")
         }
-        Text(figure, style = MaterialTheme.typography.headlineSmall.withTabularFigures())
+        val estimated = metrics.contextEstimated
+        Text(if (estimated) "≈ $figure" else figure, style = MaterialTheme.typography.headlineSmall.withTabularFigures())
+        metrics.replyLimit?.let { MetricLine(stringResource("chat_reply_budget"), it.toString()) }
+        if (metrics.passes > 1) MetricLine(stringResource("chat_model_passes"), metrics.passes.toString())
         DetailNote(stringResource(when {
+            metrics.usage?.contextUsed != null -> "chat_context_occupancy"
             used != null && capacity != null -> "chat_context_last_prompt"
             capacity != null -> "chat_context_capacity"
             used != null -> "chat_context_prompt_only"
@@ -209,7 +175,7 @@ private fun ContextWindowCard(metrics: ChatTurnMetrics) {
             LinearProgressIndicator(
                 progress = { progress }, modifier = Modifier.fillMaxWidth().padding(top = ChatSpacing.tiny),
                 trackColor = MaterialTheme.colorScheme.outlineVariant,
-                color = if (progress >= 0.9f) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                color = ContextSeverity.of(progress).tint(MaterialTheme.colorScheme)
             )
         }
         if (metrics.firstIncludedMessageId != null) DetailNote(stringResource("chat_context_trimmed"))
@@ -217,11 +183,14 @@ private fun ContextWindowCard(metrics: ChatTurnMetrics) {
 }
 
 @Composable
-private fun TokenCard(metrics: ChatTurnMetrics, modifier: Modifier) {
+internal fun TokenCard(metrics: ChatTurnMetrics, modifier: Modifier) {
     MiniView(Icons.Default.Token, stringResource("chat_metrics_tokens"), modifier) {
-        MetricLine(stringResource("chat_metric_input"), metrics.usage?.promptTokens?.toString())
-        MetricLine(stringResource("chat_metric_output"), metrics.usage?.completionTokens?.toString())
+        MetricLine(stringResource("chat_metric_input"), metrics.usage?.promptTokens?.let { if (metrics.usage.estimatedPrompt) "≈ $it" else "$it" })
+        MetricLine(stringResource("chat_metric_output"), metrics.usage?.completionTokens?.let { if (metrics.usage.estimatedCompletion) "≈ $it" else "$it" })
         MetricLine(stringResource("chat_metric_cached"), metrics.usage?.cachedTokens?.toString())
+        if (metrics.usage?.estimatedPrompt == true || metrics.usage?.estimatedCompletion == true)
+            DetailNote(stringResource("chat_estimate_note"))
+        if (metrics.usage != null && metrics.usage.cachedTokens == null) DetailNote(stringResource("chat_cache_unknown"))
         if (metrics.outputLimitReached) DetailNote(stringResource("chat_metric_output_limit"))
     }
 }
@@ -324,13 +293,18 @@ internal fun diagnosticSnapshot(
     if (!display.developer || !display.export) return@buildJsonObject
     if (display.model && !display.privacy.enabled) {
         put("provider", providerId)
-        put("model", modelId)
+        put("model", metrics.runtimeModel ?: modelId)
     }
     if (display.context) {
         put("context_limit", metrics.contextLimit)
+        metrics.usage?.contextUsed?.let { put("context_used", it) }
+        metrics.replyLimit?.let { put("reply_budget", it) }
+        if (metrics.passes > 0) put("model_passes", metrics.passes)
         put("history_trimmed", metrics.firstIncludedMessageId != null)
     }
     if (display.tokens) {
+        put("prompt_estimated", metrics.usage?.estimatedPrompt)
+        put("completion_estimated", metrics.usage?.estimatedCompletion)
         put("prompt_tokens", metrics.usage?.promptTokens)
         put("completion_tokens", metrics.usage?.completionTokens)
         put("cached_tokens", metrics.usage?.cachedTokens)

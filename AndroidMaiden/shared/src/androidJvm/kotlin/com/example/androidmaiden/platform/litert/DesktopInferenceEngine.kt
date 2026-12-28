@@ -8,6 +8,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.*
 import kotlin.time.*
+import kotlin.time.Duration.Companion.seconds
 
 /** Serializes engine ownership, chat generation, and benchmarks for the desktop window. */
 class DesktopInferenceEngine internal constructor(
@@ -66,18 +67,26 @@ class DesktopInferenceEngine internal constructor(
     }
 
     /** Reports the richest actual eligible input set without inventing mixed support. */
+    override suspend fun capabilities(model: LocalAiModel): LlmModelCapabilities {
+        val profile = profileFor(model).profile
+        val inputs = inputs(model)
+        return LlmModelCapabilities(inputs.images > 0, profile.contextTokens, inputs, profile.replyTokens,
+            profile.thinking.takeIf { model.supportsThinking })
+    }
+
     override suspend fun inputs(model: LocalAiModel): ModelInputCapabilities =
         (router?.candidates(model) ?: listOf(model)).map { nativeInputs(it) }
             .maxByOrNull { it.images + it.audio } ?: ModelInputCapabilities()
 
     /** Checks the embedded encoders without loading any weights. */
     private suspend fun nativeInputs(model: LocalAiModel) = withContext(Dispatchers.IO) {
-        if (!model.isAvailable || !model.name.matches(Regex("gemma-4-E[24]B-it(-gpu)?", RegexOption.IGNORE_CASE))) return@withContext ModelInputCapabilities()
+        if (!model.isAvailable || !model.supportsThinking) return@withContext ModelInputCapabilities()
         val header = try {
             LiteRtHeader.read(File(model.path))
         } catch (_: IOException) {
             return@withContext ModelInputCapabilities()
         }
+        if (header.integrated && !model.name.equals("gemma-4-12B-it", true)) return@withContext ModelInputCapabilities()
         val vision = header.vision
         val sound = header.audio
         ModelInputCapabilities(images = if (vision) 2 else 0, audio = if (sound) 1 else 0, mixed = vision && sound,
@@ -85,7 +94,7 @@ class DesktopInferenceEngine internal constructor(
     }
 
     override fun streamEvents(model: LocalAiModel, request: LlmTurnRequest, instruction: String?) =
-        generateEvents(model, request.prompt, request.history, instruction, request.parts)
+        generateEvents(model, request.prompt, request.history, instruction, request.parts, request)
 
     override fun streamContent(model: LocalAiModel, request: LlmTurnRequest, instruction: String?) =
         generate(model, request.prompt, request.history, instruction, request.parts)
@@ -186,12 +195,19 @@ class DesktopInferenceEngine internal constructor(
 
     /** Checks capabilities and trust before the composer is cleared. */
     override suspend fun preflight(model: LocalAiModel, request: LlmTurnRequest) = withContext(Dispatchers.IO) {
-        val target = if (router == null) model else resolve(model, request.prompt, request.history, request.parts).primary
-        if (profileFor(target).profile.backend == LocalBackend.CPU) {
+        val target = if (router == null || request.confirmedModelId != null) model
+            else resolve(model, request.prompt, request.history, request.parts).primary
+        if (request.confirmedModelId != null) {
+            check(target.id == request.confirmedModelId) { "The selected model changed. Review the attachment again." }
+            val inputs = nativeInputs(target)
+            require(request.parts.all { inputs.accepts(it) }) { "Choose a model that supports these attachments." }
+        }
+        val profile = profileFor(target).profile
+        if (profile.backend == LocalBackend.CPU) {
             LiteRtHeader.read(File(target.path)).checkBackend(LocalBackend.CPU)
         }
         if (state.value.modelId != target.id || state.value.backend == null) router?.library?.authorize(target)
-        Unit
+        profile
     }
 
     /** Estimates the context required by the entire turn, including text attachments. */
@@ -221,32 +237,41 @@ class DesktopInferenceEngine internal constructor(
     /** Routes before opening a conversation, preserving history on a Quality load failure. */
     private fun generateEvents(
         model: LocalAiModel?, prompt: String, history: List<ChatMessage>,
-        turnInstruction: String?, parts: List<ChatContentPart>
+        turnInstruction: String?, parts: List<ChatContentPart>, request: LlmTurnRequest? = null
     ): Flow<LlmTurnEvent> = flow {
         if (router == null || model == null) {
-            emitAll(runTurn(model, prompt, history, turnInstruction, parts))
+            emitAll(runTurn(model, prompt, history, turnInstruction, parts, request))
+            return@flow
+        }
+        if (request?.confirmedModelId != null) {
+            check(model.id == request.confirmedModelId)
+            emitAll(runTurn(model, prompt, history, turnInstruction, parts, request))
             return@flow
         }
         val route = resolve(model, prompt, history, parts)
         try {
-            emitAll(runTurn(route.primary, prompt, history, turnInstruction, parts, route.reason))
+            emitAll(runTurn(route.primary, prompt, history, turnInstruction, parts, request, route.reason))
         } catch (e: LoadFailure) {
             currentCoroutineContext().ensureActive()
             val fallback = route.fallback ?: throw e
-            emitAll(runTurn(fallback, prompt, history, turnInstruction, parts, "Quality failed to load. Using Fast."))
+            emitAll(runTurn(fallback, prompt, history, turnInstruction, parts, request, "Quality failed to load. Using Fast."))
         }
     }.flowOn(Dispatchers.IO)
 
     private class LoadFailure(cause: Throwable) : IllegalStateException(cause.message, cause)
 
     /** Runs a single selected engine and marks the precise boundary for safe fallback. */
+    @OptIn(FlowPreview::class)
     private fun runTurn(
         model: LocalAiModel?, prompt: String, history: List<ChatMessage>,
-        turnInstruction: String?, parts: List<ChatContentPart>, reason: String? = null
+        turnInstruction: String?, parts: List<ChatContentPart>, request: LlmTurnRequest?, reason: String? = null
     ): Flow<LlmTurnEvent> = flow {
         useEngine {
             val selected = model ?: checkNotNull(loaded) { "Select an on-device model first." }.configuration.model
-            val profile = profileFor(selected)
+            val saved = profileFor(selected)
+            val thinking = if (selected.supportsThinking) request?.thinkingOverrides?.get(selected.id)
+                ?: saved.profile.thinking else ThinkingPreference()
+            val profile = saved.copy(profile = saved.profile.copy(thinking = thinking))
             val requestProfile = turnInstruction?.let {
                 val instruction = listOfNotNull(profile.instruction?.takeIf(String::isNotBlank), it).joinToString("\n\n")
                 profile.copy(instruction = instruction)
@@ -281,11 +306,37 @@ class DesktopInferenceEngine internal constructor(
                 router?.report(Residency.FallbackActive, selected, reason)
                 state.update { it.copy(notice = reason) }
             }
-            emit(LlmTurnEvent.Progress(InferencePhase.PROCESSING))
+            emit(LlmTurnEvent.Progress(InferencePhase.PROCESSING, selected.name,
+                profile.profile.contextTokens, profile.profile.replyTokens))
             val engine = checkNotNull(loaded)
             measure(LocalInferenceActivity.GENERATING, selected) {
                 engine.runtime.conversation(history, benchmark = false, profile = requestProfile).use { turn ->
-                    turn.stream(prompt, parts).collect { emit(LlmTurnEvent.TextDelta(it)) }
+                    var outputChars = 0
+                    turn.events(prompt, parts).timeout(profile.profile.stallSeconds.seconds)
+                        .catch { failure ->
+                            currentCoroutineContext().ensureActive()
+                            if (failure is TimeoutCancellationException)
+                                error("The model stopped responding. Retry or adjust the response timeout.")
+                            throw failure
+                        }.collect { event ->
+                        if (event is LlmTurnEvent.TextDelta) outputChars += event.text.length
+                        emit(event)
+                    }
+                    if (request?.reportUsage == true) {
+                        val native = runCatching { turn.usage() }.getOrNull() ?: LlmUsage()
+                        val inputChars = prompt.length + history.sumOf { it.message.length } +
+                            (requestProfile.instruction?.length ?: 0) +
+                            content.filterIsInstance<ChatContentPart.Text>().sumOf { it.value.length }
+                        val estimateInput = native.promptTokens == null && kinds.all { it == ChatAttachmentKind.TEXT }
+                        val estimateOutput = native.completionTokens == null && outputChars > 0
+                        val usage = native.copy(
+                            promptTokens = native.promptTokens ?: if (estimateInput) (inputChars + 2) / 3 else null,
+                            completionTokens = native.completionTokens ?: if (estimateOutput) (outputChars + 2) / 3 else null,
+                            capacity = native.capacity?.coerceAtMost(profile.profile.contextTokens),
+                            estimatedPrompt = estimateInput, estimatedCompletion = estimateOutput
+                        )
+                        emit(LlmTurnEvent.Finished(usage, (native.completionTokens ?: 0) >= profile.profile.replyTokens))
+                    }
                 }
             }
         }

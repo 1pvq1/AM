@@ -310,6 +310,14 @@
     <string name="music_artist">未知艺术家</string>
     <string name="music_album">专辑</string>
     <string name="music_composer">作曲</string>
+    <string name="music_sync_action">同步人声</string>
+    <string name="music_sync_hint">使用所选的本地音频模型，另存新版本和应用内 LRC 文件。</string>
+    <string name="music_sync_label">本地 AI 时间轴</string>
+    <string name="music_sync_running">正在匹配人声…</string>
+    <string name="music_sync_other">正在匹配另一首歌的人声…</string>
+    <string name="music_sync_saved">已保存 LRC · 已匹配行数</string>
+    <string name="music_sync_partial">仅导出匹配的行，其余歌词按估算时间滚动。</string>
+    <string name="music_sync_unmatched">没有可靠匹配。请更换音频模型或导入 LRC。</string>
     <string name="music_lyrics_estimated">估算时间</string>
     <string name="music_lyrics_missing">无内嵌歌词</string>
     <string name="music_no_album">未知专辑</string>
@@ -566,7 +574,7 @@
     <string name="turn_dispatch">正在发送…</string>
     <string name="turn_prepare">正在准备输入…</string>
     <string name="turn_load">正在加载 %1$s…</string>
-    <string name="turn_process">正在思考…</string>
+    <string name="turn_process">正在处理…</string>
     <string name="turn_assemble">正在整理回答…</string>
     <string name="turn_wait">等待中…</string>
     <string name="turn_audio">正在分析音频…</string>
@@ -898,4 +906,22 @@
     <string name="assistant_continue">继续</string>
     <string name="assistant_more">更多选项</string>
     <string name="project_default">默认</string>
+    <string name="chat_reply_budget">回复预算</string>
+    <string name="chat_model_passes">模型请求数</string>
+    <string name="chat_context_occupancy">最后一次模型请求使用的上下文</string>
+    <string name="chat_estimate_note">≈ 根据文本长度估算</string>
+    <string name="chat_cache_unknown">缓存用量不可用</string>
+    <string name="thinking_mode">思考</string>
+    <string name="thinking_default">模型默认</string>
+    <string name="thinking_off">关闭</string>
+    <string name="thinking_low">低</string>
+    <string name="thinking_medium">中</string>
+    <string name="thinking_high">高</string>
+    <string name="thinking_custom">自定义</string>
+    <string name="thinking_apply">应用</string>
+    <string name="thinking_budget">思考最多可使用 %2$d 个回复令牌中的 %1$d 个。</string>
+    <string name="chat_model_changed">模型已切换 · %1$s → %2$s</string>
+    <string name="chat_loop_stopped">已停止重复输出</string>
+    <string name="chat_adjust_settings">调整设置</string>
+    <string name="chat_reprocess">重新处理</string>
 </resources>

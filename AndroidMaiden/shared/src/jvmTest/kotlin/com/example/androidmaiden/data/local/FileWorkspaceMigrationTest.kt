@@ -20,9 +20,16 @@ class FileWorkspaceMigrationTest {
                 createFixture(file, version, hasKeeperColumns)
                 val database = Room.databaseBuilder<AppDatabase>(file.path, factory = ::AppDatabase_Impl)
                     .setDriver(BundledSQLiteDriver())
-                    .addMigrations(chatMigration8To9, fileWorkspaceMigration9To10, fileDiagnosticsMigration10To11, fileOrganizationMigration11To12, com.example.androidmaiden.data.local.chatMigration12To13, com.example.androidmaiden.data.local.chatMigration13To14, com.example.androidmaiden.data.local.fileAppMigration14To15, com.example.androidmaiden.data.local.modelMigration15To16, com.example.androidmaiden.data.local.cleanMigration16To17, com.example.androidmaiden.data.local.cleanMigration17To18, com.example.androidmaiden.data.local.fileMigration18To19)
+                    .addMigrations(chatMigration8To9, fileWorkspaceMigration9To10, fileDiagnosticsMigration10To11, fileOrganizationMigration11To12, com.example.androidmaiden.data.local.chatMigration12To13, com.example.androidmaiden.data.local.chatMigration13To14, com.example.androidmaiden.data.local.fileAppMigration14To15, com.example.androidmaiden.data.local.modelMigration15To16, com.example.androidmaiden.data.local.cleanMigration16To17, com.example.androidmaiden.data.local.cleanMigration17To18, com.example.androidmaiden.data.local.fileMigration18To19, com.example.androidmaiden.data.local.chatMigration19To20)
                     .build()
                 try {
+                    if (version == 19) {
+                        val reply = assertNotNull(database.chatDao().getMessage("legacy-chat", 7))
+                        assertEquals("Existing answer", reply.message)
+                        assertNull(reply.runtimeModel)
+                        assertFalse(reply.loopStopped)
+                        assertTrue(database.chatDao().thinking("legacy-chat").first().isEmpty())
+                    }
                     if (version >= 12) {
                         val old = database.chatDao().members("legacy-chat", 42).single()
                         assertEquals("one.png", old.name)
@@ -107,6 +114,10 @@ class FileWorkspaceMigrationTest {
             connection.execSQL("INSERT INTO file_tag_xref VALUES ('/root/document.txt',1)")
             connection.execSQL("INSERT INTO trash_metadata VALUES ('/root/trashed.txt','/trash/trashed.txt',1,'trashed.txt',5,0)")
             connection.execSQL("INSERT INTO ChatSession (id,title,lastMessageAt,isPinned) VALUES ('legacy-chat','Keep',1,0)")
+            if (version == 19) {
+                connection.execSQL("INSERT INTO ChatMessageEntity (id,sessionId,message,sender,timestamp) " +
+                    "VALUES (7,'legacy-chat','Existing answer','CHARACTER',1)")
+            }
             connection.execSQL("INSERT INTO todos (id,text,isChecked,category,priority,createdAt,orderIndex,reminderFrequency) VALUES (2,'Keep me',0,'Home','HIGH',1,0,'ONCE')")
             if (version >= 12) {
                 connection.execSQL("UPDATE file_metadata SET category='Documents',subcategory='doc_code'")

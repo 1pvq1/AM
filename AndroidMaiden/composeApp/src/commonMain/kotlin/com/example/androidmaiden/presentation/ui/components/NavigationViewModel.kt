@@ -84,6 +84,14 @@ class NavigationViewModel(
         show(screen)
     }
 
+    internal var openOnlineModels by mutableStateOf(false)
+        private set
+
+    internal fun openModelSettings(online: Boolean) {
+        openLinked(Screen.AdvancedLlmSettings)
+        openOnlineModels = online
+    }
+
     /** Opens a linked feature and remembers the screen it was opened from. */
     fun openLinked(screen: Screen) {
         linkedOrigins.addLast(_currentScreen.value)
@@ -97,6 +105,7 @@ class NavigationViewModel(
 
     /** Displays the destination with its navigation controls visible. */
     private fun show(screen: Screen) {
+        openOnlineModels = false
         _currentScreen.value = capabilities.resolve(screen)
         _isNavigationBarVisible.value = true
     }

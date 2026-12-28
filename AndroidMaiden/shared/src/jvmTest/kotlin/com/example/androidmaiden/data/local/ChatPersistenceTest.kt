@@ -7,6 +7,8 @@ import com.example.androidmaiden.core.experimental.time.SystemTimeProvider
 import com.example.androidmaiden.data.repository.ChatRepository
 import com.example.androidmaiden.domain.service.*
 import com.example.androidmaiden.domain.model.ChatImage
+import com.example.androidmaiden.domain.model.ThinkingMode
+import com.example.androidmaiden.domain.model.ThinkingPreference
 import com.example.androidmaiden.domain.model.ReplyStatus
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -16,6 +18,39 @@ import kotlin.io.path.createTempDirectory
 import kotlin.test.*
 
 class ChatPersistenceTest {
+    @Test
+    fun thinkingOverridesAndInterruptedRepliesSurviveRestart() = runBlocking {
+        val folder = createTempDirectory("settings-recovery").toFile()
+        val file = folder.resolve("db")
+        try {
+            withOpenDatabase(file) { db ->
+                val chats = ChatRepository(db.chatDao(), SystemTimeProvider())
+                chats.setThinking("A", "small", ThinkingPreference())
+                chats.setThinking("A", "large", ThinkingPreference(ThinkingMode.MEDIUM))
+                val attempt = chats.startAttempt(ChatDraft("A", "hello", 5, 5, "1"))
+                chats.finish("A", attempt.replyId, "partial", ReplyStatus.INTERRUPTED, "large", true)
+            }
+            withOpenDatabase(file) { db ->
+                val chats = ChatRepository(db.chatDao(), SystemTimeProvider())
+                val choices = chats.thinking("A").first()
+                assertEquals(ThinkingMode.OFF, choices["small"]?.mode)
+                assertEquals(ThinkingMode.MEDIUM, choices["large"]?.mode)
+                assertTrue(chats.thinking("B").first().isEmpty())
+                val reply = chats.observeMessages("A", 50).first().last()
+                assertEquals("large", reply.runtimeModel)
+                assertEquals("partial", reply.message)
+                assertTrue(reply.loopStopped)
+                assertEquals(listOf("hello"), chats.contextThrough("A", reply.id).map { it.message })
+                chats.setThinking("A", "large", null)
+                assertEquals(setOf("small"), chats.thinking("A").first().keys)
+                db.chatDao().deleteSession("A")
+                assertTrue(chats.thinking("A").first().isEmpty())
+            }
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
     @Test
     fun consolidationPreservesChatsAndCustomFoldersAcrossRepeatedStartup() = runBlocking {
         withDatabase { dao ->
@@ -227,7 +262,7 @@ class ChatPersistenceTest {
     }
 
     private fun open(file: File) = Room.databaseBuilder<AppDatabase>(file.path, factory = ::AppDatabase_Impl)
-        .setDriver(BundledSQLiteDriver()).addMigrations(chatMigration8To9, fileWorkspaceMigration9To10, fileDiagnosticsMigration10To11, fileOrganizationMigration11To12, com.example.androidmaiden.data.local.chatMigration12To13, com.example.androidmaiden.data.local.chatMigration13To14, com.example.androidmaiden.data.local.fileAppMigration14To15, com.example.androidmaiden.data.local.modelMigration15To16, com.example.androidmaiden.data.local.cleanMigration16To17, com.example.androidmaiden.data.local.cleanMigration17To18, com.example.androidmaiden.data.local.fileMigration18To19).build()
+        .setDriver(BundledSQLiteDriver()).addMigrations(chatMigration8To9, fileWorkspaceMigration9To10, fileDiagnosticsMigration10To11, fileOrganizationMigration11To12, com.example.androidmaiden.data.local.chatMigration12To13, com.example.androidmaiden.data.local.chatMigration13To14, com.example.androidmaiden.data.local.fileAppMigration14To15, com.example.androidmaiden.data.local.modelMigration15To16, com.example.androidmaiden.data.local.cleanMigration16To17, com.example.androidmaiden.data.local.cleanMigration17To18, com.example.androidmaiden.data.local.fileMigration18To19, com.example.androidmaiden.data.local.chatMigration19To20).build()
 
     private suspend fun withDatabase(migrate: Boolean = false, block: suspend (ChatDao) -> Unit) {
         val dir = createTempDirectory("chat-persistence").toFile()

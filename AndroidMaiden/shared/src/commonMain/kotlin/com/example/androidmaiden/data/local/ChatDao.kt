@@ -27,6 +27,21 @@ data class ChatAttempt(val prompt: ChatMessageEntity, val replyId: Long)
 
 @Dao
 interface ChatDao {
+    @Query("SELECT * FROM ChatThinking WHERE sessionId = :sessionId")
+    fun thinking(sessionId: String): Flow<List<ChatThinking>>
+
+    @Upsert
+    suspend fun putThinking(value: ChatThinking)
+
+    @Query("DELETE FROM ChatThinking WHERE sessionId = :sessionId AND modelId = :modelId")
+    suspend fun clearThinking(sessionId: String, modelId: String)
+
+    @Transaction
+    suspend fun setThinking(value: ChatThinking, now: Long) {
+        if (getSessionById(value.sessionId) == null) upsertSession(ChatSession(value.sessionId, "", now))
+        putThinking(value)
+    }
+
     @Query("SELECT * FROM ChatSession ORDER BY isPinned DESC, lastMessageAt DESC, id")
     fun getAllSessions(): Flow<List<ChatSession>>
 
@@ -52,10 +67,10 @@ interface ChatDao {
     suspend fun insertMessage(message: ChatMessageEntity): Long
 
     @Query("""
-        UPDATE ChatMessageEntity SET message = :text, status = :status
+        UPDATE ChatMessageEntity SET message = :text, status = :status, runtimeModel = :model, loopStopped = :loop
         WHERE sessionId = :sessionId AND id = :id AND status = 'GENERATING'
     """)
-    suspend fun finishAttempt(sessionId: String, id: Long, text: String, status: String): Int
+    suspend fun finishAttempt(sessionId: String, id: Long, text: String, status: String, model: String? = null, loop: Boolean = false): Int
 
     @Query("UPDATE ChatMessageEntity SET status = 'INTERRUPTED' WHERE status = 'GENERATING'")
     suspend fun interruptUnfinishedAttempts()

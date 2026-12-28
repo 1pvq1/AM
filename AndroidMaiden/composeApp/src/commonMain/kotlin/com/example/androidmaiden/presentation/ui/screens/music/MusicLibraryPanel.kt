@@ -14,13 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import com.example.androidmaiden.domain.model.AppThemeType
-import com.example.androidmaiden.domain.model.ThemeMode
-import com.example.androidmaiden.domain.service.FolderTracks
-import com.example.androidmaiden.domain.service.LocalTrack
 import com.example.androidmaiden.domain.service.MusicDirectory
 import com.example.androidmaiden.platform.stringResource
-import com.example.androidmaiden.presentation.ui.theme.AppTheme
 import com.example.androidmaiden.presentation.ui.theme.core.*
 import org.jetbrains.compose.ui.tooling.preview.Preview
 
@@ -194,40 +189,18 @@ internal fun MusicLibraryPanel(
 @Preview(name = "Music Library", widthDp = 360, heightDp = 640, showBackground = true)
 @Composable
 internal fun MusicLibraryPanelPreview() {
-    val folder = MusicDirectory("library", "Acoustic sessions")
-    val tracks = listOf(
-        LocalTrack("track-1", "Morning Light.flac", directory = folder),
-        LocalTrack("track-2", "The Quiet Room.mp3", directory = folder),
-        LocalTrack("track-3", "Long Summer Recording.wav", directory = folder)
-    )
-    val state = MusicLibraryState(
-        folders = listOf(
-            MusicFolder(folder, FolderTracks(tracks)),
-            MusicFolder(
-                MusicDirectory("archive", "Archive of recordings"),
-                FolderTracks(tracks.take(2), partial = true)
-            )
+    MusicPreviewSurface {
+        MusicLibraryPanel(
+            state = MusicPreviewFixtures.libraryState,
+            hasQueue = true,
+            selection = MusicSelection.Idle,
+            files = {},
+            pick = {},
+            setAction = {},
+            use = {},
+            remove = {},
+            refresh = {},
+            cancel = {}
         )
-    )
-
-    AppTheme(
-        themeType = AppThemeType.DEFAULT,
-        themeMode = ThemeMode.LIGHT,
-        useDynamicColor = false
-    ) {
-        Surface {
-            MusicLibraryPanel(
-                state = state,
-                hasQueue = true,
-                selection = MusicSelection.Idle,
-                files = {},
-                pick = {},
-                setAction = {},
-                use = {},
-                remove = {},
-                refresh = {},
-                cancel = {}
-            )
-        }
     }
 }

@@ -17,13 +17,15 @@ actual fun AudioPlayer(
 ) {
     val context = LocalContext.current
 
-    val exoPlayer = remember {
-        ExoPlayer.Builder(context).build().apply {
+    val exoPlayer = remember<ExoPlayer> {
+        val player = ExoPlayer.Builder(context).build()
+        player.apply {
             setMediaItem(MediaItem.fromUri(url))
             prepare()
             this.playWhenReady = playWhenReady
             repeatMode = Player.REPEAT_MODE_OFF
         }
+        player
     }
 
     DisposableEffect(Unit) {

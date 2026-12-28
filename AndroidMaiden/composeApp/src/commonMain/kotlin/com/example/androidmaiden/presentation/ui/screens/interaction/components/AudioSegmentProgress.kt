@@ -48,6 +48,7 @@ internal fun TurnIndicator(turn: ChatTurnProgress, limited: Boolean = limitVoice
             AudioIntent.TRANSCRIBE, AudioIntent.LYRICS, AudioIntent.SPEECH -> "turn_transcribe"
             else -> "turn_audio"
         })
+        TurnPhase.THINKING -> stringResource("thinking_mode") + "…"
         TurnPhase.ASSEMBLING -> stringResource("turn_assemble")
         else -> stringResource("turn_process")
     }

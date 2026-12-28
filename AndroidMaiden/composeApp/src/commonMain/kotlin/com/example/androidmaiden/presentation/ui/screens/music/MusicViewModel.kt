@@ -52,6 +52,7 @@ internal class MusicViewModel(
     private val settings: SettingsRepository? = null,
     folders: MusicFolders? = null,
     val documents: CompanionFiles? = null,
+    private val aligner: LocalLyricSync? = null,
     private val createPlayer: () -> MusicPlayer
 ) : MaidenViewModel<MusicUiState>(MusicUiState()) {
     val library = folders?.let { MusicLibrary(it, viewModelScope, enqueue = ::enqueue) }
@@ -67,6 +68,16 @@ internal class MusicViewModel(
 
     private var embedded = MusicTags()
     private var shelf = LyricShelf()
+
+    val lyricSync = aligner?.state
+    fun syncLyrics(label: String) {
+        if (!permitted) return
+        val state = uiState.value
+        val track = state.current ?: return
+        aligner?.start(viewModelScope, track, state.tags, state.durationMs, label)
+    }
+
+    fun cancelSync() = aligner?.cancel()
 
     fun selectLyrics(key: String, edition: LyricEdition?, choice: String? = edition?.id) {
         if (!permitted || documents == null) return
@@ -358,6 +369,7 @@ internal class MusicViewModel(
     }
 
     fun close() {
+        aligner?.cancel(reset = true)
         playback?.cancel()
         player = null
         updateState { MusicUiState() }

@@ -71,4 +71,4 @@ private fun AboutSetting(icon: ImageVector, title: String, value: String, onClic
     }
 }
 
-internal val LocalBuildLabel = androidx.compose.runtime.staticCompositionLocalOf { "0.3.3" }
+internal val LocalBuildLabel = androidx.compose.runtime.staticCompositionLocalOf { "0.3.4" }

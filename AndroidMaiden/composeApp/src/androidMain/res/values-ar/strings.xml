@@ -317,6 +317,14 @@
     <string name="music_artist">فنّان غير معروف</string>
     <string name="music_album">الألبوم</string>
     <string name="music_composer">الموسيقى</string>
+    <string name="music_sync_action">مزامنة مع الغناء</string>
+    <string name="music_sync_hint">يستخدم نموذج الصوت المحدد على الجهاز ويحفظ نسخة جديدة وملف LRC خاصًا.</string>
+    <string name="music_sync_label">توقيت محلي</string>
+    <string name="music_sync_running">جارٍ مطابقة الغناء…</string>
+    <string name="music_sync_other">جارٍ مطابقة أغنية أخرى…</string>
+    <string name="music_sync_saved">تم حفظ LRC · الأسطر المطابقة</string>
+    <string name="music_sync_partial">يقتصر التصدير على الأسطر المطابقة، وتتحرك بقية الأسطر بتوقيت تقريبي.</string>
+    <string name="music_sync_unmatched">لا توجد مطابقات موثوقة. جرّب نموذجًا آخر أو استورد ملف LRC.</string>
     <string name="music_lyrics_estimated">توقيت تقريبي</string>
     <string name="music_lyrics_missing">لا توجد كلمات مضمنة</string>
     <string name="music_no_album">ألبوم غير معروف</string>
@@ -805,7 +813,7 @@
     <string name="turn_dispatch">جارٍ الإرسال…</string>
     <string name="turn_prepare">جارٍ تجهيز المدخلات…</string>
     <string name="turn_load">جارٍ تحميل %1$s…</string>
-    <string name="turn_process">جارٍ التفكير…</string>
+    <string name="turn_process">جارٍ المعالجة…</string>
     <string name="turn_assemble">جارٍ إعداد الرد النهائي…</string>
     <string name="turn_wait">في الانتظار…</string>
     <string name="turn_audio">جارٍ تحليل الصوت…</string>
@@ -892,4 +900,22 @@
     <string name="assistant_continue">متابعة</string>
     <string name="assistant_more">خيارات إضافية</string>
     <string name="project_default">افتراضي</string>
+    <string name="chat_reply_budget">ميزانية الرد</string>
+    <string name="chat_model_passes">طلبات النموذج</string>
+    <string name="chat_context_occupancy">السياق المستخدم في الطلب الأخير</string>
+    <string name="chat_estimate_note">≈ تقدير حسب طول النص</string>
+    <string name="chat_cache_unknown">استخدام الذاكرة المؤقتة غير متاح</string>
+    <string name="thinking_mode">التفكير</string>
+    <string name="thinking_default">إعداد النموذج</string>
+    <string name="thinking_off">إيقاف</string>
+    <string name="thinking_low">منخفض</string>
+    <string name="thinking_medium">متوسط</string>
+    <string name="thinking_high">مرتفع</string>
+    <string name="thinking_custom">مخصص</string>
+    <string name="thinking_apply">تطبيق</string>
+    <string name="thinking_budget">التفكير يستهلك حتى %1$d من %2$d رمزًا للرد.</string>
+    <string name="chat_model_changed">تغير النموذج · %1$s ← %2$s</string>
+    <string name="chat_loop_stopped">توقف الإخراج المتكرر</string>
+    <string name="chat_adjust_settings">ضبط الإعدادات</string>
+    <string name="chat_reprocess">إعادة المعالجة</string>
 </resources>

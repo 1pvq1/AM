@@ -11,6 +11,14 @@
 | Limit assistant context while keeping visible history | `AssistantOverlay.kt`, `AssistantViewModel.kt`, `FileAnalysisPage.kt` | The first Send after reopening, navigating, changing the selection or changing provider offers the latest unarchived thread for that page or a new chat. Continue uses up to six completed pairs on the selected branch after its latest context boundary. New Chat starts with empty history. Quoting explicitly includes up to 4,000 characters of a prior reply. No file contents are attached merely by opening a page. |
 | Keep translation bound to the original track | `AssistantViewModel.kt`, `MusicRenderingTest.sentRecordingAndContextPanelStayInteractive` | Translation uses numbered text in batches of twelve. A count or sequence mismatch fails the turn. Each result retains the source track key and original lyrics. Save and load is explicit. |
 
+## Matching an existing lyric sheet
+
+`LocalLyricSync` pins an on-device request to the selected model, keeps progress outside the dialog, and binds writes to the source track. `LyricAligner` reuses `AudioTurnProcessor` and `LyricTranscript`, then aligns the recognized phrases in order. It uses normalized text only for matching. The saved text comes from the supplied lyric sheet. Transcript window markers, missing lines and display estimates never become LRC cues.
+
+- `LyricAlignmentTest` covers repeats, multilingual matching, silence, sustained energy changes, interruption and missing completion. `MusicLyricsTest` checks partial bilingual export. `CompanionFilesTest` checks the private LRC, edition persistence and stale-write rejection.
+- `MusicRenderingTest.localSyncShowsProgressRetryAndPartialCoverage` renders four states at narrow width. `partialSearchInputWhilePlayingKeepsOnlyTheLatestResult` sends individual key events while the simulated transport is playing and checks the bulk action.
+- To exercise the real model, supply `MAIDEN_ALIGN_TRACK` as the path of a local song with embedded plain lyrics alongside `MAIDEN_LYRIC_MODEL` in the optional test below. Install FFprobe on PATH. The test records counts without logging the words or modifying the source. Results vary by track, model, and inference settings. Counts measure coverage and cannot establish timing accuracy.
+
 ## Project conversations
 
 The floating assistant is hidden on Chat. Elsewhere, **More options** expands the one-line composer. **Open Chat** goes to the latest unarchived conversation for that page, or the ordinary Chat screen if there is no match. The shortcut becomes available again after generation stops or finishes.

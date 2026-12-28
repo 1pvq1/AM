@@ -7,6 +7,50 @@ import com.example.androidmaiden.presentation.ui.assistant.*
 
 class MusicLyricsTest {
     @Test
+    fun enhancedWordsFollowOffsetsAndBackwardSeeks() {
+        val lyrics = MusicLyrics("[offset:100]\n[00:01.00]<00:01.20>one <00:02.00>two <00:05.00>three", null)
+        val row = lyrics.lines.single()
+        assertEquals("one two three", row.text)
+        fun end(position: Long) = row.sungEnd(lyrics.cursorAt(position, 6000), false)
+        assertEquals(0, end(1099))
+        assertEquals(8, end(1900))
+        assertEquals(13, end(4900))
+        assertEquals(4, end(1100))
+        assertEquals(13, row.sungEnd(lyrics.cursorAt(1100, 6000), true))
+        assertEquals(row, MusicLyrics(lyrics.lrc(), null).lines.single())
+    }
+
+    @Test
+    fun estimatedWordsRespectLineAndPartialTimingWithoutChangingExports() {
+        val lyrics = MusicLyrics("[00:01.00]first second\n未完成\n[00:05.00]last", null)
+        fun end(position: Long): Int {
+            val cursor = lyrics.cursorAt(position, 6000)
+            return lyrics.lines[cursor.index].sungEnd(cursor, false)
+        }
+        assertEquals(6, end(1000))
+        assertEquals(12, end(2000))
+        assertEquals(1, end(3000))
+        assertEquals(2, end(4000))
+        assertEquals(4, end(5000))
+        assertFalse(lyrics.lrc(matchedOnly = true).contains('<'))
+    }
+
+    @Test
+    fun alignmentPreservesTheOriginalTranslationAndExportsOnlyMatchedLines() {
+        val source = MusicLyrics("Line A\nLine B\nLine C", "A\nB\nC")
+        val timing = com.example.androidmaiden.domain.service.LyricAlignment(listOf(1250, null, 8200))
+        val edition = source.alignedEdition("Local", timing)
+        val parsed = MusicLyrics(edition.original, edition.translation)
+        assertEquals(source.lines.map { it.text }, parsed.lines.map { it.text })
+        assertEquals("B", parsed.lines[1].translation)
+        assertEquals(2, edition.matchedLines)
+        assertFails { parsed.lrc() }
+        val exported = MusicLyrics(parsed.lrc(matchedOnly = true), null)
+        assertEquals(listOf(1250L, 8200L), exported.lines.map { it.time })
+        assertEquals(listOf("A", "C"), exported.lines.map { it.translation })
+    }
+
+    @Test
     fun untimedScrollUsesPlaybackProgressWithoutInventingCues() {
         val lyrics = MusicLyrics("First\nSecond\nThird\nLast", "A\nB\nC\nD")
         assertEquals(-1, lyrics.indexAt(40_000))

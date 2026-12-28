@@ -1,6 +1,12 @@
 package com.example.androidmaiden.presentation.ui.screens.music
 
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
@@ -12,12 +18,22 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.FileSortMenu
 import com.example.androidmaiden.presentation.ui.theme.core.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+
+private sealed interface SearchResult {
+    data object Loading : SearchResult
+    data object Failure : SearchResult
+    data class Ready(val listing: MusicListing) : SearchResult
+}
 
 @Composable
 internal fun MusicBrowser(
@@ -39,20 +55,33 @@ internal fun MusicBrowser(
     var jump by remember { mutableStateOf<String?>(null) }
     var searching by rememberSaveable { mutableStateOf(false) }
     val folder = source.folders.find { it.directory.id == location.folderId }
-    var query by rememberSaveable(location.folderId) { mutableStateOf("") }
+    val search = key(location.folderId) { rememberTextFieldState() }
+    val query = search.text.toString()
     var order by rememberSaveable { mutableStateOf(MusicOrder.Name) }
     var descending by rememberSaveable { mutableStateOf(false) }
     // Avoid hashing the entire library on every transport update.
     val revision = remember(source.folders) { Any() }
-    val listing by key(revision, location, query, order, descending) {
-        val text = query
+    var retry by remember { mutableIntStateOf(0) }
+    val request = remember(revision, location, query, order, descending, retry) { Any() }
+    var searchResult by remember(request) { mutableStateOf<SearchResult>(SearchResult.Loading) }
+    LaunchedEffect(request) {
+        // Retain selection and IME composition across partial edits. A superseded
+        // request can only write to its own state, never the current result.
         val sort = order
         val reverse = descending
-        produceState<MusicListing?>(null) {
-            value = withContext(Dispatchers.Default) { listTracks(source.folders, location, text, sort, reverse) }
+        val folders = source.folders
+        if (query.isNotEmpty()) delay(150)
+        searchResult = try {
+            withContext(Dispatchers.Default) {
+                SearchResult.Ready(listTracks(folders, location, query, sort, reverse))
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            SearchResult.Failure
         }
     }
-    val result = listing
+    val result = (searchResult as? SearchResult.Ready)?.listing
     val currentId = session.current?.identity
     val hasCurrent = remember(result, currentId) { result?.tracks?.any { it.identity == currentId } == true }
     val busy = source.busy || selection == MusicSelection.Picking
@@ -73,12 +102,7 @@ internal fun MusicBrowser(
             else Icon(Icons.Default.Refresh, stringResource("catalog_refresh"))
         }
     }
-    if (!peek || searching || query.isNotEmpty()) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = AppSpacing.medium),
-        singleLine = true, placeholder = { Text(stringResource("catalog_find")) },
-        leadingIcon = { Icon(Icons.Default.Search, null) },
-        trailingIcon = if (query.isEmpty()) null else ({
-            IconButton({ query = "" }) { Icon(Icons.Default.Close, stringResource("settings_clear_search")) }
-        }))
+    if (!peek || searching || query.isNotEmpty()) MusicSearchField(search)
     if (!peek || searching) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = AppSpacing.medium),
         horizontalArrangement = Arrangement.spacedBy(AppSpacing.small), verticalAlignment = Alignment.CenterVertically) {
         FileSortMenu(MusicOrder.entries, order, descending, { stringResource(it.label) },
@@ -126,8 +150,13 @@ internal fun MusicBrowser(
     }
     if (message != null) Text(stringResource(message), Modifier.padding(horizontal = AppSpacing.medium),
         style = MaterialTheme.typography.bodySmall)
-    if (source.busy || result == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-    if (result == null) return
+    if (source.busy || searchResult == SearchResult.Loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if (searchResult == SearchResult.Loading) return
+    if (result == null) {
+        Text(stringResource("music_folder_failure"), Modifier.padding(horizontal = AppSpacing.medium))
+        TextButton({ retry++ }) { Text(stringResource("catalog_retry")) }
+        return
+    }
     if (result.tracks.isEmpty()) {
         Text(stringResource(if (query.isBlank()) "music_folder_empty" else "music_no_matches"),
             Modifier.padding(AppSpacing.large))
@@ -143,4 +172,38 @@ internal fun MusicBrowser(
             }
         }
     }
+}
+
+/** Keep edits in Compose's editor buffer, independent of the async listing and its layout. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MusicSearchField(state: TextFieldState) {
+    val interaction = remember { MutableInteractionSource() }
+    val colors = MaterialTheme.colorScheme
+    BasicTextField(
+        state = state,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpacing.medium)
+            .heightIn(min = OutlinedTextFieldDefaults.MinHeight),
+        interactionSource = interaction,
+        lineLimits = TextFieldLineLimits.SingleLine,
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+        cursorBrush = SolidColor(colors.primary),
+        decorator = { inner ->
+            OutlinedTextFieldDefaults.DecorationBox(
+                value = state.text.toString(),
+                innerTextField = inner,
+                enabled = true,
+                singleLine = true,
+                visualTransformation = VisualTransformation.None,
+                interactionSource = interaction,
+                placeholder = { Text(stringResource("catalog_find")) },
+                leadingIcon = { Icon(Icons.Default.Search, null) },
+                trailingIcon = {
+                    if (state.text.isNotEmpty()) IconButton({ state.clearText() }) {
+                        Icon(Icons.Default.Close, stringResource("settings_clear_search"))
+                    }
+                }
+            )
+        }
+    )
 }

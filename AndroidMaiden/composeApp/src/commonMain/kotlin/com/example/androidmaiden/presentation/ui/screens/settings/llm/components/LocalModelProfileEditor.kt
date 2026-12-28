@@ -7,6 +7,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.presentation.ui.theme.core.withTabularFigures
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -34,11 +35,40 @@ internal fun LocalModelProfileEditor(
     var temperature by rememberSaveable(model.id, profile) { mutableStateOf(sampler.temperature.toString()) }
     var topK by rememberSaveable(model.id, profile) { mutableStateOf(sampler.topK.toString()) }
     var topP by rememberSaveable(model.id, profile) { mutableStateOf(sampler.topP.toString()) }
+    var preset by rememberSaveable(model.id, profile) { mutableStateOf(profile.preset) }
+    var thinking by remember(model.id, profile) { mutableStateOf(profile.thinking) }
+    var budget by rememberSaveable(model.id, profile) { mutableStateOf(profile.thinking.customTokens.toString()) }
+    var seed by rememberSaveable(model.id, profile) { mutableStateOf(sampler.seed?.toString().orEmpty()) }
+    var repetition by rememberSaveable(model.id, profile) { mutableStateOf(sampler.repetitionPenalty?.toString().orEmpty()) }
+    var presence by rememberSaveable(model.id, profile) { mutableStateOf(sampler.presencePenalty?.toString().orEmpty()) }
+    var frequency by rememberSaveable(model.id, profile) { mutableStateOf(sampler.frequencyPenalty?.toString().orEmpty()) }
+    var timeout by rememberSaveable(model.id, profile) { mutableStateOf(profile.stallSeconds.toString()) }
     var warning by rememberSaveable(model.id, profile) { mutableStateOf(profile.memoryWarningMiB?.toString().orEmpty()) }
     var instructionId by rememberSaveable(model.id, profile) { mutableStateOf(profile.instructionId) }
     var error by rememberSaveable(model.id, profile) { mutableStateOf<String?>(null) }
 
     Text(model.name, style = MaterialTheme.typography.titleSmall)
+    var advanced by rememberSaveable(model.id) { mutableStateOf(false) }
+    Text("Generation preset", style = MaterialTheme.typography.labelLarge)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSpacing.tiny)) {
+        GenerationPreset.entries.forEach { option ->
+            FilterChip((preset ?: if (customSampling) "CUSTOM" else null) == option.name, {
+                preset = option.name
+                customSampling = true
+                option.sampling?.let {
+                    temperature = it.temperature.toString()
+                    topK = it.topK.toString()
+                    topP = it.topP.toString()
+                    seed = ""
+                    repetition = ""
+                    presence = ""
+                    frequency = ""
+                    if (option == GenerationPreset.TRANSCRIPTION) thinking = ThinkingPreference()
+                }
+                advanced = true
+            }, { Text(option.label) }, enabled = enabled)
+        }
+    }
     ParameterGrid { field ->
         Column(field) {
             Text("Backend", style = MaterialTheme.typography.labelLarge)
@@ -69,36 +99,68 @@ internal fun LocalModelProfileEditor(
         ProfileNumberField("App memory warning (MiB)", warning, { warning = it }, enabled,
             placeholder = "Off", modifier = field)
     }
-    var advanced by rememberSaveable(model.id) { mutableStateOf(false) }
     TextButton({ advanced = !advanced }) { Text(if (advanced) "Hide advanced parameters" else "Advanced parameters") }
     if (advanced) {
+        if (model.supportsThinking) {
+            Text("Thinking default", style = MaterialTheme.typography.labelLarge)
+            val limit = reply.toIntOrNull() ?: 0
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSpacing.tiny)) {
+                ThinkingMode.entries.forEach { mode ->
+                    FilterChip(thinking.mode == mode, { thinking = ThinkingPreference(mode) },
+                        { Text(stringResource("thinking_" + mode.name.lowercase())) },
+                        enabled = enabled && (mode == ThinkingMode.OFF || mode == ThinkingMode.CUSTOM ||
+                            ThinkingPreference(mode).tokens(limit) > 0))
+                }
+            }
+            if (thinking.mode == ThinkingMode.CUSTOM) {
+                ProfileNumberField("Thinking tokens", budget, { budget = it }, enabled,
+                    note = "Leave at least one token for the answer.")
+            }
+            Text(stringResource("thinking_budget", thinking.copy(customTokens = budget.toIntOrNull() ?: 0).tokens(limit), limit),
+                style = MaterialTheme.typography.bodySmall.withTabularFigures())
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
-            Checkbox(checked = customSampling, onCheckedChange = { customSampling = it }, enabled = enabled)
+            Checkbox(checked = customSampling, onCheckedChange = { customSampling = it; preset = null }, enabled = enabled)
             Text("Use custom sampling", modifier = Modifier.padding(top = AppSpacing.medium))
         }
         if (customSampling) {
             ParameterGrid { field ->
-                ProfileNumberField("Temperature", temperature, { temperature = it }, enabled, decimal = true, modifier = field)
-                ProfileNumberField("Top-k", topK, { topK = it }, enabled, modifier = field)
-                ProfileNumberField("Top-p", topP, { topP = it }, enabled, decimal = true, modifier = field)
+                ProfileNumberField("Seed", seed, { seed = it; preset = "CUSTOM" }, enabled, placeholder = "Default", modifier = field)
+                ProfileNumberField("Repetition penalty", repetition, { repetition = it; preset = "CUSTOM" }, enabled,
+                    placeholder = "Off", decimal = true, modifier = field)
+                ProfileNumberField("Presence penalty", presence, { presence = it; preset = "CUSTOM" }, enabled,
+                    placeholder = "Off", decimal = true, modifier = field)
+                ProfileNumberField("Frequency penalty", frequency, { frequency = it; preset = "CUSTOM" }, enabled,
+                    placeholder = "Off", decimal = true, modifier = field)
+                ProfileNumberField("Temperature", temperature, { temperature = it; preset = "CUSTOM" }, enabled, decimal = true, modifier = field)
+                ProfileNumberField("Top-k", topK, { topK = it; preset = "CUSTOM" }, enabled, modifier = field)
+                ProfileNumberField("Top-p", topP, { topP = it; preset = "CUSTOM" }, enabled, decimal = true, modifier = field)
             }
         }
+        ProfileNumberField("Response timeout (seconds)", timeout, { timeout = it }, enabled,
+            note = "Stop if the model sends no updates for 15–600 seconds.")
         InstructionPicker(presets, instructionId, enabled) { instructionId = it }
     }
     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     Button(enabled = enabled, onClick = {
         val draft = LocalModelProfile(
             backend = backend,
-            speculativeDecoding = model.supportsSpeculativeDecoding && speculative,
+            speculativeDecoding = model.supportsSpeculativeDecoding && backend != LocalBackend.CPU && speculative,
             cpuThreads = if (backend == LocalBackend.GPU) profile.cpuThreads else if (threads.isBlank()) null else threads.trim().toIntOrNull() ?: 0,
             contextTokens = context,
             replyTokens = reply.trim().toIntOrNull() ?: 0,
             sampling = if (!customSampling) null else LocalSampling(
                 temperature.trim().toDoubleOrNull() ?: Double.NaN,
                 topK.trim().toIntOrNull() ?: 0,
-                topP.trim().toDoubleOrNull() ?: Double.NaN
+                topP.trim().toDoubleOrNull() ?: Double.NaN,
+                if (seed.isBlank()) null else seed.trim().toIntOrNull() ?: -1,
+                if (repetition.isBlank()) null else repetition.trim().toFloatOrNull() ?: Float.NaN,
+                if (presence.isBlank()) null else presence.trim().toFloatOrNull() ?: Float.NaN,
+                if (frequency.isBlank()) null else frequency.trim().toFloatOrNull() ?: Float.NaN
             ),
-            instructionId = instructionId,
+            instructionId = instructionId, preset = preset,
+            thinking = thinking.copy(customTokens = budget.toIntOrNull() ?: 0),
+            stallSeconds = timeout.trim().toIntOrNull() ?: 0,
             memoryWarningMiB = if (warning.isBlank()) null else warning.trim().toIntOrNull() ?: 0
         )
         error = draft.validationError(logicalProcessors)

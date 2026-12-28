@@ -70,6 +70,7 @@ internal object MusicTokens {
     val coverRatio = 0.8f
     val titleTracking = (-1.4).sp
     val titleSize = 72.sp
+    val lyricAccent = Color(0xFFFFCE80)
     val ink = Color(0xFFF9F5EC)
     val shadow = Color(0xFF191514)
     val spine = Color(0xFFAA1614)

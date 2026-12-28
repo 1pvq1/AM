@@ -4,6 +4,7 @@ import androidx.datastore.preferences.core.*
 import com.example.androidmaiden.data.local.*
 import com.example.androidmaiden.data.repository.*
 import com.example.androidmaiden.domain.models.*
+import com.example.androidmaiden.domain.service.LlmTurnRequest
 import com.example.androidmaiden.domain.model.*
 import java.io.*
 import java.net.*
@@ -275,7 +276,9 @@ class ModelStorageTest {
         // The IO flow crosses a dispatcher boundary. Fail only after a token reaches the caller.
         val firstToken = CompletableDeferred<Unit>()
         val engine = DesktopInferenceEngine(
-            profileFor = { LocalRequestProfile(LocalModelProfile(LocalBackend.CPU)) }, router = router
+            profileFor = { model ->
+                LocalRequestProfile(LocalModelProfile(LocalBackend.CPU, replyTokens = if (model.id == fast.id) 128 else 640))
+            }, router = router
         ) { config ->
             val name = config.model.id
             opened += name
@@ -293,6 +296,12 @@ class ModelStorageTest {
         }
         try {
             engine.initialize(fast).getOrThrow()
+            val request = LlmTurnRequest("Explain this", emptyList())
+            assertEquals(640, engine.preflight(fast, request).replyTokens)
+            assertEquals(128, engine.preflight(fast, request.copy(confirmedModelId = fast.id)).replyTokens)
+            assertFailsWith<IllegalStateException> {
+                engine.preflight(fast, request.copy(confirmedModelId = "obsolete"))
+            }
             val complex = engine.generateResponseStream(fast, "Explain this", emptyList())
             assertEquals(fast.id, complex.single())
             assertEquals(Residency.FallbackActive, router.snapshot.value.state)

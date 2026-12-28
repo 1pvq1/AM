@@ -38,7 +38,7 @@ expect object AppDatabaseConstructor : RoomDatabaseConstructor<AppDatabase> {
         CleanupRule::class,
         CleanupFingerprint::class,
         RecycleEntry::class,
-        ChatSession::class,
+        ChatSession::class, ChatThinking::class,
         ChatMessageEntity::class,
         ChatFolder::class,
         ChatDraft::class,
@@ -48,7 +48,7 @@ expect object AppDatabaseConstructor : RoomDatabaseConstructor<AppDatabase> {
         TodoEntity::class,
         TodoReminderChange::class,
     ],
-    version = 19,
+    version = 20,
     exportSchema = true,
 )
 @ConstructedBy(AppDatabaseConstructor::class)

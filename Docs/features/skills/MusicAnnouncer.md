@@ -6,7 +6,7 @@ Open **Skills → Extended functions → Music Announcer**. The Skills tree offe
 
 Select **Add folder** to remember a folder and browse its tracks, including subfolders. Scanning leaves the play queue alone. **Choose files** still sends a selection directly to the queue.
 
-* Open a folder by its name or use the search icon beside **Tracks** to browse all saved folders. Search by name, format or folder. The sort menu groups the results by name, folder, date, format or size and reverses the order. Drag the floating index to jump between groups.
+* Open a folder by its name or use the search icon beside **Tracks** to browse all saved folders. Search by name, format or folder. Results refresh after a short typing pause. Bulk actions become available when the results match the current query. The sort menu groups the results by name, folder, date, format or size and reverses the order. Drag the floating index to jump between groups.
 * Tap a track name to play it now. Use the plus icon to add a track or **Add all** to enqueue the displayed results in order. The first addition to an empty queue starts playback. Further additions preserve the current track and position and skip duplicates.
 * **Add to queue** is the default. To start over, choose **Replace queue** in the source list or in the track browser’s menu. Empty and cancelled selections preserve playback.
 * Refresh after adding or moving files. If access expires, use the folder icon to reconnect. The minus button forgets a folder without deleting its contents. An unavailable duration displays as a dash.
@@ -66,7 +66,24 @@ Use the recording card in chat to play, pause or seek. Open the player from the 
 
 Use **Lyrics library** to read the complete track, import synchronized LRC or choose a saved edition. The player remembers that choice for the same track identity. Desktop also checks a matching filename with the .lrc extension. An independently imported copy can have a different identity.
 
-Open **Assistant** on the player to choose a recording or transcribe it with a compatible local audio model. Choose **Save and load** on the result. To translate, select the source lyrics, review the target language and send the text to the configured model. Saving a translation keeps the original and its timestamps. Export is available for fully line-timed lyrics. Uncertain timing stays at segment level or remains untimed.
+### Follow the words during playback
+
+In the lyrics reader and the cover and vinyl views, the accent color advances across the active line. Pause holds the highlight and seeking moves it with the playhead. Reduced motion keeps the whole active line highlighted.
+
+Enhanced LRC files can supply word or phrase starts, for example `[00:01.00]<00:01.00>One <00:02.50>two`. The player follows these markers and retains them on export. With ordinary line cues, including local vocal matches, it estimates word starts within each displayed line. Estimated word times stay out of saved files.
+
+### Sync existing lyrics to vocals
+
+1. Select an on-device model that supports segmented audio and play a song with untimed lyrics.
+2. Open **Lyrics library → Sync to vocals**. Audio stays on this device. The job can continue while the dialog is closed. Reopen it to see progress or cancel.
+3. On success, the app selects a new edition for that track and saves a private LRC file. Use **Export LRC** to choose a separate location. On macOS choose a new filename. The original song, other lyric editions and existing files are preserved.
+4. Check the matched line count. Only matched lines receive timestamps in the LRC. The player keeps all the original text, with estimated scrolling between cues. The model can miss or mistime vocals, especially over loud accompaniment. If nothing matches, try another audio model or import a timed LRC.
+
+To return to the original, select **Track lyrics** or the previous edition. To retry with different timing, select the untimed source again.
+
+### Transcription and translation
+
+Open **Assistant** on the player to choose a recording or transcribe it with a compatible local audio model. Choose **Save and load** on the result. To translate, select the source lyrics, review the target language and send the text to the configured model. Saving a translation keeps the original and its timestamps. Ordinary transcript export requires complete line timing. The local alignment workflow can also export the matched subset of an existing song.
 
 See [verification and platform limits](../../qa/CompanionLyrics.md).
 

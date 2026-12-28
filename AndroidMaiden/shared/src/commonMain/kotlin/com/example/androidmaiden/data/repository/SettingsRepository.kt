@@ -304,6 +304,13 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
         it[defaultKey(provider)] = model
         if ((it[Keys.SELECTED_PROVIDER_ID] ?: "gemini") == provider) it[Keys.SELECTED_MODEL] = model
     }
+    /** Commit a quick switch together so observers cannot see a model from the previous provider. */
+    suspend fun selectChatModel(provider: String, model: String) = dataStore.edit {
+        it[Keys.SELECTED_PROVIDER_ID] = provider
+        it[Keys.SELECTED_MODEL] = model
+        it[defaultKey(provider)] = model
+    }
+
     suspend fun saveSelectedModel(model: String) = dataStore.edit {
         it[Keys.SELECTED_MODEL] = model
         it[defaultKey(it[Keys.SELECTED_PROVIDER_ID] ?: "gemini")] = model

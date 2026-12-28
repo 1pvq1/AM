@@ -75,7 +75,8 @@ internal class DesktopModelScanner(
             format = ModelFileFormat.LITERT_LM,
             sizeBytes = file.fileSize(),
             sourceTag = sourceTag,
-            supportsSpeculativeDecoding = gemmaV2
+            supportsSpeculativeDecoding = gemmaV2 ||
+                (file.name.equals("gemma-4-12B-it.litertlm", true) && LiteRtHeader.read(file.toFile()).integrated)
         )
     }
 

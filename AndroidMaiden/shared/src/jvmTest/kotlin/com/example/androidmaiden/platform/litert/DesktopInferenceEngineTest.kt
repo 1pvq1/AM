@@ -200,7 +200,38 @@ class DesktopInferenceEngineTest {
         Unit
     }
 
+    @Test
+    fun usesOnlyRoutedThinkingOverrideAndRetainsTextWhenCountersFail() = runBlocking {
+        val file = createTempFile()
+        val model = LocalAiModel("active", "gemma-4-E4B-it", file.toString())
+        val defaults = LocalModelProfile(LocalBackend.CPU, thinking = ThinkingPreference(ThinkingMode.LOW))
+        val used = mutableListOf<ThinkingMode>()
+        val engine = DesktopInferenceEngine(profileFor = { LocalRequestProfile(defaults) }) {
+            FakeRuntime(onConversation = { used += it.profile.thinking.mode },
+                counters = { error("No native counters") })
+        }
+        try {
+            for (id in listOf("active", "different")) {
+                val request = LlmTurnRequest("Hello", emptyList(), reportUsage = true,
+                    thinkingOverrides = mapOf(id to ThinkingPreference(ThinkingMode.HIGH)))
+                val events = engine.streamEvents(model, request, null).toList()
+                assertEquals("reply", events.filterIsInstance<LlmTurnEvent.TextDelta>().single().text)
+                val finished = events.filterIsInstance<LlmTurnEvent.Finished>().single()
+                assertEquals(finished, events.last())
+                val usage = assertNotNull(finished.usage)
+                assertTrue(usage.estimatedCompletion && usage.estimatedPrompt)
+                assertNull(usage.cachedTokens)
+            }
+            assertEquals(listOf(ThinkingMode.HIGH, ThinkingMode.LOW), used)
+        } finally {
+            engine.shutdown()
+            file.deleteIfExists()
+        }
+        Unit
+    }
+
     internal class FakeRuntime(
+        private val counters: () -> LlmUsage? = { null },
         private val chunks: suspend FlowCollector<String>.(String) -> Unit = { emit("reply") },
         private val onTurnClose: () -> Unit = {},
         private val onConversation: (LocalRequestProfile) -> Unit = {},
@@ -211,6 +242,7 @@ class DesktopInferenceEngineTest {
             onConversation(profile)
             return object : LiteRtTurn {
                 /** Emits the fake stream configured for the test. */
+                override fun usage() = counters()
                 override fun stream(prompt: String): Flow<String> = flow { chunks(prompt) }
                 override fun stream(prompt: String, parts: List<ChatContentPart>) = stream(prompt)
 

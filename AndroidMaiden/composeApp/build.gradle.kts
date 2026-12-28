@@ -10,7 +10,7 @@ plugins {
     alias(libs.plugins.composeHotReload)
 }
 
-val releaseName = "0.3.3"
+val releaseName = "0.3.4"
 val previewBuild = '-' in releaseName
 
 kotlin {
@@ -120,7 +120,7 @@ android {
         applicationId = "com.example.androidmaiden"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 9
+        versionCode = 10
         // The LiteRT-LM AAR contains JNI binaries for these two Android ABIs.
         ndk { abiFilters += setOf("arm64-v8a", "x86_64") }
         versionName = releaseName
@@ -259,7 +259,7 @@ compose.desktop {
             appResourcesRootDir.set(usbResourceDirectory)
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "AndroidMaiden"
-            packageVersion = "1.3.3" // jpackage requires a positive major version on macOS
+            packageVersion = "1.3.4" // jpackage requires a positive major version on macOS
             // Retain the JDK modules used by desktop dependencies in the packaged runtime.
             modules("java.compiler", "java.instrument", "java.management", "java.net.http",
                 "java.sql", "jdk.crypto.ec", "jdk.management", "jdk.unsupported")

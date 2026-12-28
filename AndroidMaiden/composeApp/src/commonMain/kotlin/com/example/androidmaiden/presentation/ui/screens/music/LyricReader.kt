@@ -27,7 +27,8 @@ internal fun LyricReader(
     duration: Long = 0
 ) {
     val colors = MaterialTheme.colorScheme
-    val active = position?.let { lyrics.indexAt(it, duration) } ?: -1
+    val cursor = lyrics.cursorAt(position ?: -1L, duration)
+    val active = if (position == null) -1 else cursor.index
     val list = rememberLazyListState()
     val reduced = limitVoiceMotion()
     var follow by remember(lyrics) { mutableStateOf(true) }
@@ -82,9 +83,10 @@ internal fun LyricReader(
                         style = MaterialTheme.typography.labelMedium.withTabularFigures(),
                         color = if (current) colors.primary else colors.onSurfaceVariant)
                     Column(Modifier.weight(1f)) {
-                        Text(row.text, style = MaterialTheme.typography.bodyLarge,
+                        val end = if (current) row.sungEnd(cursor, reduced) else 0
+                        Text(row.highlighted(end, colors.primary), style = MaterialTheme.typography.bodyLarge,
                             fontWeight = if (current) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (current) colors.primary else colors.onSurface)
+                            color = if (current) colors.onSurfaceVariant else colors.onSurface)
                         row.translation?.let { Text(it, style = MaterialTheme.typography.bodyMedium,
                             color = colors.onSurfaceVariant) }
                     }

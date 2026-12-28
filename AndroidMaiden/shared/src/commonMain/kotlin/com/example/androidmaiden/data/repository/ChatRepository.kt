@@ -9,6 +9,15 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.withLock
 
 class ChatRepository(private val dao: ChatDao, private val clock: TimeProvider, val files: AttachmentStore? = null) {
+    fun thinking(sessionId: String) = dao.thinking(sessionId).map { rows ->
+        rows.associate { it.modelId to ThinkingPreference(ThinkingMode.valueOf(it.mode), it.budget) }
+    }
+
+    suspend fun setThinking(sessionId: String, modelId: String, value: ThinkingPreference?) {
+        if (value == null) dao.clearThinking(sessionId, modelId)
+        else dao.setThinking(ChatThinking(sessionId, modelId, value.mode.name, value.customTokens), clock.nowMillis())
+    }
+
     fun getAllSessions() = dao.getAllSessions().distinctUntilChanged()
     fun observeFolders() = dao.observeFolders().distinctUntilChanged()
     fun observeMessages(sessionId: String, limit: Int) = dao.observePath(sessionId, null, limit)
@@ -68,7 +77,7 @@ class ChatRepository(private val dao: ChatDao, private val clock: TimeProvider, 
         if (parent == null) return emptyList()
         return dao.readPath(sessionId, parent, Int.MAX_VALUE, stopAtBoundary = true)
             .takeWhile { it.sender != Sender.CONTEXT_BOUNDARY.name }
-            .filter { it.message.isNotBlank() || it.attachmentId != null }
+            .filter { !it.loopStopped && (it.message.isNotBlank() || it.attachmentId != null) }
             .asReversed()
     }
 
@@ -76,8 +85,9 @@ class ChatRepository(private val dao: ChatDao, private val clock: TimeProvider, 
     suspend fun attachment(sessionId: String, id: Long) =
         dao.getAttachment(sessionId, id)?.let { ChatImage(it.name, it.mimeType, it.bytes) }
 
-    suspend fun finish(sessionId: String, id: Long, text: String, status: ReplyStatus) =
-        dao.finishAttempt(sessionId, id, text, status.name)
+    suspend fun finish(sessionId: String, id: Long, text: String, status: ReplyStatus,
+                       model: String? = null, loop: Boolean = false) =
+        dao.finishAttempt(sessionId, id, text, status.name, model, loop)
 
     private val recovery = kotlinx.coroutines.sync.Mutex()
     private var cleaned = false
