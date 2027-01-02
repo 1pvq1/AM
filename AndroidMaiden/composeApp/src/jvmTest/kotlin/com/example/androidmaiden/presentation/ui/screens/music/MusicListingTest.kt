@@ -9,6 +9,7 @@ import com.example.androidmaiden.presentation.ui.screens.music.library.format
 import com.example.androidmaiden.presentation.ui.screens.music.library.listTracks
 import com.example.androidmaiden.presentation.ui.screens.music.library.queueAnchors
 import com.example.androidmaiden.presentation.ui.screens.music.player.MusicTags
+import com.example.androidmaiden.presentation.ui.screens.music.player.MusicTrack
 import kotlin.test.*
 
 class MusicListingTest {

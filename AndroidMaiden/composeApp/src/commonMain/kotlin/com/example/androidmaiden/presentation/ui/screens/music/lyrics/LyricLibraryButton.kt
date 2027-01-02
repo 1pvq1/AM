@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.music.lyrics
 
+import com.example.androidmaiden.presentation.ui.screens.music.rememberLrcExport
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -23,8 +24,6 @@ import kotlinx.coroutines.IO
 import okio.buffer
 import okio.use
 
-@Composable
-internal expect fun rememberLrcExport(done: (Boolean) -> Unit): (String) -> Unit
 
 @Composable
 internal fun LyricLibraryButton(track: MusicTrack, music: MusicViewModel) {

@@ -13,6 +13,7 @@ Apple Silicon macOS · JDK 21
 | Visible chat folders | 0.3.2 (8) | 0.3.2 (8) | 1.3.2 | 18 |
 | Android upgrade recovery | 0.3.3 (9) | 0.3.3 (9) | 1.3.3 | 19 |
 | Chat and local model controls | 0.3.4 (10) | 0.3.4 (10) | 1.3.4 | 20 |
+| Local model discovery | 0.3.5 (11) | 0.3.5 (11) | 1.3.5 | 20 |
 
 The GitHub release distributes the Android APK. The earlier desktop builds were staged separately. The macOS package uses a positive major version for jpackage. About shows the product version. The preview also embeds it as `AndroidMaidenRelease`.
 

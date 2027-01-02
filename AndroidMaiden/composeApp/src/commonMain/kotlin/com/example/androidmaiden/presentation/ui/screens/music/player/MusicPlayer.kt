@@ -1,6 +1,5 @@
 package com.example.androidmaiden.presentation.ui.screens.music.player
 
-import androidx.compose.runtime.Composable
 import com.example.androidmaiden.domain.service.LocalTrack
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.AudioState
 import com.example.androidmaiden.presentation.ui.screens.music.lyrics.MusicLyrics
@@ -34,8 +33,6 @@ internal interface MusicPlayer {
     fun seek(position: Long)
 }
 
-@Composable
-internal expect fun rememberMusicPicker(onResult: (Result<List<MusicTrack>>) -> Unit): () -> Unit
 
 /** Keep only recent peak levels, never the audio buffers themselves. Each decoder has one writer. */
 internal class MusicMeter {

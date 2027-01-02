@@ -1,13 +1,10 @@
 package com.example.androidmaiden.presentation.ui.screens.music.library
 
-import androidx.compose.runtime.Composable
 import com.example.androidmaiden.domain.service.*
 import com.example.androidmaiden.presentation.ui.screens.music.player.MusicTrack
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
-@Composable
-internal expect fun rememberMusicFolderPicker(result: (Result<MusicDirectory?>) -> Unit): () -> Unit
 
 internal enum class QueueAction { Add, Replace }
 internal enum class LibraryStatus { Ready, Picking, Scanning, Cancelled, Failed, Duplicate, Empty }

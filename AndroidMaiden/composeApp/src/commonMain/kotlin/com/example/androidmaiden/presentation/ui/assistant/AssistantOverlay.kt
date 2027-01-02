@@ -36,7 +36,7 @@ import com.example.androidmaiden.presentation.ui.screens.music.library.QueueActi
 import com.example.androidmaiden.presentation.ui.screens.music.lyrics.LyricLibraryButton
 import com.example.androidmaiden.presentation.ui.screens.music.lyrics.LyricReader
 import com.example.androidmaiden.presentation.ui.screens.music.lyrics.MusicLyrics
-import com.example.androidmaiden.presentation.ui.screens.music.player.rememberMusicPicker
+import com.example.androidmaiden.presentation.ui.screens.music.rememberMusicPicker
 import com.example.androidmaiden.presentation.ui.theme.core.*
 import kotlin.uuid.Uuid
 import kotlinx.coroutines.flow.catch

@@ -13,8 +13,6 @@ internal fun interface AlbumReader {
     fun read(track: MusicTrack): MusicTags
 }
 
-@Composable
-internal expect fun rememberAlbumReader(): AlbumReader
 
 internal data class AlbumTags(
     val title: String? = null,

@@ -6,9 +6,10 @@ import com.example.androidmaiden.presentation.ui.screens.music.library.LibrarySt
 import com.example.androidmaiden.presentation.ui.screens.music.library.MusicLibrary
 import com.example.androidmaiden.presentation.ui.screens.music.library.MusicLibraryState
 import com.example.androidmaiden.presentation.ui.screens.music.library.QueueAction
+import com.example.androidmaiden.presentation.ui.screens.music.player.MusicTrack
+import kotlin.test.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
-import kotlin.test.*
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MusicLibraryTest {

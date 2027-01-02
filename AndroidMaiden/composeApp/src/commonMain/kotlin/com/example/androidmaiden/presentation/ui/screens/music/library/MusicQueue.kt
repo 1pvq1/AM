@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.music.library
 
+import com.example.androidmaiden.presentation.ui.screens.music.rememberDurationReader
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.classify.FileSortMenu
@@ -142,8 +143,6 @@ internal fun TrackDetails(track: MusicTrack, state: MusicUiState, failed: Boolea
     }
 }
 
-@Composable
-internal expect fun rememberDurationReader(): (MusicTrack) -> Long?
 
 private val metadataSlots = Semaphore(2)
 

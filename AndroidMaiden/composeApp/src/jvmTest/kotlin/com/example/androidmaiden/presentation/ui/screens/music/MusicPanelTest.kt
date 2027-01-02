@@ -14,8 +14,9 @@ import com.example.androidmaiden.presentation.ui.screens.music.library.albumColu
 import com.example.androidmaiden.presentation.ui.screens.music.library.groupTracks
 import com.example.androidmaiden.presentation.ui.screens.music.library.treeEntries
 import com.example.androidmaiden.presentation.ui.screens.music.player.MusicTags
-import kotlinx.coroutines.runBlocking
+import com.example.androidmaiden.presentation.ui.screens.music.player.MusicTrack
 import kotlin.test.*
+import kotlinx.coroutines.runBlocking
 
 class MusicPanelTest {
     @Test

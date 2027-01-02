@@ -1,5 +1,6 @@
 package com.example.androidmaiden.presentation.ui.screens.music.library
 
+import com.example.androidmaiden.presentation.ui.screens.music.musicResizeCursor
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -34,7 +35,6 @@ internal fun panelTier(width: Dp) = when {
 }
 
 internal val LocalPanelTier = staticCompositionLocalOf { PanelTier.Half }
-internal expect fun Modifier.musicResizeCursor(): Modifier
 
 internal class PanelBounds(val viewport: Dp, preferred: MusicPanelLayoutMode) {
     val split = preferred == MusicPanelLayoutMode.RESIZABLE_SPLIT &&

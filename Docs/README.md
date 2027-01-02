@@ -6,6 +6,8 @@ Welcome to the internal documentation for **AndroidMaiden**. This folder contain
 
 ### 🛠️ Guidelines & Standards
 
+*   **[Android release workflow](guides/AndroidRelease.md)** covers version updates, build checks, signing and GitHub publication.
+
 *   **[KMP Architecture](architecture/Architecture.md)** — Module responsibilities, source sets, engineering guidelines, and follow-up boundaries.
 *   **[Coding Guidelines](architecture/Coding_Guidelines.md)** covers naming conventions and package structure.
 *   **[UI Architecture & Naming](architecture/UI_Architecture_and_Naming.md)** covers Compose state hoisting and content views.
