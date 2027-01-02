@@ -6,7 +6,7 @@ import com.example.androidmaiden.data.repository.*
 import com.example.androidmaiden.domain.model.*
 import com.example.androidmaiden.domain.repository.LocalModelRepository
 import com.example.androidmaiden.domain.service.*
-import com.example.androidmaiden.presentation.ui.screens.music.MusicLyrics
+import com.example.androidmaiden.presentation.ui.screens.music.lyrics.MusicLyrics
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 

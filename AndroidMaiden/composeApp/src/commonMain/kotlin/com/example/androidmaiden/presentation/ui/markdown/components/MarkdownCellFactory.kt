@@ -29,6 +29,8 @@ import com.example.androidmaiden.presentation.ui.markdown.components.cells.Think
 import com.example.androidmaiden.presentation.ui.markdown.model.MarkdownNode
 import com.example.androidmaiden.presentation.ui.markdown.SpokenSentence
 import androidx.compose.ui.text.TextRange
+import com.example.androidmaiden.presentation.ui.screens.music.lyrics.MusicLyrics
+import com.example.androidmaiden.presentation.ui.screens.music.lyrics.LyricReader
 
 /**
  * Factory for creating UI cells based on Markdown AST nodes.
@@ -114,8 +116,8 @@ private fun HeadingCell(content: AnnotatedString, level: Int, range: TextRange?,
 @Composable
 private fun CodeBlockCell(code: String, language: String?, isComplete: Boolean) {
     if (language?.trim()?.lowercase() in setOf("lyrics", "lrc")) {
-        com.example.androidmaiden.presentation.ui.screens.music.LyricReader(remember(code) {
-            com.example.androidmaiden.presentation.ui.screens.music.MusicLyrics(code, null)
+        LyricReader(remember(code) {
+            MusicLyrics(code, null)
         })
         return
     }

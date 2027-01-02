@@ -10,6 +10,11 @@ import com.example.androidmaiden.domain.repository.LocalModelRepository
 import com.example.androidmaiden.domain.service.*
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.AudioState
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.Playback
+import com.example.androidmaiden.presentation.ui.screens.music.lyrics.LocalLyricSync
+import com.example.androidmaiden.presentation.ui.screens.music.lyrics.SyncStatus
+import com.example.androidmaiden.presentation.ui.screens.music.player.MusicPlayer
+import com.example.androidmaiden.presentation.ui.screens.music.player.MusicTags
+import com.example.androidmaiden.presentation.ui.screens.music.player.MusicTrack
 import kotlin.io.path.createTempDirectory
 import kotlin.test.*
 import kotlinx.coroutines.*
@@ -64,7 +69,8 @@ class LocalLyricSyncTest {
                 override var volume = 0f
                 override suspend fun play(track: MusicTrack, publish: (AudioState, MusicTags) -> Unit) {
                     publish(AudioState(track.name, Playback.Playing, 1250, 3000, track.path),
-                        MusicTags(lyrics = "First line!\nUnmatched"))
+                        MusicTags(lyrics = "First line!\nUnmatched")
+                    )
                     awaitCancellation()
                 }
                 override fun setPlaying(playing: Boolean) = Unit

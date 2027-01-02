@@ -31,6 +31,25 @@ import com.example.androidmaiden.presentation.privacy.LocalPrivacy
 import com.example.androidmaiden.presentation.privacy.ProtectionHint
 import com.example.androidmaiden.presentation.ui.features.fileSys.preview.AudioPreviewPanel
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.*
+import com.example.androidmaiden.presentation.ui.screens.music.lyrics.LyricLibraryButton
+import com.example.androidmaiden.presentation.ui.screens.music.components.MusicCover
+import com.example.androidmaiden.presentation.ui.screens.music.components.MusicTransport
+import com.example.androidmaiden.presentation.ui.screens.music.library.LibraryLocation
+import com.example.androidmaiden.presentation.ui.screens.music.library.LocalMusicCatalog
+import com.example.androidmaiden.presentation.ui.screens.music.library.LocalPanelTier
+import com.example.androidmaiden.presentation.ui.screens.music.library.MusicBrowser
+import com.example.androidmaiden.presentation.ui.screens.music.library.MusicCatalog
+import com.example.androidmaiden.presentation.ui.screens.music.library.MusicLibraryPanel
+import com.example.androidmaiden.presentation.ui.screens.music.library.MusicPanelFrame
+import com.example.androidmaiden.presentation.ui.screens.music.library.MusicQueue
+import com.example.androidmaiden.presentation.ui.screens.music.library.QueueAction
+import com.example.androidmaiden.presentation.ui.screens.music.library.panelTier
+import com.example.androidmaiden.presentation.ui.screens.music.library.rememberAlbumReader
+import com.example.androidmaiden.presentation.ui.screens.music.library.rememberMusicFolderPicker
+import com.example.androidmaiden.presentation.ui.screens.music.player.ClassicPlayer
+import com.example.androidmaiden.presentation.ui.screens.music.player.MusicTrack
+import com.example.androidmaiden.presentation.ui.screens.music.player.VinylPlayer
+import com.example.androidmaiden.presentation.ui.screens.music.player.rememberMusicPicker
 import com.example.androidmaiden.presentation.ui.screens.pages.BasePage
 import com.example.androidmaiden.presentation.ui.theme.DefaultTheme.DarkDefaultColorScheme
 import com.example.androidmaiden.presentation.ui.theme.core.AppSpacing
@@ -90,14 +109,25 @@ internal fun MusicAnnouncerScreen(onBack: () -> Unit, viewModel: MusicViewModel 
         panelPrefs = options.panel, resize = viewModel::setPanelWidth, leaveLibrary = library::leave, backToSources = if (listing.location is LibraryLocation.Tracks)
             ({ library.browse(LibraryLocation.Sources) }) else null) { played ->
         when (val location = listing.location) {
-            LibraryLocation.Sources -> MusicLibraryPanel(listing, state.current != null, state.selection, actions.pick,
+            LibraryLocation.Sources -> MusicLibraryPanel(
+                listing, state.current != null, state.selection, actions.pick,
                 { library.pick(folders, it) }, library::action, library::use, library::remove,
-                library::refresh, library::cancel) { folder ->
+                library::refresh, library::cancel
+            ) { folder ->
                 library.browse(LibraryLocation.Tracks(folder?.directory?.id))
             }
-            is LibraryLocation.Tracks -> MusicBrowser(listing, location, state,
-                { library.browse(LibraryLocation.Sources) }, library::refresh, library::cancel, library::send,
-                addFolder = { library.pick(folders) }, files = actions.pick, selection = state.selection) {
+            is LibraryLocation.Tracks -> MusicBrowser(
+                listing,
+                location,
+                state,
+                { library.browse(LibraryLocation.Sources) },
+                library::refresh,
+                library::cancel,
+                library::send,
+                addFolder = { library.pick(folders) },
+                files = actions.pick,
+                selection = state.selection
+            ) {
                 viewModel.playNow(it)
                 played()
             }
@@ -215,7 +245,12 @@ internal fun MusicContent(
                         }
                         holder.SaveableStateProvider(active.name) {
                             when (active) {
-                                MusicSurface.Queue -> MusicQueue(state, actions, browse, selected)
+                                MusicSurface.Queue -> MusicQueue(
+                                    state,
+                                    actions,
+                                    browse,
+                                    selected
+                                )
                                 MusicSurface.Library -> library(selected)
                                 MusicSurface.Player -> Unit
                             }
@@ -226,34 +261,98 @@ internal fun MusicContent(
         }
         if (empty) {
             MusicPage(back) {
-                CompositionLocalProvider(LocalPanelTier provides panelTier(this@BoxWithConstraints.maxWidth)) { panel() }
+                CompositionLocalProvider(
+                    LocalPanelTier provides panelTier(
+                        this@BoxWithConstraints.maxWidth
+                    )
+                ) { panel() }
             }
             return@BoxWithConstraints
         }
-        MusicPanelFrame(open, panelPrefs, resize, close, player = {
-            MaterialTheme(colorScheme = scheme) {
-                MusicPage(back, tuning = { MusicTuner(layout, choose) }, buttons = {
-                    LocalMusic.current?.let { session -> state.current?.let { LyricLibraryButton(it, session) } }
-                    TextButton(queue) {
-                        Icon(Icons.AutoMirrored.Filled.QueueMusic, stringResource("music_queue"))
-                        Spacer(Modifier.width(AppSpacing.tiny))
-                        Text("${state.index + 1}/${state.queue.size}",
-                            style = MaterialTheme.typography.labelLarge.withTabularFigures())
-                    }
-                    IconButton(browse) { Icon(Icons.Default.FolderOpen, stringResource("music_library")) }
-                }) {
-                    if (error != null) Text(stringResource(error), color = MaterialTheme.colorScheme.error)
-                    Crossfade(layout, animationSpec = tween(MusicTokens.viewFadeMs), label = "Player layout") { view ->
-                        when (view) {
-                            MusicLayout.Cover -> MusicCover(state, cover, actions, queue)
-                            MusicLayout.Classic -> ClassicPlayer(state, cover, actions, queue)
-                            MusicLayout.Vinyl -> VinylPlayer(state, cover, actions)
-                            MusicLayout.Preview -> MusicPreview(state, cover, actions)
+        MusicPanelFrame(
+            open,
+            panelPrefs,
+            resize,
+            close,
+            player = {
+                MaterialTheme(colorScheme = scheme) {
+                    MusicPage(
+                        back,
+                        tuning = {
+                            MusicTuner(
+                                layout,
+                                choose
+                            )
+                        },
+                        buttons = {
+                            LocalMusic.current?.let { session ->
+                                state.current?.let {
+                                    LyricLibraryButton(
+                                        it,
+                                        session
+                                    )
+                                }
+                            }
+                            TextButton(queue) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.QueueMusic,
+                                    stringResource("music_queue")
+                                )
+                                Spacer(Modifier.width(AppSpacing.tiny))
+                                Text(
+                                    "${state.index + 1}/${state.queue.size}",
+                                    style = MaterialTheme.typography.labelLarge.withTabularFigures()
+                                )
+                            }
+                            IconButton(browse) {
+                                Icon(
+                                    Icons.Default.FolderOpen,
+                                    stringResource("music_library")
+                                )
+                            }
+                        }) {
+                        if (error != null) Text(
+                            stringResource(error),
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        Crossfade(
+                            layout,
+                            animationSpec = tween(MusicTokens.viewFadeMs),
+                            label = "Player layout"
+                        ) { view ->
+                            when (view) {
+                                MusicLayout.Cover -> MusicCover(
+                                    state,
+                                    cover,
+                                    actions,
+                                    queue
+                                )
+
+                                MusicLayout.Classic -> ClassicPlayer(
+                                    state,
+                                    cover,
+                                    actions,
+                                    queue
+                                )
+
+                                MusicLayout.Vinyl -> VinylPlayer(
+                                    state,
+                                    cover,
+                                    actions
+                                )
+
+                                MusicLayout.Preview -> MusicPreview(
+                                    state,
+                                    cover,
+                                    actions
+                                )
+                            }
                         }
                     }
                 }
-            }
-        }, content = panel)
+            },
+            content = panel
+        )
     }
 }
 
@@ -266,7 +365,10 @@ private fun MusicPreview(state: MusicUiState, cover: Painter?, actions: MusicAct
         Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
             val subtitle = listOfNotNull(state.tags.artist, state.tags.album).filter { it.isNotBlank() }.joinToString(" · ")
             AudioPreviewPanel(state.title, subtitle.ifBlank { stringResource("music_local") }, cover, coverSize) {
-                MusicTransport(state, actions)
+                MusicTransport(
+                    state,
+                    actions
+                )
             }
         }
     }

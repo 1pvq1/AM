@@ -86,6 +86,8 @@ interface ModelFiles {
     val sharedStorage: Boolean get() = false
     /** Resolves a picker result and retains any necessary grant. */
     fun resolveRoot(value: String): String = value
+    /** Human-readable location only. Storage and permission checks always use the original value. */
+    fun locationLabel(value: String): String = value
     /** Checks the chosen destination without changing existing installations. */
     fun destination(root: String): DeviceFit = fit()
     /** Removes only a known managed version. */

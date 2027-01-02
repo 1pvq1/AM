@@ -2,6 +2,10 @@ package com.example.androidmaiden.presentation.ui.screens.music
 
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.AudioState
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.Playback
+import com.example.androidmaiden.presentation.ui.screens.music.library.QueueAction
+import com.example.androidmaiden.presentation.ui.screens.music.player.MusicPlayer
+import com.example.androidmaiden.presentation.ui.screens.music.player.MusicTags
+import com.example.androidmaiden.presentation.ui.screens.music.player.MusicTrack
 import kotlin.test.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
@@ -338,7 +342,9 @@ class MusicViewModelTest {
         override suspend fun play(track: MusicTrack, publish: (AudioState, MusicTags) -> Unit) {
             emit = {
                 val phase = if (playing) Playback.Playing else Playback.Paused
-                publish(AudioState(track.name, phase, position, 90_000, track.path), MusicTags(artist = "Artist"))
+                publish(AudioState(track.name, phase, position, 90_000, track.path),
+                    MusicTags(artist = "Artist")
+                )
             }
             try {
                 emit()

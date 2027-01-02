@@ -4,11 +4,19 @@ import kotlin.test.*
 import com.example.androidmaiden.domain.model.*
 import com.example.androidmaiden.data.repository.*
 import com.example.androidmaiden.presentation.ui.assistant.*
+import com.example.androidmaiden.presentation.ui.screens.music.components.PlatterSpeed
+import com.example.androidmaiden.presentation.ui.screens.music.lyrics.LyricLine
+import com.example.androidmaiden.presentation.ui.screens.music.lyrics.MusicLyrics
+import com.example.androidmaiden.presentation.ui.screens.music.lyrics.alignedEdition
+import com.example.androidmaiden.presentation.ui.screens.music.lyrics.looksLikeRefrain
+import com.example.androidmaiden.presentation.ui.screens.music.lyrics.resolve
+import com.example.androidmaiden.presentation.ui.screens.music.player.MusicTags
 
 class MusicLyricsTest {
     @Test
     fun enhancedWordsFollowOffsetsAndBackwardSeeks() {
-        val lyrics = MusicLyrics("[offset:100]\n[00:01.00]<00:01.20>one <00:02.00>two <00:05.00>three", null)
+        val lyrics =
+            MusicLyrics("[offset:100]\n[00:01.00]<00:01.20>one <00:02.00>two <00:05.00>three", null)
         val row = lyrics.lines.single()
         assertEquals("one two three", row.text)
         fun end(position: Long) = row.sungEnd(lyrics.cursorAt(position, 6000), false)
@@ -124,15 +132,18 @@ class MusicLyricsTest {
 
     @Test
     fun timestampsPairTranslationsAndSupportBackwardSeeks() {
-        val lyrics = MusicLyrics("[ar:Artist]\n[00:01.05][00:11]Light\n[00:05.125]Sky",
-            "[00:01.050]Lumière\n[00:05.125]Ciel")
+        val lyrics = MusicLyrics(
+            "[ar:Artist]\n[00:01.05][00:11]Light\n[00:05.125]Sky",
+            "[00:01.050]Lumière\n[00:05.125]Ciel"
+        )
         assertNull(lyrics.at(1049))
         assertEquals(LyricLine(1050, "Light", "Lumière"), lyrics.at(1050))
         assertEquals(LyricLine(11000, "Light"), lyrics.at(15000))
         assertEquals(LyricLine(5125, "Sky", "Ciel"), lyrics.at(5130))
         assertNull(MusicLyrics(null, null).at(0))
         assertEquals(listOf("First", "Second"), MusicLyrics("First\nSecond", null).lines.map { it.text })
-        assertEquals(LyricLine(-1, "Morning", "Matin"),
+        assertEquals(
+            LyricLine(-1, "Morning", "Matin"),
             MusicLyrics("Morning\nEvening", "Matin\nSoir").at(0))
     }
 

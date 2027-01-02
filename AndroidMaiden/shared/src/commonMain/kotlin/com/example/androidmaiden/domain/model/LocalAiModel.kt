@@ -39,7 +39,9 @@ data class LocalAiModel(
     val sizeBytes: Long = 0L,
     val sourceTag: String = "Downloads",
     val isAvailable: Boolean = true,
-    val supportsSpeculativeDecoding: Boolean = false
+    val supportsSpeculativeDecoding: Boolean = false,
+    val displayPath: String = "",
+    val recoveryIssue: String? = null
 ) {
     /**
      * Formats the model file size into a human-readable string (e.g., "1.8 GB" or "450 MB").

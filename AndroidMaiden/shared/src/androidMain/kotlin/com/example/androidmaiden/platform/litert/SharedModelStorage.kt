@@ -15,6 +15,8 @@ internal class SharedModelStorage(private val context: Context, private val loca
     private val resolver = context.contentResolver
     override val sharedStorage = true
 
+    override fun locationLabel(value: String) = modelLocationLabel(context, value)
+
     /** Resolves accessible local documents without copying them into app storage. */
     override fun source(value: String): ImportSource {
         val uri = Uri.parse(value)
@@ -24,6 +26,7 @@ internal class SharedModelStorage(private val context: Context, private val loca
             val base = Environment.getExternalStorageDirectory().canonicalFile
             val path = base.resolve(id.substringAfter(':')).canonicalFile
             if (id.startsWith("primary:") && path.path.startsWith(base.path + "/") &&
+                "/.androidmaiden-models/" !in path.path && !path.path.contains("/AndroidMaiden-") &&
                 path.isFile && path.canRead()) return ImportSource(path.path, path.length(), false)
         }
         val size = DocumentFile.fromSingleUri(context, uri)?.length() ?: 0L
@@ -51,7 +54,11 @@ internal class SharedModelStorage(private val context: Context, private val loca
     /** Uses a real accessible path only for the primary local documents provider. */
     override fun resolveRoot(value: String): String {
         val uri = Uri.parse(value)
-        resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        try {
+            resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        } catch (e: SecurityException) {
+            throw IllegalStateException("Folder access expired. Choose the download folder again.", e)
+        }
         check(tree(value).canWrite()) { "Folder is read-only. Choose a writable shared folder." }
         if (uri.authority == "com.android.externalstorage.documents") {
             val id = DocumentsContract.getTreeDocumentId(uri)
@@ -87,8 +94,7 @@ internal class SharedModelStorage(private val context: Context, private val loca
     /** Keeps each release separate without assuming a document provider supports rename. */
     private fun directory(job: ModelManifest, create: Boolean): DocumentFile {
         val parent = tree(job.rootId)
-        val key = MessageDigest.getInstance("SHA-256").digest(job.id.encodeToByteArray()).toHexString()
-        val name = "AndroidMaiden-$key"
+        val name = ModelFolder.sharedKey(job)
         return checkNotNull(parent.findFile(name) ?: if (create) parent.createDirectory(name) else null) {
             "Shared version unavailable. Check folder access."
         }

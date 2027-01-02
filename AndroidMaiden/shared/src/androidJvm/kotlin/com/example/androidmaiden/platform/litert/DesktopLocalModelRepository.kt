@@ -29,10 +29,10 @@ internal class DesktopLocalModelRepository(
     /** Refreshes registrations and resolves the active model together. */
     override suspend fun discoverLocalModels(): List<LocalAiModel> = lock.withLock { refresh() }
 
-    /** Registers an individual file by canonical path and selects it. */
+    /** Keep an active model during review of a new document copy. */
     override suspend fun registerModelUri(uriString: String, sourceTag: String): Result<LocalAiModel> = lock.withLock {
         scanner.parseModelFromUri(uriString, sourceTag).mapCatching { model ->
-            settings.saveDesktopModelFile(model.path)
+            settings.saveDesktopModelFile(model.path, select = !uriString.startsWith("content:") || catalog.value.active == null)
             refresh()
             model
         }.onFailure { if (it is CancellationException) throw it }
@@ -40,9 +40,9 @@ internal class DesktopLocalModelRepository(
 
     /** Persists an accessible folder and refreshes its models. */
     override suspend fun addGrantedFolderUri(uriString: String) = lock.withLock {
-        scanner.scanFolderTree(uriString)
+        val files = scanner.scanFolderTree(uriString)
         settings.addGrantedModelFolderUri(uriString)
-        refresh()
+        refresh(uriString, files)
         Unit
     }
 
@@ -56,11 +56,8 @@ internal class DesktopLocalModelRepository(
     /** Selects a model from the current catalog and stores its stable ID. */
     override suspend fun setActiveModel(modelId: String) = lock.withLock {
         val model = catalog.value.models.firstOrNull { it.id == modelId } ?: return@withLock
-        if (model.path.startsWith("content:")) {
-            val imported = scanner.parseModelFromUri(model.path, model.sourceTag).getOrThrow()
-            settings.saveDesktopModelFile(imported.path)
-            refresh()
-            return@withLock
+        check(model.isAvailable && !model.path.startsWith("content:")) {
+            "Review the document in model settings before selecting it."
         }
         settings.saveDesktopModelId(model.id)
         catalog.update { it.copy(active = model, issue = null) }
@@ -74,7 +71,7 @@ internal class DesktopLocalModelRepository(
     }
 
     /** Collects models and reports registrations that no longer resolve. Call with the catalog lock. */
-    private suspend fun refresh(): List<LocalAiModel> {
+    private suspend fun refresh(scanned: String? = null, files: List<LocalAiModel> = emptyList()): List<LocalAiModel> {
         val models = linkedMapOf<String, LocalAiModel>()
         val unavailable = mutableListOf<String>()
 
@@ -85,7 +82,7 @@ internal class DesktopLocalModelRepository(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                unavailable += source
+                unavailable += if (source.startsWith("content:")) "Shared folder unavailable. Choose the folder again." else source
             }
         }
 
@@ -94,7 +91,7 @@ internal class DesktopLocalModelRepository(
             scan(path) { listOf(scanner.parseModelFromUri(path).getOrThrow()) }
         }
         for (path in grantedFolderUris.first().sorted()) {
-            scan(path) { scanner.scanFolderTree(path) }
+            scan(path) { if (path == scanned) files else scanner.scanFolderTree(path) }
         }
         val selected = settings.desktopModelId.first()
         val active = if (selected == null) models.values.firstOrNull { !it.path.startsWith("content:") } else models[selected]
@@ -102,7 +99,13 @@ internal class DesktopLocalModelRepository(
         val issue = unavailable.takeIf { it.isNotEmpty() }?.joinToString(
             prefix = "Model locations unavailable. Check access and rescan.\n", separator = "\n"
         )
-        val snapshot = models.values.toList()
+        // Keep a single row after importing a document or registering its direct path.
+        val copies = models.keys.filter { "/files/imports/" in it }.mapNotNull {
+            it.substringAfter("/files/imports/").substringBefore('/').takeIf { key -> key.length == 64 }
+        }.toSet()
+        val snapshot = models.values.filterNot { model ->
+            model.path.startsWith("content:") && (model.displayPath in models || ModelFolder.hash(model.path) in copies)
+        }
         catalog.value = Catalog(snapshot, active, issue)
         return snapshot
     }

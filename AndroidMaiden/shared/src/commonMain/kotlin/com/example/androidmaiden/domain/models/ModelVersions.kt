@@ -18,6 +18,8 @@ data class RemoteVersion(val at: Long, val builds: List<ModelManifest>)
 
 /** Single durable commit point for the active path, role pins, profile and registration. */
 internal object ModelBindings {
+    val destination = stringPreferencesKey("model.destination")
+    val downloadTree = stringPreferencesKey("model.downloadTree")
     val paths = stringSetPreferencesKey("desktop_model_files")
     val selected = stringPreferencesKey("desktop_model_id")
     val fast = stringPreferencesKey("tier.fast")
@@ -87,9 +89,11 @@ class ModelVersions internal constructor(
     private val baselinesKey = stringPreferencesKey("model.sourceDigests")
     val sourceDigests = prefs.data.map { decode(it[baselinesKey]) }
         .stateIn(scope, SharingStarted.Eagerly, emptyMap())
-    private val destinationKey = stringPreferencesKey("model.destination")
+    private val destinationKey = ModelBindings.destination
     val root = prefs.data.map { it[destinationKey] ?: files.suggestedRoot }
         .stateIn(scope, SharingStarted.Eagerly, files.suggestedRoot)
+    val rootLabel = root.map { files.locationLabel(it) }.flowOn(Dispatchers.IO)
+        .stateIn(scope, SharingStarted.WhileSubscribed(), "")
     val links = prefs.data.map { decode(it[linksKey]) }.stateIn(scope, SharingStarted.Eagerly, emptyMap())
     private val remote = MutableStateFlow<Map<String, RemoteVersion>>(emptyMap())
     val releases = remote.asStateFlow()
@@ -105,7 +109,12 @@ class ModelVersions internal constructor(
     suspend fun choose(value: String) {
         val root = files.resolveRoot(value)
         check(files.destination(root).writable) { "Select a writable model folder." }
-        prefs.edit { it[destinationKey] = root }
+        // The writable destination can be a path even when scanning requires a document grant.
+        prefs.edit {
+            it[destinationKey] = root
+            if (value.startsWith("content://")) it[ModelBindings.downloadTree] = value
+            else it.remove(ModelBindings.downloadTree)
+        }
     }
 
     /** Restores verified and manually chosen source associations. */

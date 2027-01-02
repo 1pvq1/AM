@@ -11,6 +11,37 @@ import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.domain.model.AppThemeType
 import com.example.androidmaiden.domain.model.ThemeMode
 import com.example.androidmaiden.domain.model.MusicPanelPreferences
+import com.example.androidmaiden.presentation.ui.screens.music.components.MusicCover
+import com.example.androidmaiden.presentation.ui.screens.music.components.MusicTransport
+import com.example.androidmaiden.presentation.ui.screens.music.components.PlayerControls
+import com.example.androidmaiden.presentation.ui.screens.music.components.PlayerSlider
+import com.example.androidmaiden.presentation.ui.screens.music.components.PlayerTimeline
+import com.example.androidmaiden.presentation.ui.screens.music.components.RecordJacket
+import com.example.androidmaiden.presentation.ui.screens.music.components.SignalMeter
+import com.example.androidmaiden.presentation.ui.screens.music.components.Turntable
+import com.example.androidmaiden.presentation.ui.screens.music.library.AlbumCollection
+import com.example.androidmaiden.presentation.ui.screens.music.library.AlbumCommand
+import com.example.androidmaiden.presentation.ui.screens.music.library.AlbumReader
+import com.example.androidmaiden.presentation.ui.screens.music.library.LibraryLocation
+import com.example.androidmaiden.presentation.ui.screens.music.library.LocalMusicCatalog
+import com.example.androidmaiden.presentation.ui.screens.music.library.LocalPanelTier
+import com.example.androidmaiden.presentation.ui.screens.music.library.MusicBrowser
+import com.example.androidmaiden.presentation.ui.screens.music.library.MusicCatalog
+import com.example.androidmaiden.presentation.ui.screens.music.library.MusicCollection
+import com.example.androidmaiden.presentation.ui.screens.music.library.MusicLibraryPanel
+import com.example.androidmaiden.presentation.ui.screens.music.library.MusicLibraryViewMode
+import com.example.androidmaiden.presentation.ui.screens.music.library.MusicOrder
+import com.example.androidmaiden.presentation.ui.screens.music.library.MusicPanelFrame
+import com.example.androidmaiden.presentation.ui.screens.music.library.MusicQueue
+import com.example.androidmaiden.presentation.ui.screens.music.library.MusicTrackRow
+import com.example.androidmaiden.presentation.ui.screens.music.library.PanelTier
+import com.example.androidmaiden.presentation.ui.screens.music.library.groupTracks
+import com.example.androidmaiden.presentation.ui.screens.music.lyrics.LyricReader
+import com.example.androidmaiden.presentation.ui.screens.music.player.AlbumTile
+import com.example.androidmaiden.presentation.ui.screens.music.player.ClassicPlayer
+import com.example.androidmaiden.presentation.ui.screens.music.player.MusicBadge
+import com.example.androidmaiden.presentation.ui.screens.music.player.MusicTags
+import com.example.androidmaiden.presentation.ui.screens.music.player.VinylPlayer
 import com.example.androidmaiden.presentation.ui.theme.AppTheme
 import com.example.androidmaiden.presentation.ui.theme.core.AppSpacing
 import org.jetbrains.compose.ui.tooling.preview.Preview
@@ -44,7 +75,11 @@ private fun MusicPreviewCatalog(content: @Composable () -> Unit) {
 @Composable
 internal fun ClassicPlayerPreview() {
     MusicPreviewSurface {
-        ClassicPlayer(MusicPreviewFixtures.playerState, null, MusicPreviewFixtures.actions, openQueue = {})
+        ClassicPlayer(
+            MusicPreviewFixtures.playerState,
+            null,
+            MusicPreviewFixtures.actions,
+            openQueue = {})
     }
 }
 
@@ -52,7 +87,11 @@ internal fun ClassicPlayerPreview() {
 @Composable
 internal fun MusicCoverPreview() {
     MusicPreviewSurface {
-        MusicCover(MusicPreviewFixtures.pausedPlayerState, null, MusicPreviewFixtures.actions, openQueue = {})
+        MusicCover(
+            MusicPreviewFixtures.pausedPlayerState,
+            null,
+            MusicPreviewFixtures.actions,
+            openQueue = {})
     }
 }
 
@@ -77,7 +116,12 @@ internal fun RecordJacketPreview() {
 internal fun TurntablePreview() {
     MusicPreviewSurface {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Turntable(MusicPreviewFixtures.pausedPlayerState, null, MusicPreviewFixtures.actions, width = 340.dp)
+            Turntable(
+                MusicPreviewFixtures.pausedPlayerState,
+                null,
+                MusicPreviewFixtures.actions,
+                width = 340.dp
+            )
         }
     }
 }
@@ -94,7 +138,11 @@ internal fun VinylPlayerPreview() {
 @Composable
 internal fun MusicQueuePreview() {
     MusicPreviewSurface {
-        MusicQueue(MusicPreviewFixtures.playerState, MusicPreviewFixtures.actions, browse = {}, selected = {})
+        MusicQueue(
+            MusicPreviewFixtures.playerState,
+            MusicPreviewFixtures.actions,
+            browse = {},
+            selected = {})
     }
 }
 
@@ -187,7 +235,11 @@ internal fun MusicPanelFramePreview() {
             resize = { _, _ -> },
             dismiss = {},
             player = {
-                ClassicPlayer(MusicPreviewFixtures.playerState, null, MusicPreviewFixtures.actions, openQueue = {})
+                ClassicPlayer(
+                    MusicPreviewFixtures.playerState,
+                    null,
+                    MusicPreviewFixtures.actions,
+                    openQueue = {})
             },
             content = {
                 MusicLibraryPanel(
@@ -228,9 +280,21 @@ internal fun PlayerControlsPreview() {
             Modifier.fillMaxSize().padding(AppSpacing.large),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.medium, Alignment.CenterVertically)
         ) {
-            PlayerTimeline(MusicPreviewFixtures.playerState, MusicPreviewFixtures.actions, remaining = false)
-            PlayerControls(MusicPreviewFixtures.playerState, MusicPreviewFixtures.actions, vinyl = false)
-            PlayerControls(MusicPreviewFixtures.pausedPlayerState, MusicPreviewFixtures.actions, vinyl = true)
+            PlayerTimeline(
+                MusicPreviewFixtures.playerState,
+                MusicPreviewFixtures.actions,
+                remaining = false
+            )
+            PlayerControls(
+                MusicPreviewFixtures.playerState,
+                MusicPreviewFixtures.actions,
+                vinyl = false
+            )
+            PlayerControls(
+                MusicPreviewFixtures.pausedPlayerState,
+                MusicPreviewFixtures.actions,
+                vinyl = true
+            )
         }
     }
 }

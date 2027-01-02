@@ -10,7 +10,8 @@ import com.example.androidmaiden.core.experimental.job.BackgroundJobManager
 import com.example.androidmaiden.data.local.*
 import com.example.androidmaiden.domain.service.*
 import com.example.androidmaiden.data.repository.AppFilesRepository
-import com.example.androidmaiden.platform.AndroidAppAttribution
+import com.example.androidmaiden.platform.audio.*
+import com.example.androidmaiden.platform.files.*
 import com.example.androidmaiden.data.repository.FileIndexer
 import com.example.androidmaiden.data.repository.FileClearRepository
 import com.example.androidmaiden.data.repository.FileDiagnosticsRepository
@@ -28,7 +29,7 @@ import org.koin.dsl.module
  */
 val platformModule = module {
     single<MusicFolders> { AndroidMusicFolders(androidContext()) }
-    single { com.example.androidmaiden.data.repository.AttachmentStore(androidContext().filesDir.resolve("chat-media").absolutePath, com.example.androidmaiden.platform.MobileAttachmentProcessor(androidContext())) }
+    single { com.example.androidmaiden.data.repository.AttachmentStore(androidContext().filesDir.resolve("chat-media").absolutePath, MobileAttachmentProcessor(androidContext())) }
     single<SttEngine> { AndroidSttEngine(androidContext()) }
     single<SpeechEngine> { AndroidSpeechEngine(androidContext()) }
     single { PlatformCapabilities(deviceFileManagement = true) }
@@ -79,7 +80,7 @@ val platformModule = module {
     single { FileOrganizationRepository(get(), get(), get(), get(), privacy = get()) }
 
     // 6. Provide Local Model Scanner, Repository, and On-Device Inference Engine
-    single<ModelScanner> { AndroidModelScanner(androidContext()) }
+    single<ModelScanner> { AndroidModelScanner(androidContext(), get<AppDatabase>().modelDao()) }
     single<com.example.androidmaiden.domain.repository.LocalModelRepository> { 
         DesktopLocalModelRepository(get(), get())
     }

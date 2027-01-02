@@ -5,6 +5,9 @@ import com.example.androidmaiden.domain.service.LocalTrack
 import com.example.androidmaiden.domain.service.MusicDirectory
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.AudioState
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.Playback
+import com.example.androidmaiden.presentation.ui.screens.music.library.MusicFolder
+import com.example.androidmaiden.presentation.ui.screens.music.library.MusicLibraryState
+import com.example.androidmaiden.presentation.ui.screens.music.player.MusicTags
 
 internal object MusicPreviewFixtures {
     val libraryFolder = MusicDirectory("library", "Acoustic sessions")

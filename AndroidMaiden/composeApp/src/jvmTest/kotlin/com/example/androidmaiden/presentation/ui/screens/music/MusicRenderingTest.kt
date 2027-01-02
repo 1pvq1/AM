@@ -43,6 +43,33 @@ import com.example.androidmaiden.presentation.privacy.LocalDeveloperDisplay
 import com.example.androidmaiden.presentation.ui.adaptive.*
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.AudioState
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.Playback
+import com.example.androidmaiden.presentation.ui.screens.music.library.AlbumCommand
+import com.example.androidmaiden.presentation.ui.screens.music.library.AlbumReader
+import com.example.androidmaiden.presentation.ui.screens.music.library.LibraryLocation
+import com.example.androidmaiden.presentation.ui.screens.music.library.LibraryStatus
+import com.example.androidmaiden.presentation.ui.screens.music.library.LocalMusicCatalog
+import com.example.androidmaiden.presentation.ui.screens.music.library.LocalPanelTier
+import com.example.androidmaiden.presentation.ui.screens.music.library.MusicBrowser
+import com.example.androidmaiden.presentation.ui.screens.music.library.MusicCatalog
+import com.example.androidmaiden.presentation.ui.screens.music.library.MusicCollection
+import com.example.androidmaiden.presentation.ui.screens.music.library.MusicFolder
+import com.example.androidmaiden.presentation.ui.screens.music.library.MusicLibraryPanel
+import com.example.androidmaiden.presentation.ui.screens.music.library.MusicLibraryState
+import com.example.androidmaiden.presentation.ui.screens.music.library.MusicLibraryViewMode
+import com.example.androidmaiden.presentation.ui.screens.music.library.MusicListing
+import com.example.androidmaiden.presentation.ui.screens.music.library.MusicOrder
+import com.example.androidmaiden.presentation.ui.screens.music.library.MusicQueue
+import com.example.androidmaiden.presentation.ui.screens.music.library.MusicTrackRow
+import com.example.androidmaiden.presentation.ui.screens.music.library.PanelTier
+import com.example.androidmaiden.presentation.ui.screens.music.library.QueueAction
+import com.example.androidmaiden.presentation.ui.screens.music.library.panelTier
+import com.example.androidmaiden.presentation.ui.screens.music.lyrics.LyricReader
+import com.example.androidmaiden.presentation.ui.screens.music.lyrics.LyricSyncControls
+import com.example.androidmaiden.presentation.ui.screens.music.lyrics.MusicLyrics
+import com.example.androidmaiden.presentation.ui.screens.music.lyrics.SyncStatus
+import com.example.androidmaiden.presentation.ui.screens.music.player.MusicPlayer
+import com.example.androidmaiden.presentation.ui.screens.music.player.MusicTags
+import com.example.androidmaiden.presentation.ui.screens.music.player.MusicTrack
 import com.example.androidmaiden.presentation.ui.screens.skills.SkillsScreen
 import com.example.androidmaiden.presentation.ui.theme.AppTheme
 import java.io.File
@@ -56,7 +83,10 @@ import org.jetbrains.skia.EncodedImageFormat
 class MusicRenderingTest {
     @Test
     fun phraseColorFollowsPlaybackAndRewinds() {
-        val lyrics = MusicLyrics("[00:01.00]<00:01.00>One two <00:03.00>three four <00:04.00>five six\n[00:06.00]Next line", null)
+        val lyrics = MusicLyrics(
+            "[00:01.00]<00:01.00>One two <00:03.00>three four <00:04.00>five six\n[00:06.00]Next line",
+            null
+        )
         var now by mutableStateOf(1500L)
         val scene = ImageComposeScene(320, 160, density = Density(1f)) {
             AppTheme(themeMode = ThemeMode.LIGHT) {
@@ -81,13 +111,30 @@ class MusicRenderingTest {
     private val queue = listOf(MusicTrack("a", "Autumn.mp3"), MusicTrack("b", "Wind.wav"))
     private val playing = MusicUiState(queue, 0,
         AudioState(queue.first().name, Playback.Playing, 72_000, 249_000, "a"),
-        MusicTags(title = "Autumn", artist = "Aster", album = "Daybreak"))
-    private val actions = MusicActions({}, {}, {}, {}, {})
+        MusicTags(title = "Autumn", artist = "Aster", album = "Daybreak")
+    )
+    private val actions =
+        MusicActions(
+            {},
+            {},
+            {},
+            {},
+            {})
 
     @Composable
     private fun emptyLibrary(pickFiles: () -> Unit) {
         Surface {
-            MusicLibraryPanel(MusicLibraryState(), false, MusicSelection.Idle, pickFiles, {}, {}, {}, {}, {}, {})
+            MusicLibraryPanel(
+                MusicLibraryState(),
+                false,
+                MusicSelection.Idle,
+                pickFiles,
+                {},
+                {},
+                {},
+                {},
+                {},
+                {})
         }
     }
 
@@ -108,10 +155,22 @@ class MusicRenderingTest {
         }
         for (phase in listOf(Playback.Playing, Playback.Loading, Playback.Interrupted, Playback.Failed)) {
             val state = playing.copy(audio = playing.audio.copy(phase = phase))
-            render("preview-$phase", 360, 640) { MusicContent(state, actions, {}) }
+            render("preview-$phase", 360, 640) {
+                MusicContent(
+                    state,
+                    actions,
+                    {})
+            }
         }
         render("preview-long", 320, 600, 1.3f, LayoutDirection.Rtl) {
-            MusicContent(playing.copy(tags = MusicTags(title = "An exceptionally long track title ".repeat(5))), actions, {})
+            MusicContent(
+                playing.copy(
+                    tags = MusicTags(
+                        title = "An exceptionally long track title ".repeat(
+                            5
+                        )
+                    )
+                ), actions, {})
         }
     }
 
@@ -119,19 +178,54 @@ class MusicRenderingTest {
     fun coverAdaptsToLandscapePhonesAndLongMetadata() {
         val levels = List(80) { i -> ((i * 27) % 31) / 70f }
         val tagged = playing.copy(levels = levels, tags = MusicTags(
-            title = "KARMA", artist = "KOKIA", album = "EVOLVE to LOVE", composer = "KOKIA",
+            title = "KARMA",
+            artist = "KOKIA",
+            album = "EVOLVE to LOVE",
+            composer = "KOKIA",
             source = "TV animation 〈Phantom ～Requiem for the Phantom～〉 OP1",
-            lyrics = "[01:12.00]The light beyond the window", translation = "[01:12.00]窓の向こうの光"))
-        render("cover-wide", 1024, 559) { MusicContent(tagged, actions, {}, initialLayout = MusicLayout.Cover) }
-        render("cover-phone", 360, 720) { MusicContent(tagged, actions, {}, initialLayout = MusicLayout.Cover) }
+            lyrics = "[01:12.00]The light beyond the window",
+            translation = "[01:12.00]窓の向こうの光"
+        )
+        )
+        render("cover-wide", 1024, 559) {
+            MusicContent(
+                tagged,
+                actions,
+                {},
+                initialLayout = MusicLayout.Cover
+            )
+        }
+        render("cover-phone", 360, 720) {
+            MusicContent(
+                tagged,
+                actions,
+                {},
+                initialLayout = MusicLayout.Cover
+            )
+        }
         render("cover-rtl", 320, 620, 1.3f, LayoutDirection.Rtl) {
-            MusicContent(playing.copy(tags = MusicTags(title = "A long title ".repeat(10),
-                artist = "Artist ".repeat(8), lyrics = "One long line ".repeat(10))),
-                actions, {}, initialLayout = MusicLayout.Cover)
+            MusicContent(
+                playing.copy(
+                    tags = MusicTags(
+                        title = "A long title ".repeat(10),
+                        artist = "Artist ".repeat(8), lyrics = "One long line ".repeat(10)
+                    )
+                ),
+                actions,
+                {},
+                initialLayout = MusicLayout.Cover
+            )
         }
         render("cover-failed", 740, 400) {
-            MusicContent(playing.copy(audio = playing.audio.copy(phase = Playback.Failed), tags = MusicTags()),
-                actions, {}, initialLayout = MusicLayout.Cover)
+            MusicContent(
+                playing.copy(
+                    audio = playing.audio.copy(phase = Playback.Failed),
+                    tags = MusicTags()
+                ),
+                actions,
+                {},
+                initialLayout = MusicLayout.Cover
+            )
         }
         val sample = System.getenv("MAIDEN_MUSIC_SAMPLE") ?: return
         val (duration, metadata) = readMusicTags(File(sample))
@@ -139,15 +233,47 @@ class MusicRenderingTest {
         val cover = BitmapPainter(assertNotNull(metadata.artwork).decodeToImageBitmap())
         val track = tagged.copy(audio = tagged.audio.copy(duration = duration), tags = metadata)
         render("sample-cover", 1024, 559) {
-            MusicContent(track, actions, {}, cover = cover, initialLayout = MusicLayout.Cover)
+            MusicContent(
+                track,
+                actions,
+                {},
+                cover = cover,
+                initialLayout = MusicLayout.Cover
+            )
         }
-        render("sample-preview", 360, 720) { MusicContent(track, actions, {}, cover = cover) }
-        render("sample-desktop", 720, 516) { MusicContent(track, actions, {}, cover = cover) }
+        render("sample-preview", 360, 720) {
+            MusicContent(
+                track,
+                actions,
+                {},
+                cover = cover
+            )
+        }
+        render("sample-desktop", 720, 516) {
+            MusicContent(
+                track,
+                actions,
+                {},
+                cover = cover
+            )
+        }
         render("sample-phone", 360, 720) {
-            MusicContent(track, actions, {}, cover = cover, initialLayout = MusicLayout.Cover)
+            MusicContent(
+                track,
+                actions,
+                {},
+                cover = cover,
+                initialLayout = MusicLayout.Cover
+            )
         }
         render("cover-reference", 1344, 756) {
-            MusicContent(tagged, actions, {}, cover = cover, initialLayout = MusicLayout.Cover)
+            MusicContent(
+                tagged,
+                actions,
+                {},
+                cover = cover,
+                initialLayout = MusicLayout.Cover
+            )
         }
     }
 
@@ -164,18 +290,58 @@ class MusicRenderingTest {
         for (layout in listOf(MusicLayout.Classic, MusicLayout.Vinyl)) {
             val name = layout.name.lowercase()
             render("$name-wide", 1344, 756) {
-                MusicContent(track.copy(tags = track.tags.copy(lyrics = lyrics, translation = tagged.tags.translation)),
-                    actions, {}, art, layout)
+                MusicContent(
+                    track.copy(
+                        tags = track.tags.copy(
+                            lyrics = lyrics,
+                            translation = tagged.tags.translation
+                        )
+                    ),
+                    actions,
+                    {},
+                    art,
+                    layout
+                )
             }
-            render("$name-desktop", 720, 516) { MusicContent(track, actions, {}, art, layout) }
-            render("$name-phone", 360, 720) { MusicContent(tagged, actions, {}, art, layout) }
+            render("$name-desktop", 720, 516) {
+                MusicContent(
+                    track,
+                    actions,
+                    {},
+                    art,
+                    layout
+                )
+            }
+            render("$name-phone", 360, 720) {
+                MusicContent(
+                    tagged,
+                    actions,
+                    {},
+                    art,
+                    layout
+                )
+            }
             render("$name-rtl", 320, 640, 1.3f, LayoutDirection.Rtl) {
-                MusicContent(playing.copy(tags = MusicTags(title = "A longer title ".repeat(5)),
-                    audio = playing.audio.copy(phase = Playback.Paused)), actions, {}, null, layout)
+                MusicContent(
+                    playing.copy(
+                        tags = MusicTags(title = "A longer title ".repeat(5)),
+                        audio = playing.audio.copy(phase = Playback.Paused)
+                    ),
+                    actions,
+                    {},
+                    null,
+                    layout
+                )
             }
             for (phase in listOf(Playback.Loading, Playback.Failed, Playback.Interrupted)) {
                 render("$name-$phase", 720, 516) {
-                    MusicContent(playing.copy(audio = playing.audio.copy(phase = phase)), actions, {}, null, layout)
+                    MusicContent(
+                        playing.copy(audio = playing.audio.copy(phase = phase)),
+                        actions,
+                        {},
+                        null,
+                        layout
+                    )
                 }
             }
         }
@@ -223,7 +389,9 @@ class MusicRenderingTest {
                 var phase = Playback.Playing
                 override suspend fun play(track: MusicTrack, publish: (AudioState, MusicTags) -> Unit) {
                     emit = { phase, value ->
-                        publish(AudioState(track.name, phase, value, 249_000, track.path), MusicTags(artist = "Aster"))
+                        publish(AudioState(track.name, phase, value, 249_000, track.path),
+                            MusicTags(artist = "Aster")
+                        )
                     }
                     emit(Playback.Playing, position)
                     awaitCancellation()
@@ -238,13 +406,19 @@ class MusicRenderingTest {
                 }
             }
         }
-        val callbacks = MusicActions({ model.pick { model.picked(Result.success(queue)) } }, model::select,
-            model::toggle, model::seek, model::interrupt, model::shuffle, model::cycleRepeat,
-            model::setVolume, model::liftStylus)
+        val callbacks =
+            MusicActions(
+                { model.pick { model.picked(Result.success(queue)) } }, model::select,
+                model::toggle, model::seek, model::interrupt, model::shuffle, model::cycleRepeat,
+                model::setVolume, model::liftStylus
+            )
         val scene = ImageComposeScene(360, 640, density = Density(1f)) {
             AppTheme(themeMode = ThemeMode.LIGHT) {
                 val state by model.uiState.collectAsState()
-                if (state.current == null) emptyLibrary(callbacks.pick) else MusicContent(state, callbacks, {})
+                if (state.current == null) emptyLibrary(callbacks.pick) else MusicContent(
+                    state,
+                    callbacks,
+                    {})
             }
         }
         try {
@@ -313,7 +487,10 @@ class MusicRenderingTest {
     fun libraryHandlesEmptyBusyRecoveryAndOverlappingFoldersAtCompactWidths() {
         val folders = listOf(
             MusicFolder(MusicDirectory("a", "Acoustic sessions"), FolderTracks(queue)),
-            MusicFolder(MusicDirectory("b", "Archive of recordings from a very long summer"), FolderTracks(queue, true)),
+            MusicFolder(
+                MusicDirectory("b", "Archive of recordings from a very long summer"),
+                FolderTracks(queue, true)
+            ),
             MusicFolder(MusicDirectory("c", "External drive")),
             MusicFolder(MusicDirectory("d", "New music"), FolderTracks(emptyList()))
         )
@@ -344,8 +521,12 @@ class MusicRenderingTest {
     fun overlayAndCompactDrawerShowTheSameSessionAndBrowseSources() {
         val folder = MusicDirectory("root", "Summer recordings")
         val tracks = List(80) { index ->
-            MusicTrack("track$index", "${'A' + index / 4} · Recording ${index + 1} from the summer sessions.flac",
-                directory = folder, relativeFolder = "Live")
+            MusicTrack(
+                "track$index",
+                "${'A' + index / 4} · Recording ${index + 1} from the summer sessions.flac",
+                directory = folder,
+                relativeFolder = "Live"
+            )
         }
         val extra = MusicTrack("extra", "A new recording.mp3", directory = folder)
         val library = MusicLibraryState(listOf(MusicFolder(folder, FolderTracks(tracks + extra))))
@@ -355,9 +536,24 @@ class MusicRenderingTest {
             var added: List<MusicTrack> = emptyList()
             val scene = ImageComposeScene(width, 720, density = Density(1f)) {
                 AppTheme(themeMode = ThemeMode.LIGHT) {
-                    MusicContent(session, MusicActions({}, { selected = it }, {}, {}, {}), {}) { played ->
-                        MusicBrowser(library, LibraryLocation.Tracks(folder.id), session, {}, {}, {},
-                            { items, mode -> assertEquals(QueueAction.Add, mode); added = items }, play = { played() })
+                    MusicContent(
+                        session,
+                        MusicActions(
+                            {},
+                            { selected = it },
+                            {},
+                            {},
+                            {}),
+                        {}) { played ->
+                        MusicBrowser(
+                            library,
+                            LibraryLocation.Tracks(folder.id),
+                            session,
+                            {},
+                            {},
+                            {},
+                            { items, mode -> assertEquals(QueueAction.Add, mode); added = items },
+                            play = { played() })
                     }
                 }
             }
@@ -389,7 +585,11 @@ class MusicRenderingTest {
 
     @Test
     fun lyricReaderFollowsPlaybackAndReturnsToTopBeforeTheFirstCue() {
-        val lyrics = MusicLyrics((1..55).joinToString("\n") { "[00:${it.toString().padStart(2, '0')}]Phrase $it" }, null)
+        val lyrics = MusicLyrics((1..55).joinToString("\n") {
+            "[00:${
+                it.toString().padStart(2, '0')
+            }]Phrase $it"
+        }, null)
         var now by mutableStateOf(0L)
         var clicked = -1L
         val scene = ImageComposeScene(360, 480, density = Density(1f)) {
@@ -567,11 +767,18 @@ class MusicRenderingTest {
         var writes = 0
         val scene = ImageComposeScene(width, 720, density = Density(1f)) {
             AppTheme(themeMode = ThemeMode.LIGHT) {
-                MusicContent(playing, actions, {}, panelPrefs = prefs, resize = { mode, value ->
-                    writes++
-                    prefs = if (mode == MusicPanelLayoutMode.OVERLAY_DRAWER) prefs.copy(drawerWidthDp = value)
+                MusicContent(
+                    playing,
+                    actions,
+                    {},
+                    panelPrefs = prefs,
+                    resize = { mode, value ->
+                        writes++
+                        prefs = if (mode == MusicPanelLayoutMode.OVERLAY_DRAWER) prefs.copy(
+                            drawerWidthDp = value
+                        )
                         else prefs.copy(splitFraction = value)
-                })
+                    })
             }
         }
         try {
@@ -618,10 +825,18 @@ class MusicRenderingTest {
     @Test
     fun albumModesShareTheIndexAndExposeNestedRows() = runBlocking {
         val art = System.getenv("MAIDEN_MUSIC_SAMPLE")?.let { readMusicTags(File(it), thumbnail = true).second.artwork }
-        val songs = List(12) { MusicTrack("$it", "Track ${it + 1}.flac", relativeFolder = "Studio") }
+        val songs = List(12) {
+            MusicTrack(
+                "$it",
+                "Track ${it + 1}.flac",
+                relativeFolder = "Studio"
+            )
+        }
         val catalog = MusicCatalog(AlbumReader { track ->
             val i = track.path.toInt()
-            MusicTags(artist = "Aster", album = if (i < 2) "Daybreak" else if (i == 2) "Disc 2" else "Sessions $i",
+            MusicTags(
+                artist = "Aster",
+                album = if (i < 2) "Daybreak" else if (i == 2) "Disc 2" else "Sessions $i",
                 artwork = art?.takeIf { i < 3 })
         })
         catalog.albums(songs) {}
@@ -630,11 +845,20 @@ class MusicRenderingTest {
             var mode by mutableStateOf(MusicLibraryViewMode.GRID)
             val scene = ImageComposeScene(w, 650, density = Density(1f)) {
                 AppTheme(themeMode = ThemeMode.DARK) {
-                    CompositionLocalProvider(LocalMusicCatalog provides catalog, LocalPanelTier provides panelTier(w.dp)) {
+                    CompositionLocalProvider(LocalMusicCatalog provides catalog, LocalPanelTier provides panelTier(
+                        w.dp
+                    )
+                    ) {
                         Surface {
                             Column {
-                                MusicCollection(mode, MusicListing(songs, emptyList(), MusicOrder.Name),
-                                    session, null, {}, { mode = it }, AlbumCommand.AddAll(true) {}) { song, i ->
+                                MusicCollection(
+                                    mode,
+                                    MusicListing(songs, emptyList(), MusicOrder.Name),
+                                    session,
+                                    null,
+                                    {},
+                                    { mode = it },
+                                    AlbumCommand.AddAll(true) {}) { song, i ->
                                     MusicTrackRow(song, i, session, false, {}) {}
                                 }
                             }
@@ -661,7 +885,8 @@ class MusicRenderingTest {
     fun localSyncShowsProgressRetryAndPartialCoverage() {
         val source = MusicLyrics("First phrase\nSecond phrase\nThird phrase", null)
         val partial = MusicLyrics("[00:02]First phrase\nSecond phrase\n[00:09]Third phrase", null)
-        val states = listOf(SyncStatus.Idle, SyncStatus.Running("track", 12500, 30000),
+        val states = listOf(
+            SyncStatus.Idle, SyncStatus.Running("track", 12500, 30000),
             SyncStatus.Failed("track", "music_sync_unmatched"), SyncStatus.Idle)
         states.forEachIndexed { index, status ->
             render("sync-$index", 320, 385, 1.15f) {
@@ -681,7 +906,11 @@ class MusicRenderingTest {
     fun partialSearchInputWhilePlayingKeepsOnlyTheLatestResult() {
         val directory = MusicDirectory("source", "Library")
         val tracks = List(59) {
-            MusicTrack("item$it", if (it == 40) "Autumn.mp3" else "Morning $it.mp3", directory = directory)
+            MusicTrack(
+                "item$it",
+                if (it == 40) "Autumn.mp3" else "Morning $it.mp3",
+                directory = directory
+            )
         }
         val library = MusicLibraryState(listOf(MusicFolder(directory, FolderTracks(tracks))))
         var added = emptyList<MusicTrack>()
@@ -689,7 +918,8 @@ class MusicRenderingTest {
             AppTheme(themeMode = ThemeMode.LIGHT) {
                 CompositionLocalProvider(LocalPanelTier provides PanelTier.Expanded) {
                     Surface { Column {
-                        MusicBrowser(library, LibraryLocation.Tracks(), playing, {}, {}, {},
+                        MusicBrowser(
+                            library, LibraryLocation.Tracks(), playing, {}, {}, {},
                             { rows, _ -> added = rows }, play = {})
                     } }
                 }
@@ -721,8 +951,10 @@ class MusicRenderingTest {
     fun expandedToolbarAndLargeTextInRtl() {
         val source = MusicDirectory("album", "Acoustic archive · Special edition")
         val tracks = List(8) {
-            MusicTrack("item$it", "Nocturne, live in the concert hall, recording $it.flac",
-                directory = source, relativeFolder = "Studio/Disc 1", sizeBytes = 31566892)
+            MusicTrack(
+                "item$it", "Nocturne, live in the concert hall, recording $it.flac",
+                directory = source, relativeFolder = "Studio/Disc 1", sizeBytes = 31566892
+            )
         }
         val library = MusicLibraryState(listOf(MusicFolder(source, FolderTracks(tracks))))
         val session = playing.copy(queue = tracks)
@@ -730,11 +962,21 @@ class MusicRenderingTest {
             val catalog = MusicCatalog(AlbumReader { MusicTags("Nocturne", "Aster", "Daybreak") })
             val scene = ImageComposeScene(width, 720, density = Density(1f, if (width == 320) 1.35f else 1f)) {
                 AppTheme(themeMode = ThemeMode.LIGHT) {
-                    CompositionLocalProvider(LocalMusicCatalog provides catalog, LocalPanelTier provides panelTier(width.dp),
+                    CompositionLocalProvider(
+                        LocalMusicCatalog provides catalog, LocalPanelTier provides panelTier(width.dp),
                         LocalLayoutDirection provides if (width == 320) LayoutDirection.Rtl else LayoutDirection.Ltr) {
                         Surface { Column {
-                            MusicBrowser(library, LibraryLocation.Tracks(source.id), session, {}, {}, {},
-                                { _, _ -> }, addFolder = {}, files = {}, play = {})
+                            MusicBrowser(
+                                library,
+                                LibraryLocation.Tracks(source.id),
+                                session,
+                                {},
+                                {},
+                                {},
+                                { _, _ -> },
+                                addFolder = {},
+                                files = {},
+                                play = {})
                         } }
                     }
                 }

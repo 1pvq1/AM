@@ -6,6 +6,14 @@ import com.example.androidmaiden.platform.chooseDesktopFiles
 import com.example.androidmaiden.platform.stringResource
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.AudioState
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.Playback
+import com.example.androidmaiden.presentation.ui.screens.music.library.AlbumReader
+import com.example.androidmaiden.presentation.ui.screens.music.lyrics.MusicLyrics
+import com.example.androidmaiden.presentation.ui.screens.music.player.MAX_COVER_BYTES
+import com.example.androidmaiden.presentation.ui.screens.music.player.MusicMeter
+import com.example.androidmaiden.presentation.ui.screens.music.player.MusicPlayer
+import com.example.androidmaiden.presentation.ui.screens.music.player.MusicTags
+import com.example.androidmaiden.presentation.ui.screens.music.player.MusicTrack
+import com.example.androidmaiden.presentation.ui.screens.music.player.PROGRESS_INTERVAL
 import kotlinx.coroutines.*
 import kotlinx.serialization.json.*
 import java.io.File
@@ -148,12 +156,18 @@ internal fun readMusicTags(file: File, thumbnail: Boolean = false): Pair<Long, M
         it.jsonObject["disposition"]?.jsonObject?.get("attached_pic")?.jsonPrimitive?.int == 1
     }.takeIf { it >= 0 }?.let { index ->
         runCatching {
-            readOutput(MAX_COVER_BYTES, "ffmpeg", "-nostdin", "-i", file.absolutePath, "-map", "0:$index",
+            readOutput(
+                MAX_COVER_BYTES, "ffmpeg", "-nostdin", "-i", file.absolutePath, "-map", "0:$index",
                 "-frames:v", "1", "-vf", "scale=${edge}:${edge}:force_original_aspect_ratio=decrease",
                 "-c:v", "png", "-f", "image2pipe", "pipe:1")
         }.getOrNull()
     }
-    if (thumbnail) return duration to MusicTags(tag("title"), tag("artist"), tag("album"), artwork = artwork)
+    if (thumbnail) return duration to MusicTags(
+        tag("title"),
+        tag("artist"),
+        tag("album"),
+        artwork = artwork
+    )
     val embedded = tag("lyrics") ?: tag("lyrics-eng")
     val sidecar = File(file.parentFile, file.nameWithoutExtension + ".lrc")
     val lyrics = if (MusicLyrics(embedded, null).synchronized) embedded else runCatching {
@@ -161,8 +175,10 @@ internal fun readMusicTags(file: File, thumbnail: Boolean = false): Pair<Long, M
             sidecar.readText().removePrefix("\uFEFF").takeIf { MusicLyrics(it, null).synchronized }
         } else null
     }.getOrNull() ?: embedded
-    return duration to MusicTags(tag("title"), tag("artist"), tag("album"), tag("composer"), tag("show"),
-        lyrics, tag("translation"), artwork)
+    return duration to MusicTags(
+        tag("title"), tag("artist"), tag("album"), tag("composer"), tag("show"),
+        lyrics, tag("translation"), artwork
+    )
 }
 
 @Composable

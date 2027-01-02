@@ -132,8 +132,21 @@ class ModelLibrary(
 
     /** Checks the destination before persisting it. */
     fun chooseRoot(value: String) = request {
+        restored.await()
         versions.choose(value)
         refreshFit()
+        if (value.startsWith("content://")) {
+            repository.discoverLocalModels()
+            val destination = versions.destination()
+            val registered = prefs.data.first()[ModelBindings.paths].orEmpty()
+            for (job in jobs.value) {
+                // Provider-backed restores may need a private copy. Leave those to explicit review.
+                if (job.rootId == destination && !job.rootId.startsWith("content:") &&
+                    job.phase == Transfer.Ready && !job.copyRemoved && !job.corrupt && job.installedAt !in registered) {
+                    change(job, Transfer.Queued, verify = true).join()
+                }
+            }
+        }
     }
 
     /** Manual matching records a source without trusting or changing installed bytes. */
@@ -220,7 +233,10 @@ class ModelLibrary(
     fun allowImport(accept: Boolean) {
         val source = imports.value ?: return
         imports.value = null
-        if (accept) request { repository.registerModelUri(source.path).getOrThrow() }
+        if (accept) request {
+            val imported = repository.registerModelUri(source.path).getOrThrow()
+            authorize(imported)
+        }
     }
 
     /** Only inactive, unassigned private copies can be reclaimed. */
@@ -357,7 +373,8 @@ class ModelLibrary(
                             }
                             val staged = jobs.value.first { it.id == row.id }.copy(phase = Transfer.StagedReady,
                                 verifyOnly = false, corrupt = false, copyRemoved = false, installedAt = path, issue = null)
-                            if (row.verifyOnly && row.copyRemoved) {
+                            if (row.verifyOnly && (row.copyRemoved ||
+                                    files.sharedStorage && path !in prefs.data.first()[ModelBindings.paths].orEmpty())) {
                                 publish(staged.copy(replaces = null), path, SwitchChoice(false, false, false))
                             } else if (row.verifyOnly) {
                                 restoredPaths.update { it + (row.id to path) }

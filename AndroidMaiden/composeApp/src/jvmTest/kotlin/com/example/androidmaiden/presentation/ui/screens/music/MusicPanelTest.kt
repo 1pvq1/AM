@@ -4,6 +4,16 @@ import androidx.compose.ui.unit.dp
 import com.example.androidmaiden.domain.model.MusicPanelLayoutMode.*
 import com.example.androidmaiden.domain.model.MusicPanelPreferences
 import com.example.androidmaiden.domain.service.MusicDirectory
+import com.example.androidmaiden.presentation.ui.screens.music.library.AlbumReader
+import com.example.androidmaiden.presentation.ui.screens.music.library.MusicCatalog
+import com.example.androidmaiden.presentation.ui.screens.music.library.MusicOrder
+import com.example.androidmaiden.presentation.ui.screens.music.library.PanelBounds
+import com.example.androidmaiden.presentation.ui.screens.music.library.PanelTier
+import com.example.androidmaiden.presentation.ui.screens.music.library.TreeEntry
+import com.example.androidmaiden.presentation.ui.screens.music.library.albumColumns
+import com.example.androidmaiden.presentation.ui.screens.music.library.groupTracks
+import com.example.androidmaiden.presentation.ui.screens.music.library.treeEntries
+import com.example.androidmaiden.presentation.ui.screens.music.player.MusicTags
 import kotlinx.coroutines.runBlocking
 import kotlin.test.*
 
@@ -29,7 +39,13 @@ class MusicPanelTest {
 
     @Test
     fun coversMergeAcrossDiscsAndAlbumsFallbackWithoutRereads() = runBlocking {
-        val tracks = List(7) { MusicTrack("$it", "Song $it.mp3", directory = MusicDirectory("A", "Mix")) }
+        val tracks = List(7) {
+            MusicTrack(
+                "$it",
+                "Song $it.mp3",
+                directory = MusicDirectory("A", "Mix")
+            )
+        }
         var reads = 0
         val catalog = MusicCatalog(AlbumReader { track ->
             reads++
@@ -47,7 +63,10 @@ class MusicPanelTest {
         val expanded = listOf(albums.first().key)
         val children = treeEntries(albums, expanded).filterIsInstance<TreeEntry.Disc>()
         assertEquals(2, children.size)
-        assertEquals(2, treeEntries(albums, expanded + children.first().key).count { it is TreeEntry.Track })
+        assertEquals(2, treeEntries(
+            albums,
+            expanded + children.first().key
+        ).count { it is TreeEntry.Track })
         assertTrue(catalog.known(tracks.last())!!.unavailable)
         assertSame(albums, catalog.albums(tracks) {})
         assertEquals(7, reads)
@@ -58,7 +77,13 @@ class MusicPanelTest {
 
     @Test
     fun sizeBucketsMatchTheFileManagerAtBoundaries() {
-        val tracks = listOf(0L, 100L, 500L, 1024L).map { MusicTrack("$it", "$it.wav", sizeBytes = it shl 20) }
+        val tracks = listOf(0L, 100L, 500L, 1024L).map {
+            MusicTrack(
+                "$it",
+                "$it.wav",
+                sizeBytes = it shl 20
+            )
+        }
         val sorted = groupTracks(tracks, MusicOrder.Size, true)
         assertEquals(tracks.reversed(), sorted.tracks)
         assertEquals(4, sorted.groups.size)

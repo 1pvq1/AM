@@ -36,6 +36,7 @@ import com.example.androidmaiden.presentation.ui.theme.*
 import com.example.androidmaiden.presentation.ui.adaptive.*
 import com.example.androidmaiden.presentation.ui.screens.themeMatching.ThemeMatchingScreen
 import com.example.androidmaiden.core.util.*
+import com.example.androidmaiden.presentation.ui.screens.music.MusicAnnouncerScreen
 import org.koin.compose.KoinContext
 import org.koin.compose.viewmodel.koinViewModel
 import kotlin.time.ExperimentalTime

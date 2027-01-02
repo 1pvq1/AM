@@ -1,6 +1,11 @@
 package com.example.androidmaiden.presentation.ui.screens.music
 
 import com.example.androidmaiden.domain.service.*
+import com.example.androidmaiden.presentation.ui.screens.music.library.LibraryLocation
+import com.example.androidmaiden.presentation.ui.screens.music.library.LibraryStatus
+import com.example.androidmaiden.presentation.ui.screens.music.library.MusicLibrary
+import com.example.androidmaiden.presentation.ui.screens.music.library.MusicLibraryState
+import com.example.androidmaiden.presentation.ui.screens.music.library.QueueAction
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.*
 import kotlin.test.*
@@ -20,10 +25,11 @@ class MusicLibraryTest {
     @Test
     fun refreshingNeverStartsPlaybackAndOnlySuccessfulImportsChangeTheQueue() = runTest {
         val imports = mutableListOf<QueueAction>()
-        val library = MusicLibrary(source, this, StandardTestDispatcher(testScheduler)) { tracks, action ->
-            assertEquals(listOf(track), tracks)
-            imports.add(action)
-        }
+        val library =
+            MusicLibrary(source, this, StandardTestDispatcher(testScheduler)) { tracks, action ->
+                assertEquals(listOf(track), tracks)
+                imports.add(action)
+            }
         library.refresh()
         advanceUntilIdle()
         assertTrue(imports.isEmpty())

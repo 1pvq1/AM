@@ -25,7 +25,7 @@ internal class ModelStorage(
 
     /** Keeps legacy installs under the original root and reserves an isolated managed subtree. */
     private fun base(id: String): File = if (id.isBlank() || id.startsWith("content:")) root
-        else File(id).canonicalFile.resolve(".androidmaiden-models")
+        else File(id).canonicalFile.resolve(ModelFolder.MANAGED)
 
     /** Checks free space on the actual destination volume. */
     override fun destination(root: String): DeviceFit {
@@ -62,7 +62,7 @@ internal class ModelStorage(
     /** Separates variants in a repository even at the same commit. */
     private fun directory(job: ModelManifest): File {
         job.validate()
-        val key = MessageDigest.getInstance("SHA-256").digest((job.modelId + job.instance).encodeToByteArray()).toHexString()
+        val key = ModelFolder.directKey(job)
         val folder = base(job.rootId)
         if (job.rootId.startsWith("/")) check(folder.canonicalFile == folder.absoluteFile) { "Managed root changed." }
         val base = folder.canonicalFile

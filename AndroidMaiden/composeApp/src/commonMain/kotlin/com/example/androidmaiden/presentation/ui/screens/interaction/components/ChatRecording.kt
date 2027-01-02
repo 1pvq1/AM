@@ -16,6 +16,10 @@ import com.example.androidmaiden.presentation.ui.components.*
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.*
 import com.example.androidmaiden.presentation.ui.screens.interaction.LocalChatWorkspace
 import com.example.androidmaiden.presentation.ui.screens.music.*
+import com.example.androidmaiden.presentation.ui.screens.music.lyrics.LyricReader
+import com.example.androidmaiden.presentation.ui.screens.music.lyrics.MusicLyrics
+import com.example.androidmaiden.presentation.ui.screens.music.lyrics.looksLikeRefrain
+import com.example.androidmaiden.presentation.ui.screens.music.player.MusicTrack
 import com.example.androidmaiden.presentation.ui.theme.core.*
 import kotlinx.coroutines.CancellationException
 
@@ -84,8 +88,12 @@ internal fun AudioReply(message: ChatMessage, prose: @Composable () -> Unit) {
             val original = remember(text) { text.removePrefix("[song]").removePrefix("```lyrics")
                 .removePrefix("```lrc").removeSuffix("```").trim() }
             val parsed = remember(original) { MusicLyrics(original, null) }
-            LyricReader(parsed, state?.positionMs, if (state != null && music != null) music::seek else null,
-                duration = state?.durationMs ?: 0)
+            LyricReader(
+                parsed,
+                state?.positionMs,
+                if (state != null && music != null) music::seek else null,
+                duration = state?.durationMs ?: 0
+            )
             if (track != null && music != null && parsed.lines.isNotEmpty()) {
                 val key = remember(track.identity) { trackKey(track.identity) }
                 val id = "reply-${message.id}"

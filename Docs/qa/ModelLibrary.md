@@ -6,6 +6,13 @@ In Chat, open the model pill and choose **Manage / Download models**. Select **D
 
 Fast and Quality start unassigned. Auto uses the current selection until an assignment exists. Assigning one model to the other tier moves it. The direct chat picker selects **Selected**. Auto uses capabilities, an estimated context budget, prompt complexity and available memory. Native initialization can fall back before a conversation starts. A stopped or partially streamed reply is never replayed. Fast warms when local chat becomes visible. The idle retention targets are ten minutes on desktop and two minutes on Android, shortened under memory pressure.
 
+## Android download folder discovery
+
+1. In **Local Models → Download folder**, choose a writable folder containing a standalone `.litertlm` file and a prior AndroidMaiden download. Verify that the list refreshes immediately. Reopen settings and restart the app. The selected location should show a local path or a storage and folder name. Android retains its document grant separately.
+2. Check both managed layouts, `.androidmaiden-models/<key>/<revision>` and `AndroidMaiden-<key>`. Skip staging and backup directories. Recheck recorded versions against every file in the manifest before restoring missing registrations. Check that an already registered model appears once.
+3. Use a second installation with independent permissions and no download record. A self-contained v1 bundle with an embedded model and tokenizer can appear as **Previous download**. Confirm that declining a private copy leaves the original and current selection intact. With an approved test fixture, accept the copy and review its SHA-256 before loading. A reviewed import has no managed download privileges. A multi-file download needs its original file list and checksums.
+4. Revoke access on a test fixture and check for a reconnect message. Re-select the folder to retry. An inaccessible folder, an incomplete download and a confirmed fingerprint mismatch require different recovery actions.
+
 ## Android Gemma loading
 
 For the GPU builds of Gemma 4 E2B and E4B, choose **Auto** or **GPU** in the model’s backend settings. The **On-device routing** sheet in Chat controls model selection through Auto, Fast, Quality and Selected. After installing v0.3.1 over v0.3.0, keep the existing download and retry the interrupted reply.

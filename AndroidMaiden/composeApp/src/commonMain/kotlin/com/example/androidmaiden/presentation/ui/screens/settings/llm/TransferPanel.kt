@@ -55,7 +55,11 @@ internal fun TransferPanel(job: ModelManifest, router: TierRouter? = null, local
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
         when (job.phase) {
-            Transfer.Ready -> TextButton({ library?.change(job, Transfer.Queued, verify = true) }) { Text(catalogText("verify")) }
+            Transfer.Ready -> TextButton({ library?.change(job, Transfer.Queued, verify = true) }) {
+                if (registrationMissing && job.rootId.startsWith("content:")) {
+                    Text("Verify and restore runtime copy · " + sizeLabel(job.total))
+                } else Text(catalogText("verify"))
+            }
             Transfer.Queued, Transfer.Downloading, Transfer.Verifying ->
                 TextButton({ library?.change(job, Transfer.Paused) }) { Text(catalogText("pause")) }
             else -> TextButton({ library?.change(job, Transfer.Queued, verify = job.verifyOnly) }) {

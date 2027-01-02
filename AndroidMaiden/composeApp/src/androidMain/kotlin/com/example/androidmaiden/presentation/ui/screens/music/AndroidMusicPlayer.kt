@@ -1,6 +1,7 @@
 package com.example.androidmaiden.presentation.ui.screens.music
 
 import android.content.Context
+import android.media.MediaMetadataRetriever
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
@@ -20,6 +21,13 @@ import com.example.androidmaiden.presentation.ui.screens.fileSystem.AudioState
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.Playback
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.audioSnapshot
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.prepareLocalAudio
+import com.example.androidmaiden.presentation.ui.screens.music.library.AlbumReader
+import com.example.androidmaiden.presentation.ui.screens.music.player.MAX_COVER_BYTES
+import com.example.androidmaiden.presentation.ui.screens.music.player.MusicMeter
+import com.example.androidmaiden.presentation.ui.screens.music.player.MusicPlayer
+import com.example.androidmaiden.presentation.ui.screens.music.player.MusicTags
+import com.example.androidmaiden.presentation.ui.screens.music.player.MusicTrack
+import com.example.androidmaiden.presentation.ui.screens.music.player.PROGRESS_INTERVAL
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlinx.coroutines.*
@@ -178,15 +186,15 @@ internal actual fun rememberDurationReader(): (MusicTrack) -> Long? {
 internal actual fun rememberAlbumReader(): AlbumReader {
     val context = LocalContext.current.applicationContext
     return AlbumReader { track ->
-        val reader = android.media.MediaMetadataRetriever()
+        val reader = MediaMetadataRetriever()
         try {
             val uri = track.path.toUri()
             require(uri.scheme == "content")
             reader.setDataSource(context, uri)
             MusicTags(
-                title = reader.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_TITLE),
-                artist = reader.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST),
-                album = reader.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ALBUM),
+                title = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE),
+                artist = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST),
+                album = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM),
                 artwork = reader.embeddedPicture?.takeIf { it.size <= MAX_COVER_BYTES }
             )
         } finally {

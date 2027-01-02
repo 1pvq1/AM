@@ -13,23 +13,29 @@ import com.example.androidmaiden.domain.model.*
 import com.example.androidmaiden.domain.models.*
 import com.example.androidmaiden.platform.rememberFolderPicker
 import com.example.androidmaiden.presentation.ui.theme.core.*
+import kotlinx.coroutines.*
 import org.jetbrains.compose.ui.tooling.preview.*
+
+@Composable
+internal fun DownloadFolderLabel(root: String) {
+    Text("Download folder", style = MaterialTheme.typography.titleSmall)
+    SelectionContainer {
+        Text(root.ifEmpty { "Select a shared folder to enable downloads." }, style = MaterialTheme.typography.bodySmall)
+    }
+}
 
 /** Presents the chosen target and checks only linked sources on entry. */
 @Composable
 internal fun VersionControls(router: TierRouter) {
     val library = router.library
     val versions = library.versions
-    val root by versions.root.collectAsState()
+    val root by versions.rootLabel.collectAsState()
     val busy by versions.busy.collectAsState()
     val issues by versions.issues.collectAsState()
     val jobs by library.jobs.collectAsState()
     val choose = rememberFolderPicker(library::chooseRoot)
     LaunchedEffect(library) { library.checkUpdates() }
-    Text("Download folder", style = MaterialTheme.typography.titleSmall)
-    SelectionContainer {
-        Text(root.ifEmpty { "Select a shared folder to enable downloads." }, style = MaterialTheme.typography.bodySmall)
-    }
+    DownloadFolderLabel(root)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(AppSpacing.small)) {
         OutlinedButton(choose) { Text("Choose folder") }
         TextButton({ library.checkUpdates(true) }, enabled = !busy) { Text("Check for updates") }
@@ -95,9 +101,14 @@ internal fun CopyApproval(library: ModelLibrary) {
     }
     val copy by library.runtimeCopy.collectAsState()
     copy?.let { item ->
+        val location by produceState("shared storage", item.rootId) {
+            value = withContext(Dispatchers.IO) {
+                library.files.locationLabel(item.rootId)
+            }
+        }
         AlertDialog(onDismissRequest = { library.allowCopy(false) },
             title = { Text("Create a runtime copy?") },
-            text = { Text("LiteRT needs a local path. Keep the original in " + item.rootId +
+            text = { Text("LiteRT needs a local path. Keep the original in " + location +
                 " and use an additional " + sizeLabel(item.total) + " of private storage. You can remove this copy later.") },
             confirmButton = { Button({ library.allowCopy(true) }) { Text("Allow and download") } },
             dismissButton = { TextButton({ library.allowCopy(false) }) { Text("Cancel") } })
@@ -114,7 +125,7 @@ internal fun InstalledVersion(model: LocalAiModel, library: ModelLibrary) {
     val hashes by library.hashes.collectAsState()
     val catalog by library.catalog.collectAsState()
     if (model.path.startsWith("content:")) {
-        Text("Shared document · select to check access", style = MaterialTheme.typography.labelMedium)
+        Text(model.recoveryIssue ?: "Shared document · select to check access", style = MaterialTheme.typography.labelMedium)
         return
     }
     val existing = jobs.find { it.installedAt == model.path && it.phase != Transfer.Cancelled }

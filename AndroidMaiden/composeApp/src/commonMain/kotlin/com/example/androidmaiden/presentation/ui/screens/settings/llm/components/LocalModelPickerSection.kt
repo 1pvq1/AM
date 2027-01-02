@@ -98,7 +98,9 @@ fun LocalModelPickerSection(
                 )
             }
 
-            if (uiState.availableModels.isEmpty() && !uiState.isScanning) {
+            if (uiState.availableModels.isEmpty() && !uiState.isScanning && uiState.discoveryIssue == null &&
+                uiState.errorMessage == null && catalog?.busy != true
+            ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -157,7 +159,7 @@ internal fun LocalModelItemRow(
     onClick: () -> Unit,
     fingerprint: @Composable () -> Unit
 ) {
-    val path = model.path.ifBlank { model.uriString }
+    val path = model.displayPath.ifBlank { model.path.ifBlank { model.uriString } }
     var inspect by remember(model.id, path) { mutableStateOf(false) }
     if (inspect) {
         val clipboard = LocalClipboardManager.current

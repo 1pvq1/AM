@@ -11,8 +11,8 @@ import com.example.androidmaiden.presentation.ui.screens.fileSystem.FileScannerV
 import com.example.androidmaiden.presentation.ui.screens.fileSystem.PersistentFileViewModel
 import com.example.androidmaiden.presentation.ui.screens.hardware.HardwareViewModel
 import com.example.androidmaiden.presentation.ui.screens.interaction.CharacterInteractionViewModel
-import com.example.androidmaiden.presentation.ui.screens.music.LocalLyricSync
-import com.example.androidmaiden.presentation.ui.screens.music.MusicPlayer
+import com.example.androidmaiden.presentation.ui.screens.music.lyrics.LocalLyricSync
+import com.example.androidmaiden.presentation.ui.screens.music.player.MusicPlayer
 import com.example.androidmaiden.presentation.ui.screens.music.MusicViewModel
 import com.example.androidmaiden.presentation.ui.screens.settings.SettingsViewModel
 import com.example.androidmaiden.presentation.ui.screens.settings.llm.AdvancedLlmSettingsViewModel

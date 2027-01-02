@@ -4,6 +4,7 @@ import androidx.datastore.core.DataStore
 import com.example.androidmaiden.domain.service.VoicePreferences
 import androidx.datastore.preferences.core.*
 import com.example.androidmaiden.domain.model.*
+import com.example.androidmaiden.domain.models.ModelBindings
 import com.example.androidmaiden.domain.service.SYSTEM_SPEECH_ENGINE
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -203,7 +204,13 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     val selectedModel: Flow<String?> = dataStore.data.map { it[Keys.SELECTED_MODEL] }
     val localLlmAddress: Flow<String> = dataStore.data.map { it[Keys.LOCAL_LLM_ADDRESS] ?: "http://localhost:1234/v1" }
     val selectedProviderId: Flow<String> = dataStore.data.map { it[Keys.SELECTED_PROVIDER_ID] ?: "gemini" }
-    val grantedModelFolderUris: Flow<Set<String>> = dataStore.data.map { it[Keys.GRANTED_MODEL_FOLDER_URIS] ?: emptySet() }
+    val grantedModelFolderUris: Flow<Set<String>> = dataStore.data.map { prefs ->
+        val extra = prefs[Keys.GRANTED_MODEL_FOLDER_URIS].orEmpty()
+        // Older installations persisted only the resolved destination.
+        val tree = prefs[ModelBindings.downloadTree]
+            ?: prefs[ModelBindings.destination]?.takeIf { it.startsWith("content://") }
+        if (tree == null) extra else extra + tree
+    }.distinctUntilChanged()
 
     /** Files explicitly registered on desktop. */
     val desktopModelFiles = dataStore.data.map { it[Keys.DESKTOP_MODEL_FILES].orEmpty() }
@@ -267,10 +274,10 @@ class SettingsRepository(private val dataStore: DataStore<Preferences>) {
     suspend fun saveCustomProviderApiKey(key: String) = dataStore.edit { it[Keys.CUSTOM_PROVIDER_API_KEY] = key }
     suspend fun saveLocalApiKey(key: String) = dataStore.edit { it[Keys.LOCAL_API_KEY] = key }
 
-    /** Persists the imported file and makes it the selected model in one transaction. */
-    suspend fun saveDesktopModelFile(path: String) = dataStore.edit {
+    /** Registers an import atomically, optionally retaining the current selection. */
+    suspend fun saveDesktopModelFile(path: String, select: Boolean = true) = dataStore.edit {
         it[Keys.DESKTOP_MODEL_FILES] = it[Keys.DESKTOP_MODEL_FILES].orEmpty() + path
-        it[Keys.DESKTOP_MODEL_ID] = path
+        if (select) it[Keys.DESKTOP_MODEL_ID] = path
     }
 
     /** Updates the desktop on-device model selection. */

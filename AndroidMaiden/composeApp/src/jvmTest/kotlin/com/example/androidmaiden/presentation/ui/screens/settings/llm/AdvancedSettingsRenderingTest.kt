@@ -80,6 +80,26 @@ class AdvancedSettingsRenderingTest {
     }
 
     @Test
+    fun androidDownloadFolderAndAccessRecovery() {
+        val folder = "/storage/emulated/0/AI_models"
+        val shared = model.copy(id = "document", path = "content://provider/model", sourceTag = "Previous download",
+            displayPath = "$folder/.androidmaiden-models/example/gemma.litertlm")
+        val state = LocalModelUiState(availableModels = listOf(shared), grantedFolders = setOf(folder))
+        capture("android-model-folder", 360, 300) {
+            LocalModelPickerSection(state, {}, {}, {}, {})
+            Spacer(Modifier.height(12.dp))
+            DownloadFolderLabel(folder)
+        }
+        capture("android-folder-reconnect", 340, 225) {
+            val label = "Shared storage / AI_models"
+            LocalModelPickerSection(LocalModelUiState(grantedFolders = setOf(label),
+                discoveryIssue = "Shared folder unavailable. Choose the folder again."), {}, {}, {}, {})
+            Spacer(Modifier.height(12.dp))
+            DownloadFolderLabel(label)
+        }
+    }
+
+    @Test
     fun providerAndPreviewSurfaces() {
         val state = AdvancedLlmSettingsUiState(geminiApiKey = "example", selected = "example-model",
             checks = mapOf("openai" to ProbeState.Http(401, 24)),

@@ -87,7 +87,11 @@ class LocalModelViewModel(
         val repo = localModelRepository
         if (repo != null) viewModelScope.launch {
             combine(
-                repo.availableModels, repo.grantedFolderUris, repo.discoveryIssue
+                repo.availableModels, repo.grantedFolderUris.map { folders ->
+                    withContext(Dispatchers.IO) {
+                        folders.mapTo(linkedSetOf()) { router?.library?.files?.locationLabel(it) ?: it }
+                    }
+                }, repo.discoveryIssue
             ) { models, folders, issue ->
                 _uiState.update { it.copy(availableModels = models, grantedFolders = folders, discoveryIssue = issue) }
             }.collect()

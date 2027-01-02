@@ -32,6 +32,154 @@ class ModelStorageTest {
 
     private val bundle = ModelManifest("example/model", revision, "test.litertlm", listOf(entry("test.litertlm")))
 
+    @Test
+    fun choosingAndroidDestinationScansTheGrantAndPreservesItAcrossRestart() = runBlocking {
+        val root = createTempDirectory().toFile()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val prefs = PreferenceDataStoreFactory.create(scope = scope) { root.resolve("test.preferences_pb") }
+            val tree = "content://provider/tree/models"
+            val scans = mutableListOf<String>()
+            var revoked = false
+            val scanner = object : com.example.androidmaiden.domain.service.ModelScanner by DesktopModelScanner(root.toPath()) {
+                override suspend fun scanFolderTree(treeUriString: String): List<LocalAiModel> {
+                    if (revoked) throw SecurityException()
+                    scans += treeUriString
+                    return listOf(LocalAiModel("item", "Model", "$tree/document/item"))
+                }
+            }
+            val repository = DesktopLocalModelRepository(scanner, SettingsRepository(prefs))
+            val dao = object : ModelDao {
+                override suspend fun records() = emptyList<ModelRecord>()
+                override suspend fun save(record: ModelRecord) = error("Unexpected download")
+            }
+            val storage = object : ModelFiles by ModelStorage(root, vault, { fit }) {
+                override fun resolveRoot(value: String) = root.path
+            }
+            val library = ModelLibrary(scope, dao, storage, prefs, repository)
+            repeat(2) {
+                library.chooseRoot(tree)
+                withTimeout(5000) { library.catalog.first { !it.busy } }
+                assertEquals(root.path, library.versions.destination())
+                assertEquals("item", repository.availableModels.first().single().id)
+            }
+            assertEquals(listOf(tree, tree), scans)
+            val restarted = DesktopLocalModelRepository(scanner, SettingsRepository(prefs))
+            assertEquals("item", restarted.discoverLocalModels().single().id)
+            revoked = true
+            restarted.discoverLocalModels()
+            assertContains(assertNotNull(restarted.discoveryIssue.first()), "Choose the folder again")
+            revoked = false
+            assertEquals("item", restarted.discoverLocalModels().single().id)
+            assertNull(restarted.discoveryIssue.first())
+            prefs.edit { it.remove(ModelBindings.downloadTree); it[ModelBindings.destination] = tree }
+            assertEquals(setOf(tree), restarted.grantedFolderUris.first())
+        } finally {
+            scope.coroutineContext.job.cancelAndJoin()
+            root.deleteRecursively()
+        }
+        Unit
+    }
+
+    @Test
+    fun unregisteredDownloadRequiresConsentAndFingerprintWithoutChangingSelection() = runBlocking {
+        val root = createTempDirectory().toFile().canonicalFile
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val prefs = PreferenceDataStoreFactory.create(scope = scope) { root.resolve("test.preferences_pb") }
+            val source = "content://provider/tree/models/document/gemma"
+            val original = root.resolve("original.litertlm").apply { writeBytes(bytes) }
+            val copy = root.resolve("files/imports/" + ModelFolder.hash(source) + "/digest/gemma.litertlm")
+            val desktop = DesktopModelScanner(root.resolve("empty").toPath())
+            val scanner = object : com.example.androidmaiden.domain.service.ModelScanner by desktop {
+                override suspend fun scanFolderTree(treeUriString: String) =
+                    listOf(LocalAiModel("item", "Gemma", source))
+
+                override suspend fun parseModelFromUri(uriString: String, sourceTag: String): Result<LocalAiModel> {
+                    if (uriString != source) return desktop.parseModelFromUri(uriString, sourceTag)
+                    copy.parentFile.mkdirs()
+                    original.copyTo(copy)
+                    return desktop.parseModelFromUri(copy.path, sourceTag)
+                }
+            }
+            val repository = DesktopLocalModelRepository(scanner, SettingsRepository(prefs))
+            val dao = object : ModelDao {
+                override suspend fun records() = emptyList<ModelRecord>()
+                override suspend fun save(record: ModelRecord) = error("Imports cannot become managed downloads")
+            }
+            val storage = object : ModelFiles by ModelStorage(root.resolve("managed"), vault, { fit }) {
+                override fun source(value: String) = ImportSource(value, original.length(), true)
+            }
+            val library = ModelLibrary(scope, dao, storage, prefs, repository)
+            val active = repository.registerModelUri(original.path).getOrThrow()
+            repository.addGrantedFolderUri("content://provider/tree/models")
+            suspend fun awaitIdle() {
+                withTimeout(5000) { library.catalog.first { !it.busy } }
+            }
+            library.importSource(source)
+            awaitIdle()
+            assertTrue(assertNotNull(library.importPrompt.value).needsCopy)
+            library.allowImport(false)
+            assertFalse(copy.exists())
+            library.importSource(source)
+            awaitIdle()
+            library.allowImport(true)
+            awaitIdle()
+            val review = assertNotNull(library.review.value)
+            assertEquals(copy.path, review.model.path)
+            assertEquals(ModelIntegrity.AwaitingTrust, library.integrity.value[review.model.id])
+            assertEquals(active.id, repository.activeModel.first()?.id)
+            assertEquals(2, repository.availableModels.first().size)
+            library.trust(review)
+            awaitIdle()
+            library.authorize(review.model)
+            assertContentEquals(bytes, original.readBytes())
+            assertEquals(ModelIntegrity.Verified, library.integrity.value[review.model.id])
+        } finally {
+            scope.coroutineContext.job.cancelAndJoin()
+            root.deleteRecursively()
+        }
+        Unit
+    }
+
+    @Test
+    fun missingRegistrationIsRestoredOnlyAfterCheckingEveryArtifact() = runBlocking {
+        val root = createTempDirectory().toFile().canonicalFile
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val prefs = PreferenceDataStoreFactory.create(scope = scope) { root.resolve("test.preferences_pb") }
+            val download = root.resolve("downloads").apply { mkdirs() }
+            val files = object : ModelFiles by ModelStorage(root.resolve("internal"), vault, { fit }) {
+                override val sharedStorage = true
+                override fun resolveRoot(value: String) = download.path
+            }
+            val repository = DesktopLocalModelRepository(DesktopModelScanner(root.resolve("empty").toPath()), SettingsRepository(prefs))
+            val job = bundle.copy(phase = Transfer.Ready, rootId = download.path, files = bundle.files + entry("config.json"))
+            val target = File(checkNotNull(files.installedPath(job)))
+            target.parentFile.mkdirs()
+            target.writeBytes(bytes)
+            val dao = object : ModelDao {
+                override suspend fun records() = listOf(ModelRecord(job.id, Json.encodeToString(job)))
+                override suspend fun save(record: ModelRecord) = Unit
+            }
+            val library = ModelLibrary(scope, dao, files, prefs, repository) {}
+            library.chooseRoot("content://provider/tree/models")
+            withTimeout(5000) { library.catalog.first { !it.busy } }
+            library.drain()
+            assertTrue(prefs.data.first()[ModelBindings.paths].isNullOrEmpty())
+            assertEquals(ModelIntegrity.Unavailable, library.jobs.value.single().integrity)
+            target.resolveSibling("config.json").writeBytes(bytes)
+            library.change(library.jobs.value.single(), Transfer.Queued, verify = true).join()
+            library.drain()
+            assertEquals(setOf(target.path), prefs.data.first()[ModelBindings.paths])
+            assertEquals(ModelIntegrity.Verified, library.jobs.value.single().integrity)
+        } finally {
+            scope.coroutineContext.job.cancelAndJoin()
+            root.deleteRecursively()
+        }
+        Unit
+    }
+
     /** Metadata may include several variants and unverified files that must never be queued. */
     @Test
     fun catalogPinsTheRevisionAndRejectsMissingHashes() {
